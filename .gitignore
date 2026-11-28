@@ -1,0 +1,23 @@
+# Build outputs & binaries (published in GitHub Releases, never in Git)
+build/
+*.apk
+*.apks
+*.aab
+*.dex
+*.jar
+*.class
+*.keystore
+*.jks
+*.p12
+*.bat
+
+# Tooling binaries
+tools/*.jar
+
+# Python / OS caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+.DS_Store
+Thumbs.db

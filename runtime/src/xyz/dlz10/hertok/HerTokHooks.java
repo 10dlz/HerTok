@@ -1,0 +1,897 @@
+/*
+ * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
+ * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
+ * Source-available for viewing and analysis only; see LICENSE.
+ */
+package xyz.dlz10.hertok;
+
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.SurfaceTexture;
+import android.os.Build;
+import android.telephony.TelephonyManager;
+import android.view.View;
+import com.ss.android.ugc.aweme.IAccountUserService;
+import com.ss.android.ugc.aweme.base.model.UrlModel;
+import com.ss.android.ugc.aweme.feed.model.Aweme;
+import com.ss.android.ugc.aweme.feed.model.PhotoModeImageUrlModel;
+import com.ss.android.ugc.aweme.feed.model.Video;
+import com.ss.android.ugc.aweme.feed.model.VideoUrlModel;
+import com.ss.android.ugc.aweme.profile.model.User;
+import com.ss.android.ugc.profile.platform.base.data.UserProfileInfo;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Unified clean-room static bytecode hook entrypoints across Feed, Search, Download,
+ * Watermarks, Region/SIM, Account/Avatar, Video Surface, Clipboard, Playback, Comments,
+ * and UI Styling (All Rights Reserved, @dlz10.xyz).
+ */
+public final class HerTokHooks {
+    private static final int AWEME_LIVE = 101;
+    private static final int AWEME_PHOTO_MODE = 150;
+    private static final AtomicInteger BLOCKED_ADS_COUNT = new AtomicInteger(0);
+
+    private HerTokHooks() {}
+
+    public static int getBlockedAdsCount() {
+        return BLOCKED_ADS_COUNT.get();
+    }
+
+    // ---- Feed & Search Filters (Non-Mutating) ----
+
+    /**
+     * Full preference-aware feed filter for FeedItemList.getItems().
+     * Returns the exact input list instance untouched when nothing is filtered out,
+     * never mutating TikTok's backing storage in place.
+     */
+    @SuppressWarnings("unchecked")
+    public static List filterFeedItems(List items) {
+        if (items == null || items.isEmpty()) return items;
+        boolean adBlock = HerTokConfig.isAdBlockEnabled();
+        boolean hideLive = HerTokConfig.isHideLive();
+        boolean hidePhotos = HerTokConfig.isHidePhotos();
+        boolean hideStories = HerTokConfig.isHideStories();
+        boolean hideReposts = HerTokConfig.isHideReposts();
+        int maxAge = HerTokConfig.getMaxAgeHours();
+        String[] bl = HerTokConfig.getBlacklistTokens();
+
+        if (!adBlock && !hideLive && !hidePhotos && !hideStories && !hideReposts
+                && maxAge <= 0 && bl.length == 0) {
+            return items;
+        }
+
+        List<Object> kept = null;
+        int blocked = 0;
+        try {
+            int n = items.size();
+            for (int i = 0; i < n; i++) {
+                Object entry = items.get(i);
+                if (entry == null) continue;
+                Aweme a = (entry instanceof Aweme) ? (Aweme) entry : extractAwemeReflect(entry);
+                if (a != null) {
+                    HerTokDownloader.indexAweme(a);
+                }
+                if (shouldHideEntry(entry, a, adBlock, hideLive, hidePhotos, hideStories, hideReposts, maxAge, bl)) {
+                    if (kept == null) {
+                        kept = new ArrayList<>(n);
+                        kept.addAll(items.subList(0, i));
+                    }
+                    blocked++;
+                } else if (kept != null) {
+                    kept.add(entry);
+                }
+            }
+        } catch (Throwable ignored) {
+            return items;
+        }
+        if (blocked > 0) {
+            BLOCKED_ADS_COUNT.addAndGet(blocked);
+        }
+        return kept == null ? items : kept;
+    }
+
+    /**
+     * Ad-only non-mutating filter used at FeedItemList.setItems() ingress and direct
+     * FeedItemList.items field reads so structural lists are never wiped in place.
+     */
+    @SuppressWarnings("unchecked")
+    public static List filterFeedAdsOnly(List items) {
+        if (items == null || items.isEmpty() || !HerTokConfig.isAdBlockEnabled()) return items;
+        List<Object> kept = null;
+        int blocked = 0;
+        try {
+            int n = items.size();
+            for (int i = 0; i < n; i++) {
+                Object item = items.get(i);
+                Object post = (item instanceof Aweme) ? item : reflectInvoke0(item, "getAweme");
+                boolean adCard = !(item instanceof Aweme)
+                        && (reflectInvoke0(item, "getPreciseAd") != null
+                                || reflectInvoke0(item, "getAiAdCard") != null);
+                if (isExplicitAd(post) || adCard) {
+                    if (kept == null) {
+                        kept = new ArrayList<>(n);
+                        kept.addAll(items.subList(0, i));
+                    }
+                    blocked++;
+                } else if (kept != null) {
+                    kept.add(item);
+                }
+            }
+        } catch (Throwable ignored) {
+            return items;
+        }
+        if (blocked > 0) {
+            BLOCKED_ADS_COUNT.addAndGet(blocked);
+        }
+        return kept == null ? items : kept;
+    }
+
+    /** Called after reading FeedItemList.items field directly. Non-mutating ad-only strip. */
+    public static List rawFeedItems(List items) {
+        return filterFeedAdsOnly(items);
+    }
+
+    /** Filters SearchMixFeedList.mItems without mutating input collections in place. */
+    public static List filterSearchItems(List items) {
+        return filterFeedAdsOnly(items);
+    }
+
+    private static boolean shouldHideEntry(
+            Object entry,
+            Aweme a,
+            boolean adBlock,
+            boolean hideLive,
+            boolean hidePhotos,
+            boolean hideStories,
+            boolean hideReposts,
+            int maxAgeHours,
+            String[] bl) {
+        if (a == null) {
+            if (adBlock && (reflectInvoke0(entry, "getPreciseAd") != null
+                    || reflectInvoke0(entry, "getAiAdCard") != null)) {
+                return true;
+            }
+            return false;
+        }
+        try {
+            if (adBlock && isExplicitAd(a)) return true;
+            if (isOwnPost(a)) return false;
+
+            boolean live = isLiveRoom(a);
+            if (hideLive && live) return true;
+            if (live) return false;
+
+            if (hidePhotos && (a.getAwemeType() == AWEME_PHOTO_MODE || a.getPhotoModeImageInfo() != null)) {
+                return true;
+            }
+            if (hideStories && a.getIsTikTokStory() && !isSocialRepost(a)) {
+                return true;
+            }
+            if (hideReposts && a.getForwardItem() != null) {
+                return true;
+            }
+            if (maxAgeHours > 0) {
+                long created = a.getCreateTime();
+                if (created > 100000000000L) created /= 1000L;
+                if (created > 0L) {
+                    long ageSec = (System.currentTimeMillis() / 1000L) - created;
+                    if (ageSec > maxAgeHours * 3600L) return true;
+                }
+            }
+            if (bl.length > 0) {
+                String desc = safeLower(a.getDesc());
+                User u = a.getAuthor();
+                String authorHandle = u != null ? safeLower(u.getUniqueId()) : "";
+                String authorNick = u != null ? safeLower(u.getNickname()) : "";
+                for (String tok : bl) {
+                    if (desc.contains(tok) || authorHandle.contains(tok) || authorNick.contains(tok)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isExplicitAd(Object post) {
+        if (!(post instanceof Aweme)) return false;
+        Aweme a = (Aweme) post;
+        if (a.isAd()) return true;
+        return Boolean.TRUE.equals(reflectField(a, "_isAd"));
+    }
+
+    private static boolean isLiveRoom(Aweme a) {
+        try {
+            if (a.getAwemeType() == AWEME_LIVE) return true;
+            if (a.getLiveId() != 0L) return true;
+            return reflectInvoke0(a, "getRoomFeedCellStruct") != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isOwnPost(Aweme a) {
+        String me = HerTokConfig.getCurUid();
+        if (me == null || me.isEmpty()) return false;
+        try {
+            String authorUid = a.getAuthorUid();
+            if (me.equals(authorUid)) return true;
+            User u = a.getAuthor();
+            return u != null && me.equals(u.getUid());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isSocialRepost(Aweme a) {
+        return reflectInvoke0(a, "getUpvoteReason") != null
+                || reflectInvoke0(a, "getUpvoteInfo") != null
+                || reflectInvoke0(a, "getUpvotePreload") != null;
+    }
+
+    private static Aweme extractAwemeReflect(Object obj) {
+        if (obj instanceof Aweme) return (Aweme) obj;
+        Object v = reflectInvoke0(obj, "getAweme");
+        return v instanceof Aweme ? (Aweme) v : null;
+    }
+
+    private static Object reflectInvoke0(Object obj, String method) {
+        if (obj == null) return null;
+        try {
+            return obj.getClass().getMethod(method).invoke(obj);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Object reflectField(Object obj, String fieldName) {
+        if (obj == null) return null;
+        try {
+            Field f = obj.getClass().getField(fieldName);
+            f.setAccessible(true);
+            return f.get(obj);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static String safeLower(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT);
+    }
+
+    // ---- Downloads, Permissions, Watermarks & Music ----
+
+    public static int aclCode(int original) {
+        return HerTokConfig.isUnlockDownloads() ? 0 : original;
+    }
+
+    public static int aclShowType(int original) {
+        return HerTokConfig.isUnlockDownloads() ? 2 : original;
+    }
+
+    public static int aclTranscode(int original) {
+        return HerTokConfig.isUnlockDownloads() ? 2 : original;
+    }
+
+    public static boolean aclMute(boolean original) {
+        return !HerTokConfig.isUnlockDownloads() && original;
+    }
+
+    public static int userDownloadSetting(int original) {
+        return HerTokConfig.isUnlockDownloads() ? 0 : original;
+    }
+
+    public static boolean preventDownload(boolean original) {
+        return !HerTokConfig.isUnlockDownloads() && original;
+    }
+
+    public static Boolean allowDownload(Boolean original) {
+        return HerTokConfig.isUnlockDownloads() ? Boolean.TRUE : original;
+    }
+
+    public static UrlModel resolveDownloadAddr(Video video, UrlModel original) {
+        if (video == null) return original;
+        HerTokDownloader.observeVideoStream(video, null);
+        if (!HerTokConfig.isWatermarkFree()) return original;
+        try {
+            UrlModel noWm = video.getDownloadNoWatermarkAddr();
+            if (hasUrls(noWm)) return noWm;
+            VideoUrlModel h264 = video.getPlayAddrH264();
+            if (hasUrls(h264)) return h264;
+            VideoUrlModel play = video.getPlayAddr();
+            if (hasUrls(play)) return play;
+            VideoUrlModel bytevc1 = video.getPlayAddrBytevc1();
+            if (hasUrls(bytevc1)) return bytevc1;
+        } catch (Throwable ignored) {
+        }
+        return original;
+    }
+
+    public static UrlModel passthroughUrl(UrlModel original) {
+        return original;
+    }
+
+    public static VideoUrlModel observePlayAddr(Video video, VideoUrlModel result) {
+        if (video != null && result != null) {
+            HerTokDownloader.observeVideoStream(video, result);
+        }
+        return result;
+    }
+
+    public static UrlModel cleanPhotoWatermark(PhotoModeImageUrlModel model, UrlModel orig) {
+        if (!HerTokConfig.isRemovePhotoWm() || model == null) return orig;
+        return model.displayImageNoWatermark != null ? model.displayImageNoWatermark : orig;
+    }
+
+    public static void drawWatermarkBitmap(Canvas canvas, Bitmap bitmap, float left, float top, Paint paint) {
+        if (HerTokConfig.isRemovePhotoWm()) return;
+        if (canvas != null && bitmap != null) {
+            canvas.drawBitmap(bitmap, left, top, paint);
+        }
+    }
+
+    public static UrlModel cleanCommentImageUrl(UrlModel orig) {
+        return HerTokComments.cleanCommentImageUrl(orig);
+    }
+
+    public static boolean musicAvailable(boolean original) {
+        return HerTokConfig.isUnlockMusic() || original;
+    }
+
+    public static int musicStatus(int original) {
+        return HerTokConfig.isUnlockMusic() ? 1 : original;
+    }
+
+    public static boolean musicMuteShare(boolean original) {
+        return !HerTokConfig.isUnlockMusic() && original;
+    }
+
+    public static int musicMuteType(int original) {
+        return HerTokConfig.isUnlockMusic() ? 0 : original;
+    }
+
+    private static boolean hasUrls(UrlModel model) {
+        if (model == null) return false;
+        List<String> urls = model.getUrlList();
+        return urls != null && !urls.isEmpty();
+    }
+
+    // ---- TelephonyManager & SubscriptionManager Region Spoofing (Process-Frozen + Real-SIM Guard) ----
+
+    private static boolean hasRealSim(TelephonyManager tm) {
+        if (tm == null) return false;
+        try {
+            if (tm.hasIccCard()) return true;
+            return tm.getSimState() == TelephonyManager.SIM_STATE_READY;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String getSimCountryIso(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionIso();
+        try {
+            String v = tm != null ? tm.getSimCountryIso() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String getSimCountryIso(TelephonyManager tm, int slotIndex) {
+        return getSimCountryIso(tm);
+    }
+
+    public static String getNetworkCountryIso(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionIso();
+        try {
+            String v = tm != null ? tm.getNetworkCountryIso() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String getNetworkCountryIso(TelephonyManager tm, int slotIndex) {
+        return getNetworkCountryIso(tm);
+    }
+
+    public static String getSimOperator(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionOperator();
+        try {
+            String v = tm != null ? tm.getSimOperator() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String getNetworkOperator(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionOperator();
+        try {
+            String v = tm != null ? tm.getNetworkOperator() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String getSimOperatorName(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionCarrier();
+        try {
+            String v = tm != null ? tm.getSimOperatorName() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String getNetworkOperatorName(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionCarrier();
+        try {
+            String v = tm != null ? tm.getNetworkOperatorName() : "";
+            return v != null ? v : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static int getSimState(TelephonyManager tm) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                return tm != null ? tm.getSimState() : TelephonyManager.SIM_STATE_UNKNOWN;
+            } catch (Throwable ignored) {
+                return TelephonyManager.SIM_STATE_UNKNOWN;
+            }
+        }
+        return TelephonyManager.SIM_STATE_READY;
+    }
+
+    public static int getSimState(TelephonyManager tm, int slotIndex) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                if (tm != null && Build.VERSION.SDK_INT >= 26) return tm.getSimState(slotIndex);
+                return tm != null ? tm.getSimState() : TelephonyManager.SIM_STATE_UNKNOWN;
+            } catch (Throwable ignored) {
+                return TelephonyManager.SIM_STATE_UNKNOWN;
+            }
+        }
+        return slotIndex == 0 ? TelephonyManager.SIM_STATE_READY : TelephonyManager.SIM_STATE_UNKNOWN;
+    }
+
+    public static boolean hasIccCard(TelephonyManager tm) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                return tm != null && tm.hasIccCard();
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static boolean isNetworkRoaming(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return false;
+        try {
+            return tm != null && tm.isNetworkRoaming();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static int getSimCarrierId(TelephonyManager tm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) {
+            return TelephonyManager.UNKNOWN_CARRIER_ID;
+        }
+        try {
+            return tm != null ? tm.getSimCarrierId() : -1;
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static int getPhoneCount(TelephonyManager tm) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                return tm != null ? tm.getPhoneCount() : 0;
+            } catch (Throwable ignored) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    public static int getActiveModemCount(TelephonyManager tm) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                return tm != null ? tm.getActiveModemCount() : 0;
+            } catch (Throwable ignored) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+
+    public static int getPhoneType(TelephonyManager tm) {
+        if (!HerTokConfig.isFrozenRegionEnabled() || hasRealSim(tm)) {
+            try {
+                return tm != null ? tm.getPhoneType() : TelephonyManager.PHONE_TYPE_NONE;
+            } catch (Throwable ignored) {
+                return TelephonyManager.PHONE_TYPE_NONE;
+            }
+        }
+        return TelephonyManager.PHONE_TYPE_GSM;
+    }
+
+    public static int subInfoCount(Object sm) {
+        if (HerTokConfig.isFrozenRegionEnabled()) return 1;
+        if (sm == null) return 0;
+        try {
+            Method m = sm.getClass().getMethod("getActiveSubscriptionInfoCount");
+            Object v = m.invoke(sm);
+            return v instanceof Integer ? (Integer) v : 0;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public static int getDefaultDataSubscriptionId() {
+        if (HerTokConfig.isFrozenRegionEnabled()) return 1;
+        try {
+            return android.telephony.SubscriptionManager.getDefaultDataSubscriptionId();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static int getActiveDataSubscriptionId() {
+        if (HerTokConfig.isFrozenRegionEnabled()) return 1;
+        try {
+            return android.telephony.SubscriptionManager.getActiveDataSubscriptionId();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static int getDefaultVoiceSubscriptionId() {
+        if (HerTokConfig.isFrozenRegionEnabled()) return 1;
+        try {
+            return android.telephony.SubscriptionManager.getDefaultVoiceSubscriptionId();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static int getDefaultSmsSubscriptionId() {
+        if (HerTokConfig.isFrozenRegionEnabled()) return 1;
+        try {
+            return android.telephony.SubscriptionManager.getDefaultSmsSubscriptionId();
+        } catch (Throwable ignored) {
+            return -1;
+        }
+    }
+
+    public static TelephonyManager createForSubscriptionId(TelephonyManager tm, int subId) {
+        if (tm == null) return null;
+        if (Build.VERSION.SDK_INT >= 24) {
+            try {
+                TelephonyManager sub = tm.createForSubscriptionId(subId);
+                if (sub != null || !HerTokConfig.isFrozenRegionEnabled()) return sub;
+            } catch (Throwable ignored) {
+            }
+        }
+        return HerTokConfig.isFrozenRegionEnabled() ? tm : null;
+    }
+
+    public static UrlModel cleanPhotoWatermarkNull(UrlModel orig) {
+        return HerTokConfig.isRemovePhotoWm() ? null : orig;
+    }
+
+    // ---- Account & Avatar Observation ----
+
+    public static User onCurUserReturned(User u) {
+        try {
+            if (u != null) {
+                String uid = u.getUid();
+                String handle = u.getUniqueId();
+                String nick = u.getNickname();
+                String avatar = firstValidHttpsUrl(u.getAvatarLarger());
+                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatar300());
+                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatarMedium());
+                HerTokConfig.updateCurrentUser(uid, null, handle, nick, avatar);
+            }
+        } catch (Throwable ignored) {
+        }
+        return u;
+    }
+
+    public static String onCurUserIdReturned(String uid) {
+        try {
+            if (uid != null && !uid.isEmpty()) {
+                HerTokConfig.updateCurrentUser(uid, null, null, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
+        return uid;
+    }
+
+    public static UrlModel onAvatarRead(User u, UrlModel model) {
+        if (u != null && model != null) {
+            captureUserAvatar(u, model);
+        }
+        return model;
+    }
+
+    public static User observeCurUser(IAccountUserService svc) {
+        if (svc == null) return null;
+        User u = svc.getCurUser();
+        try {
+            if (u != null) {
+                String uid = u.getUid();
+                String handle = u.getUniqueId();
+                String nick = u.getNickname();
+                String avatar = firstValidHttpsUrl(u.getAvatarLarger());
+                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatar300());
+                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatarMedium());
+                HerTokConfig.updateCurrentUser(uid, null, handle, nick, avatar);
+            }
+        } catch (Throwable ignored) {
+        }
+        return u;
+    }
+
+    public static String observeCurUserId(IAccountUserService svc) {
+        if (svc == null) return null;
+        String uid = svc.getCurUserId();
+        try {
+            if (uid != null && !uid.isEmpty()) {
+                HerTokConfig.updateCurrentUser(uid, null, null, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
+        return uid;
+    }
+
+    public static String observeCurSecUserId(IAccountUserService svc) {
+        if (svc == null) return null;
+        String sec = svc.getCurSecUserId();
+        try {
+            if (sec != null && !sec.isEmpty()) {
+                HerTokConfig.updateCurrentUser(null, sec, null, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
+        return sec;
+    }
+
+    public static void observeProfileInfo(UserProfileInfo info) {
+        if (info == null) return;
+        try {
+            String uid = info.getUid();
+            String me = HerTokConfig.getCurUid();
+            if (uid != null && (me.isEmpty() || uid.equals(me))) {
+                HerTokConfig.updateCurrentUser(uid, null, null, info.getNickname(), null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static UrlModel observeAvatarLarger(User u) {
+        if (u == null) return null;
+        UrlModel m = u.getAvatarLarger();
+        captureUserAvatar(u, m);
+        return m;
+    }
+
+    public static UrlModel observeAvatar300(User u) {
+        if (u == null) return null;
+        UrlModel m = u.getAvatar300();
+        captureUserAvatar(u, m);
+        return m;
+    }
+
+    public static UrlModel observeAvatarMedium(User u) {
+        if (u == null) return null;
+        UrlModel m = u.getAvatarMedium();
+        captureUserAvatar(u, m);
+        return m;
+    }
+
+    public static UrlModel observeAvatarThumb(User u) {
+        if (u == null) return null;
+        UrlModel m = u.getAvatarThumb();
+        captureUserAvatar(u, m);
+        return m;
+    }
+
+    private static void captureUserAvatar(User u, UrlModel model) {
+        try {
+            String uid = u.getUid();
+            String me = HerTokConfig.getCurUid();
+            if (uid == null || uid.isEmpty() || (!me.isEmpty() && !uid.equals(me))) return;
+            String url = firstValidHttpsUrl(model);
+            if (url != null) {
+                HerTokConfig.updateCurrentUser(uid, null, u.getUniqueId(), u.getNickname(), url);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String firstValidHttpsUrl(UrlModel model) {
+        if (model == null) return null;
+        List<String> list = model.getUrlList();
+        if (list == null) return null;
+        for (int i = 0; i < list.size(); i++) {
+            String s = list.get(i);
+            if (s != null && s.startsWith("https://")) return s;
+        }
+        return null;
+    }
+
+    // ---- Share Links, Playback, Video Backdrop & Popups ----
+
+    public static void setPrimaryClip(ClipboardManager cm, ClipData clip) {
+        HerTokShareCleaner.setPrimaryClip(cm, clip);
+    }
+
+    public static void onPlayerCompleted(Object playerController) {
+        HerTokPlayer.onPlayCompleted(playerController);
+    }
+
+    public static boolean shouldBlockPushNag() {
+        return HerTokConfig.isBlockPushNag();
+    }
+
+    public static boolean shouldUseTextureVideo() {
+        try {
+            return HerTokFlags.isGlassVideoCaptureActive();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static Object resolvePlayerFlag(String key, Type type) {
+        return HerTokFlags.resolvePlayerFlag(key, type);
+    }
+
+    public static void onPlayerResumed(Object playerController, String aid) {
+        HerGlassEngine.onPlayerResumed(playerController, aid);
+    }
+
+    public static void onPlayerPaused(Object playerController, String aid) {
+        HerGlassEngine.onPlayerPaused(playerController, aid);
+    }
+
+    public static void onTextureUpdated(SurfaceTexture texture) {
+        HerGlassEngine.onTextureUpdated(texture);
+    }
+
+    // ---- Stage 1 Feed UI, Non-Destructive Dates, Rail Visibility & Card Corners ----
+
+    public static String descWithDate(Aweme aweme) {
+        return HerTokFeedUI.formatDescWithDate(aweme);
+    }
+
+    public static void bindAuthorDate(Object holder) {
+        HerTokFeedUI.bindAuthorDate(holder);
+    }
+
+    public static void bindPostDate(Object holder, Object post) {
+        HerTokFeedUI.bindPostDate(holder, post);
+    }
+
+    public static void bindRailDigg(Object target) {
+        HerTokFeedUI.bindRailView(target, HerTokFeedUI.SLOT_DIGG);
+    }
+
+    public static void bindRailComment(Object target) {
+        HerTokFeedUI.bindRailView(target, HerTokFeedUI.SLOT_COMMENT);
+    }
+
+    public static void bindRailFavorite(Object target) {
+        HerTokFeedUI.bindRailView(target, HerTokFeedUI.SLOT_FAVORITE);
+    }
+
+    public static void bindRailShare(Object target) {
+        HerTokFeedUI.bindRailView(target, HerTokFeedUI.SLOT_SHARE);
+    }
+
+    public static void applyCardCorners(View view) {
+        HerTokFeedUI.applyCardCorners(view);
+    }
+
+    // ---- Stage 2 Playback Speed, SponsorSkip, Wavy Seekbar & BurnEye ----
+
+    public static float resolveHoldSpeed(float nativeSpeed) {
+        return HerSpeedControl.resolveHoldSpeed(nativeSpeed);
+    }
+
+    public static void onPlayerProgress(Object playerController, String aid, long posMs, long durMs) {
+        HerSpeedControl.onProgress(playerController, aid, posMs, durMs);
+        HerSponsorSkip.onProgress(playerController, aid, posMs, durMs);
+        HerGlassEngine.onPlayerProgress(playerController, aid, posMs);
+    }
+
+    public static boolean drawWavySeek(View seekBar, Canvas canvas) {
+        return HerWavySeek.drawWavySeek(seekBar, canvas);
+    }
+
+    public static boolean shouldForceHdrOff() {
+        return HerBurnEye.shouldForceHdrOff();
+    }
+
+    // ---- Stage 3 Comments, Ghost Privacy & Streaks ----
+
+    public static void bindCommentCell(Object cell) {
+        HerTokComments.bindCommentCell(cell);
+    }
+
+    public static void attachCommentLongClick(View view, View.OnLongClickListener orig) {
+        HerTokComments.attachCommentLongClick(view, orig);
+    }
+
+    public static boolean shouldGhostRead() {
+        return HerTokGhost.shouldGhostRead();
+    }
+
+    public static boolean shouldGhostTyping() {
+        return HerTokGhost.shouldGhostTyping();
+    }
+
+    public static boolean shouldGhostProfile() {
+        return HerTokGhost.shouldGhostProfile();
+    }
+
+    public static boolean shouldGhostStoryView(int awemeType) {
+        return HerTokGhost.shouldGhostStoryView(awemeType);
+    }
+
+    public static boolean shouldGhostStoryStats(Object statsReq) {
+        return HerTokGhost.shouldGhostStoryStats(statsReq);
+    }
+
+    public static boolean shouldKeepRecalled() {
+        return HerTokGhost.shouldKeepRecalled();
+    }
+
+    public static void recordRecallSuppressed(Object messageBody) {
+        HerTokGhost.recordRecallSuppressed(messageBody);
+    }
+
+    public static Object observeStreak(String convId, Object streakData) {
+        return HerTokStreaks.observeStreak(convId, streakData);
+    }
+
+    // ---- Stage 4 Material You 3 Accent & Google Auth Fallback ----
+
+    public static int resolveAccentColor() {
+        return HerTokAccent.resolveAccentColor();
+    }
+
+    public static int remapAccentColor(int argb) {
+        return HerTokAccent.remapColor(argb);
+    }
+
+    public static ColorStateList remapColorStateList(ColorStateList csl) {
+        return HerTokAccent.remapColorStateList(csl);
+    }
+
+    public static ColorStateList valueOfColorStateList(int color) {
+        return HerTokAccent.valueOfColorStateList(color);
+    }
+
+    public static boolean shouldUseBrowserGoogleAuth() {
+        return HerTokConfig.isGoogleAuthFallback();
+    }
+}

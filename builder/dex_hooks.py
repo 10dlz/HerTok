@@ -1,0 +1,1922 @@
+# Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
+# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
+# Source-available for viewing and analysis only; see LICENSE.
+
+"""Clean-room selective DEX scanner and Baksmali/Smali hook injector for TikTok 47.2.41."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+HERTOK_HOOKS_DESC = "Lxyz/dlz10/hertok/HerTokHooks;"
+HERTOK_FLAGS_DESC = "Lxyz/dlz10/hertok/HerTokFlags;"
+HERTOK_SETTINGS_CELL_DESC = "Lxyz/dlz10/hertok/HerSettingsCell;"
+
+TELEPHONY_DESC = "Landroid/telephony/TelephonyManager;"
+SUBSCRIPTION_DESC = "Landroid/telephony/SubscriptionManager;"
+CLIPBOARD_DESC = "Landroid/content/ClipboardManager;"
+SETTINGS_MGR_DESC = "Lcom/bytedance/ies/abmock/SettingsManager;"
+EXP_READER_DESC = "LX/09tK;"
+
+TELEPHONY_METHODS = (
+    "getSimCountryIso",
+    "getNetworkCountryIso",
+    "getSimOperator",
+    "getNetworkOperator",
+    "getSimOperatorName",
+    "getNetworkOperatorName",
+    "getSimState",
+    "hasIccCard",
+    "isNetworkRoaming",
+    "getSimCarrierId",
+    "getPhoneCount",
+    "getActiveModemCount",
+    "getPhoneType",
+    "createForSubscriptionId",
+)
+
+SUBSCRIPTION_STATIC_METHODS = (
+    "getDefaultDataSubscriptionId",
+    "getActiveDataSubscriptionId",
+    "getDefaultVoiceSubscriptionId",
+    "getDefaultSmsSubscriptionId",
+)
+
+MODEL_TARGET_CLASSES = {
+    SETTINGS_MGR_DESC: "settings_manager",
+    EXP_READER_DESC: "exp_reader",
+    "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;": "feed_item_list",
+    "Lcom/ss/android/ugc/aweme/feed/model/ACLCommonShare;": "acl_common_share",
+    "Lcom/ss/android/ugc/aweme/feed/model/Video;": "video",
+    "Lcom/ss/android/ugc/aweme/feed/model/Aweme;": "aweme",
+    "Lcom/ss/android/ugc/aweme/profile/model/User;": "user",
+    "Lcom/ss/android/ugc/aweme/music/model/Music;": "music",
+    "Lcom/ss/android/ugc/aweme/comment/model/CommentImageStruct;": "comment_image",
+    "Lcom/ss/android/ugc/aweme/feed/controller/PlayerController;": "player_controller",
+    "Lcom/ss/android/ugc/aweme/unifiedauth/push/UniAuthGuidePopupServiceImpl;": "push_guide",
+    "Lcom/ss/android/ugc/aweme/feed/assem/videoauthorinfo/VideoAuthorInfoRelationAssem;": "author_date",
+    "Lcom/ss/android/ugc/aweme/feed/assem/desc/VideoDescAssem;": "post_date",
+    "Lcom/ss/android/ugc/aweme/feed/assem/digg/VideoDiggAssem;": "rail_digg",
+    "Lcom/ss/android/ugc/aweme/feed/assem/videocomment/VideoCommentAssem;": "rail_comment",
+    "Lcom/ss/android/ugc/aweme/feed/favorite/VideoFavoriteAssem;": "rail_favorite",
+    "Lcom/ss/android/ugc/aweme/feed/assem/share/VideoShareAssem;": "rail_share",
+    "Lcom/ss/android/ugc/aweme/base/widget/FixedRatioFrameLayout;": "card_corners",
+    "Lcom/ss/android/ugc/aweme/feed/longvideo/edgespeedup/EdgeSpeedupAssem;": "edge_speedup",
+    "Lcom/ss/android/ugc/aweme/video/simplayer/PlayerConfigImpl;": "player_config",
+    "LX/0nY8;": "player_settings",
+    "LX/0qS5;": "player_view_config",
+    "LX/0MUp;": "settings_rows",
+    "LX/1Htf;": "settings_group",
+    "LX/14IT;": "account_impl",
+    "LX/0Gep;": "wavy_seekbar",
+    "Lcom/ss/android/ugc/aweme/commentv2/commentlist/powercell/BaseCommentCell;": "comment_cell",
+    "Lcom/ss/android/ugc/aweme/im/streak/impl/StreakService;": "streak_service",
+    "Lcom/ss/android/ugc/aweme/im/typingindicator/timer/TypingStatusSenderTimer;": "ghost_typing",
+    "LX/0RcG;": "ghost_read",
+    "LX/0RdK;": "ghost_recall",
+    "Lcom/ss/android/ugc/profile/platform/base/viewmodel/ProfilePlatformViewModel;": "ghost_profile",
+    "Lcom/ss/android/ugc/aweme/feed/api/AwemeStatsApi;": "ghost_story",
+    "Lcom/bytedance/tux/icon/TuxIconView;": "tux_icon_accent",
+    "Lcom/bytedance/lobby/google/GoogleAuth;": "google_auth",
+}
+
+TARGET_FIELDS = {
+    ("Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;", "items"),
+    ("Lcom/ss/android/ugc/aweme/search/pages/result/topsearch/core/model/SearchMixFeedList;", "mItems"),
+    ("Lcom/ss/android/ugc/aweme/feed/model/VideoControl;", "allowDownload"),
+    ("Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;", "ownerWatermarkImage"),
+    ("Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;", "userWatermarkImage"),
+}
+
+_TELEPHONY_INVOKE_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/telephony/TelephonyManager;->"
+    r"(getSimCountryIso|getNetworkCountryIso|getSimOperator|getNetworkOperator|"
+    r"getSimOperatorName|getNetworkOperatorName|getSimState|hasIccCard|isNetworkRoaming|"
+    r"getSimCarrierId|getPhoneCount|getActiveModemCount|getPhoneType|createForSubscriptionId)\((I?)\)([^\s]+)\s*$"
+)
+_AWEME_DESC_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+"
+    r"Lcom/ss/android/ugc/aweme/feed/model/Aweme;->getDesc\(\)Ljava/lang/String;\s*$"
+)
+_CMT_LONG_CLICK_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+"
+    r"Landroid/view/View;->setOnLongClickListener\(Landroid/view/View\$OnLongClickListener;\)V\s*$"
+)
+_PV_SGET_RE = re.compile(
+    r"^(\s*)sget-object\s+([vp]\d+),\s+"
+    r"Lcom/ss/android/ugc/profile/business/ci/viewer/api/ProfileViewerApiService;->LIZIZ:"
+    r"Lcom/ss/android/ugc/profile/business/ci/viewer/api/ProfileViewerApiService;\s*$"
+)
+_PINK_CONST_RE = re.compile(r"^(\s*)const\s+([vp]\d+),\s+-0x1d3ab\s*$")
+_CSL_VALUE_OF_RE = re.compile(
+    r"^(\s*)invoke-static(/range)?\s+\{([^}]+)\},\s+"
+    r"Landroid/content/res/ColorStateList;->valueOf\(I\)Landroid/content/res/ColorStateList;\s*$"
+)
+_SUB_STATIC_RE = re.compile(
+    r"^(\s*)invoke-static\s+\{\},\s+Landroid/telephony/SubscriptionManager;->"
+    r"(getDefaultDataSubscriptionId|getActiveDataSubscriptionId|"
+    r"getDefaultVoiceSubscriptionId|getDefaultSmsSubscriptionId)\(\)I\s*$"
+)
+_SUB_INFO_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/telephony/SubscriptionManager;->"
+    r"getActiveSubscriptionInfoCount\(\)I\s*$"
+)
+_CLIPBOARD_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/content/ClipboardManager;->"
+    r"setPrimaryClip\(Landroid/content/ClipData;\)V\s*$"
+)
+_LOGO_DRAW_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/graphics/Canvas;->"
+    r"drawBitmap\(Landroid/graphics/Bitmap;FFLandroid/graphics/Paint;\)V\s*$"
+)
+_IGET_RE = re.compile(
+    r"^(\s*)iget-object\s+([vp]\d+),\s+([vp]\d+),\s+([^->]+)->([^:]+):([^\s]+)\s*$"
+)
+_RETURN_RE = re.compile(r"^(\s*)(return(?:-object|-void)?)(?:\s+([vp]\d+))?\s*$")
+_REGISTERS_RE = re.compile(r"^\s*\.registers\s+(\d+)\s*$")
+_METHOD_SIG_RE = re.compile(r"^\.method\s+([^\(]+)\(([^)]*)\)([^\s]+)\s*$")
+
+
+@dataclass
+class DexPatchReport:
+    """Summary of hooked classes and methods across modified DEX entries."""
+
+    modified_dexes: list[str]
+    hook_counts: dict[str, int]
+
+
+def _read_uleb128(data: bytes, pos: int) -> tuple[int, int]:
+    value = 0
+    shift = 0
+    while True:
+        byte = data[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        if not (byte & 0x80):
+            return value, pos
+        shift += 7
+
+
+def _split_descriptor_params(desc_params: str) -> list[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(desc_params):
+        start = i
+        while i < len(desc_params) and desc_params[i] == "[":
+            i += 1
+        if i < len(desc_params) and desc_params[i] == "L":
+            end = desc_params.index(";", i) + 1
+            out.append(desc_params[start:end])
+            i = end
+        else:
+            out.append(desc_params[start : i + 1])
+            i += 1
+    return out
+
+
+def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
+    """Scan DEX class defs, field opcodes, and framework call opcodes cleanly."""
+    result: dict[str, object] = {
+        "models": [],
+        "has_logo_anchor": b"[tiktok_logo]" in dex_bytes,
+        "has_fields": False,
+        "has_telephony": False,
+        "has_subscription": False,
+        "has_clipboard": False,
+        "has_pink_literal": b"\x55\x2c\xfe\xff" in dex_bytes,
+        "has_texture_defs": False,
+    }
+    if len(dex_bytes) < 0x70 or dex_bytes[:4] != b"dex\n":
+        return result
+
+    (
+        s_sz,
+        s_off,
+        t_sz,
+        t_off,
+        _p_sz,
+        _p_off,
+        f_sz,
+        f_off,
+        m_sz,
+        m_off,
+        c_sz,
+        c_off,
+    ) = struct.unpack_from("<12I", dex_bytes, 0x38)
+
+    s_offs = struct.unpack_from(f"<{s_sz}I", dex_bytes, s_off)
+    t_s = struct.unpack_from(f"<{t_sz}I", dex_bytes, t_off)
+
+    def get_str(idx: int) -> str:
+        _, p = _read_uleb128(dex_bytes, s_offs[idx])
+        end = dex_bytes.index(0, p)
+        return dex_bytes[p:end].decode("utf-8", errors="replace")
+
+    needed_models = set(MODEL_TARGET_CLASSES.keys())
+    if any(k.encode("ascii") in dex_bytes for k in needed_models):
+        found_models: list[str] = []
+        for ci in range(c_sz):
+            t_idx = struct.unpack_from("<I", dex_bytes, c_off + ci * 32)[0]
+            desc = get_str(t_s[t_idx])
+            if desc in needed_models:
+                found_models.append(desc)
+        result["models"] = found_models
+
+    # Pre-index target field_ids and method_ids for fast code_item opcode scan
+    watch_fids: set[int] = set()
+    if any(c.encode("ascii") in dex_bytes for c, _f in TARGET_FIELDS):
+        for fi in range(f_sz):
+            ci, _ti, ni = struct.unpack_from("<HHI", dex_bytes, f_off + fi * 8)
+            if (get_str(t_s[ci]), get_str(ni)) in TARGET_FIELDS:
+                watch_fids.add(fi)
+
+    tel_mids: set[int] = set()
+    sub_mids: set[int] = set()
+    clip_mids: set[int] = set()
+    tex_mids: set[int] = set()
+
+    has_tel_str = TELEPHONY_DESC.encode("ascii") in dex_bytes
+    has_sub_str = SUBSCRIPTION_DESC.encode("ascii") in dex_bytes
+    has_clip_str = CLIPBOARD_DESC.encode("ascii") in dex_bytes and b"setPrimaryClip" in dex_bytes
+    has_tex_str = b"onSurfaceTextureUpdated" in dex_bytes
+
+    if has_tel_str or has_sub_str or has_clip_str or has_tex_str:
+        tel_names = set(TELEPHONY_METHODS)
+        sub_names = set(SUBSCRIPTION_STATIC_METHODS) | {"getActiveSubscriptionInfoCount"}
+        for mi in range(m_sz):
+            ci, _pi, ni = struct.unpack_from("<HHI", dex_bytes, m_off + mi * 8)
+            cls_name = get_str(t_s[ci])
+            mname = get_str(ni)
+            if cls_name == TELEPHONY_DESC and mname in tel_names:
+                tel_mids.add(mi)
+            elif cls_name == SUBSCRIPTION_DESC and mname in sub_names:
+                sub_mids.add(mi)
+            elif cls_name == CLIPBOARD_DESC and mname == "setPrimaryClip":
+                clip_mids.add(mi)
+            if has_tex_str and mname == "onSurfaceTextureUpdated":
+                tex_mids.add(mi)
+
+    if watch_fids or tel_mids or sub_mids or clip_mids or tex_mids:
+        watch_mids = tel_mids | sub_mids | clip_mids
+        for ci in range(c_sz):
+            cdo = struct.unpack_from("<I", dex_bytes, c_off + ci * 32 + 24)[0]
+            if not cdo:
+                continue
+            p = cdo
+            sf, p = _read_uleb128(dex_bytes, p)
+            if_, p = _read_uleb128(dex_bytes, p)
+            dm, p = _read_uleb128(dex_bytes, p)
+            vm, p = _read_uleb128(dex_bytes, p)
+            for _ in range(sf + if_):
+                _, p = _read_uleb128(dex_bytes, p)
+                _, p = _read_uleb128(dex_bytes, p)
+            mid = 0
+            for idx in range(dm + vm):
+                if idx == dm:
+                    mid = 0
+                delta, p = _read_uleb128(dex_bytes, p)
+                mid += delta
+                _, p = _read_uleb128(dex_bytes, p)
+                co, p = _read_uleb128(dex_bytes, p)
+                if not co:
+                    continue
+                if tex_mids and mid in tex_mids:
+                    result["has_texture_defs"] = True
+                isz = struct.unpack_from("<I", dex_bytes, co + 12)[0]
+                cb = dex_bytes[co + 16 : co + 16 + isz * 2]
+                for pc in range(0, len(cb) - 3, 2):
+                    op = cb[pc]
+                    if watch_fids and op == 0x54:
+                        if struct.unpack_from("<H", cb, pc + 2)[0] in watch_fids:
+                            result["has_fields"] = True
+                    elif watch_mids and op in (0x6E, 0x6F, 0x70, 0x71, 0x72, 0x74, 0x75, 0x76, 0x77, 0x78) and pc <= len(cb) - 6:
+                        idx2 = struct.unpack_from("<H", cb, pc + 2)[0]
+                        if idx2 in tel_mids:
+                            result["has_telephony"] = True
+                        elif idx2 in sub_mids:
+                            result["has_subscription"] = True
+                        elif idx2 in clip_mids:
+                            result["has_clipboard"] = True
+    return result
+
+
+def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[str, int]:
+    """Apply all matching bytecode hooks inside a disassembled DEX folder."""
+    counts: dict[str, int] = {
+        "flags_ab": 0,
+        "feed_filter": 0,
+        "feed_fields": 0,
+        "acl_unlock": 0,
+        "user_unlock": 0,
+        "video_streams": 0,
+        "music_unlock": 0,
+        "photo_watermark": 0,
+        "comment_watermark": 0,
+        "telephony_region": 0,
+        "subscription_region": 0,
+        "share_links": 0,
+        "player_autoscroll": 0,
+        "push_suppress": 0,
+        "desc_dates": 0,
+        "feed_rail": 0,
+        "card_corners": 0,
+        "edge_speedup": 0,
+        "player_config": 0,
+        "wavy_seekbar": 0,
+        "comment_cell": 0,
+        "streaks": 0,
+        "ghost_privacy": 0,
+        "accent": 0,
+        "google_auth": 0,
+        "settings_row": 0,
+        "glass_video": 0,
+        "account_info": 0,
+    }
+
+    # 1. Defining model & A/B flag classes
+    for desc in targets.get("models", []):  # type: ignore[union-attr]
+        sp = _resolve_smali_path(smali_dir, desc)
+        if sp is None:
+            continue
+        raw = sp.read_text(encoding="utf-8")
+        role = MODEL_TARGET_CLASSES[desc]
+        patched = raw
+        if role == "settings_manager":
+            patched, n = patch_settings_manager_smali(raw)
+            counts["flags_ab"] += n
+        elif role == "exp_reader":
+            patched, n = patch_experiment_reader_smali(raw)
+            counts["flags_ab"] += n
+        elif role == "feed_item_list":
+            patched, n = patch_feed_item_list_smali(raw)
+            counts["feed_filter"] += n
+        elif role == "acl_common_share":
+            patched, n = patch_acl_common_share_smali(raw)
+            counts["acl_unlock"] += n
+        elif role == "user":
+            patched, n = patch_user_smali(raw)
+            counts["user_unlock"] += n
+        elif role == "aweme":
+            patched, n = patch_aweme_smali(raw)
+            counts["user_unlock"] += n
+        elif role == "video":
+            patched, n = patch_video_smali(raw)
+            counts["video_streams"] += n
+        elif role == "music":
+            patched, n = patch_music_smali(raw)
+            counts["music_unlock"] += n
+        elif role == "comment_image":
+            patched, n = patch_comment_image_smali(raw)
+            counts["comment_watermark"] += n
+        elif role == "player_controller":
+            patched, n = patch_player_controller_smali(raw)
+            counts["player_autoscroll"] += n
+        elif role == "push_guide":
+            patched, n = patch_push_guide_smali(raw)
+            counts["push_suppress"] += n
+        elif role == "author_date":
+            patched, n = patch_author_date_smali(raw)
+            counts["desc_dates"] += n
+        elif role == "post_date":
+            patched, n = patch_post_date_smali(raw)
+            counts["desc_dates"] += n
+        elif role == "rail_digg":
+            patched, n = patch_rail_assem_smali(raw, "bindRailDigg")
+            counts["feed_rail"] += n
+        elif role == "rail_comment":
+            patched, n = patch_rail_assem_smali(raw, "bindRailComment")
+            counts["feed_rail"] += n
+        elif role == "rail_favorite":
+            patched, n = patch_rail_assem_smali(raw, "bindRailFavorite")
+            counts["feed_rail"] += n
+        elif role == "rail_share":
+            patched, n = patch_rail_assem_smali(raw, "bindRailShare")
+            counts["feed_rail"] += n
+        elif role == "card_corners":
+            patched, n = patch_card_corners_smali(raw)
+            counts["card_corners"] += n
+        elif role == "edge_speedup":
+            patched, n = patch_edge_speedup_smali(raw)
+            counts["edge_speedup"] += n
+        elif role == "player_config":
+            patched, n = patch_player_config_smali(raw)
+            counts["player_config"] += n
+        elif role == "player_settings":
+            patched, n = patch_player_settings_smali(raw)
+            counts["glass_video"] += n
+        elif role == "player_view_config":
+            patched, n = patch_player_view_config_smali(raw)
+            counts["glass_video"] += n
+        elif role == "settings_rows":
+            patched, n = patch_settings_rows_smali(raw)
+            counts["settings_row"] += n
+        elif role == "settings_group":
+            patched, n = patch_settings_group_smali(raw)
+            counts["settings_row"] += n
+        elif role == "account_impl":
+            patched, n = patch_account_impl_smali(raw)
+            counts["account_info"] += n
+        elif role == "wavy_seekbar":
+            patched, n = patch_wavy_seekbar_smali(raw)
+            counts["wavy_seekbar"] += n
+        elif role == "comment_cell":
+            patched, n = patch_comment_cell_smali(raw)
+            counts["comment_cell"] += n
+        elif role == "streak_service":
+            patched, n = patch_streak_service_smali(raw)
+            counts["streaks"] += n
+        elif role == "ghost_typing":
+            patched, n = patch_ghost_typing_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "ghost_read":
+            patched, n = patch_ghost_read_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "ghost_recall":
+            patched, n = patch_ghost_recall_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "ghost_profile":
+            patched, n = patch_ghost_profile_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "ghost_story":
+            patched, n = patch_ghost_story_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "tux_icon_accent":
+            patched, n = patch_tux_icon_accent_smali(raw)
+            counts["accent"] += n
+        elif role == "google_auth":
+            patched, n = patch_google_auth_smali(raw)
+            counts["google_auth"] += n
+
+        if patched != raw:
+            sp.write_text(patched, encoding="utf-8")
+
+    # 2. Cross-class field reads & framework invokes & [tiktok_logo] canvas hook
+    scan_fields = bool(targets.get("has_fields"))
+    scan_tel = bool(targets.get("has_telephony"))
+    scan_sub = bool(targets.get("has_subscription"))
+    scan_clip = bool(targets.get("has_clipboard"))
+    scan_logo = bool(targets.get("has_logo_anchor"))
+    scan_pink = bool(targets.get("has_pink_literal"))
+    scan_tex = bool(targets.get("has_texture_defs"))
+
+    if scan_fields or scan_tel or scan_sub or scan_clip or scan_logo or scan_pink or scan_tex:
+        for sp in smali_dir.rglob("*.smali"):
+            raw = sp.read_text(encoding="utf-8")
+            cur = raw
+            if scan_tex and "onSurfaceTextureUpdated(Landroid/graphics/SurfaceTexture;)V" in cur:
+                cur, gn = patch_texture_updated_smali(cur)
+                counts["glass_video"] += gn
+            if scan_logo and "[tiktok_logo]" in cur:
+                cur, n = patch_logo_watermark_smali(cur)
+                counts["photo_watermark"] += n
+            if scan_pink and "-0x1d3ab" in cur:
+                cur, pn = patch_pink_accent_smali(cur)
+                counts["accent"] += pn
+            if scan_fields and (
+                "FeedItemList;->items:" in cur
+                or "SearchMixFeedList;->mItems:" in cur
+                or "VideoControl;->allowDownload:" in cur
+                or "PhotoModeImageUrlModel;->" in cur
+            ):
+                cur, fn = patch_field_reads_smali(cur)
+                counts["feed_fields"] += fn
+            if scan_tel and TELEPHONY_DESC in cur:
+                cur, tn = patch_telephony_smali(cur)
+                counts["telephony_region"] += tn
+            if scan_sub and SUBSCRIPTION_DESC in cur:
+                cur, sn = patch_subscription_smali(cur)
+                counts["subscription_region"] += sn
+            if scan_clip and CLIPBOARD_DESC in cur:
+                cur, cn = patch_clipboard_smali(cur)
+                counts["share_links"] += cn
+
+            if cur != raw:
+                sp.write_text(cur, encoding="utf-8")
+
+    return counts
+
+
+def _resolve_smali_path(smali_dir: Path, descriptor: str) -> Path | None:
+    rel = descriptor[1:-1] + ".smali"
+    direct = smali_dir / rel
+    if direct.exists() and _first_class_line(direct) == descriptor:
+        return direct
+    # Handle case-insensitive Windows suffixes like LX/09tK.1.smali
+    parent = direct.parent
+    if not parent.is_dir():
+        return None
+    stem_low = direct.stem.lower()
+    for entry in parent.iterdir():
+        if entry.suffix == ".smali" and (entry.stem.lower() == stem_low or entry.stem.lower().startswith(stem_low + ".")):
+            if _first_class_line(entry) == descriptor:
+                return entry
+    return None
+
+
+def _first_class_line(path: Path) -> str:
+    with path.open("r", encoding="utf-8", errors="replace") as fp:
+        first = fp.readline()
+    toks = first.split()
+    return toks[-1] if toks else ""
+
+
+def patch_settings_manager_smali(text: str) -> tuple[str, int]:
+    """Hook SettingsManager static/instance flag readers via HerTokFlags."""
+    specs = {
+        "LIZ(Ljava/lang/String;Z)Z": ("getBooleanOverride", "Ljava/lang/Boolean;", "booleanValue()Z", False),
+        "LIZIZ(Ljava/lang/String;D)D": ("getDoubleOverride", "Ljava/lang/Double;", "doubleValue()D", True),
+        "LIZJ(Ljava/lang/String;F)F": ("getFloatOverride", "Ljava/lang/Float;", "floatValue()F", False),
+        "LJ(Ljava/lang/String;I)I": ("getIntOverride", "Ljava/lang/Integer;", "intValue()I", False),
+        "LJFF(Ljava/lang/String;J)J": ("getLongOverride", "Ljava/lang/Long;", "longValue()J", True),
+        "LJI(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;": ("getStringOverride", "Ljava/lang/String;", None, False),
+    }
+    out_lines: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    hits = 0
+
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method "):
+            m = _METHOD_SIG_RE.match(line.strip())
+            if m:
+                sig = f"{line.strip().split()[-1]}"
+                body, i = _collect_method_body(lines, i + 1)
+                if not any(HERTOK_FLAGS_DESC in b for b in body):
+                    if sig in specs:
+                        fn, box, unbox, wide = specs[sig]
+                        hook = _build_flag_prologue("p0", None, fn, box, unbox, wide, f"sm_{hits}", True)
+                        body = _insert_at_first_insn(body, hook)
+                        hits += 1
+                    elif sig == "LJII(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Object;":
+                        hook = _build_flag_prologue("p0", "p1", "getObjectOverride", "Ljava/lang/Object;", None, False, f"sm_{hits}")
+                        body = _insert_at_first_insn(body, hook)
+                        hits += 1
+                    elif sig == "LJIIIIZZ(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;":
+                        hook = _build_flag_prologue("p1", "p2", "getObjectOverride", "Ljava/lang/Object;", None, False, f"sm_{hits}")
+                        body = _insert_at_first_insn(body, hook)
+                        hits += 1
+                out_lines.extend(body)
+                if i < len(lines):
+                    out_lines.append(lines[i])
+        i += 1
+
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_experiment_reader_smali(text: str) -> tuple[str, int]:
+    """Hook obfuscated experiment reader methods taking a String flag key."""
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+
+    ret_map = {
+        "Z": ("getBooleanOverride", "Ljava/lang/Boolean;", "booleanValue()Z", False),
+        "D": ("getDoubleOverride", "Ljava/lang/Double;", "doubleValue()D", True),
+        "F": ("getFloatOverride", "Ljava/lang/Float;", "floatValue()F", False),
+        "I": ("getIntOverride", "Ljava/lang/Integer;", "intValue()I", False),
+        "J": ("getLongOverride", "Ljava/lang/Long;", "longValue()J", True),
+        "Ljava/lang/String;": ("getStringOverride", "Ljava/lang/String;", None, False),
+    }
+
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method "):
+            m = _METHOD_SIG_RE.match(line.strip())
+            if m:
+                head_prefix, params_raw, ret_type = m.groups()
+                body, i = _collect_method_body(lines, i + 1)
+                if not any(HERTOK_FLAGS_DESC in b for b in body) and "Ljava/lang/String;" in params_raw:
+                    params = _split_descriptor_params(params_raw)
+                    is_static = " static " in head_prefix
+                    slot = 0 if is_static else 1
+                    key_reg = None
+                    cls_reg = None
+                    for pt in params:
+                        if pt == "Ljava/lang/String;" and key_reg is None:
+                            key_reg = f"p{slot}"
+                        elif pt == "Ljava/lang/Class;" and cls_reg is None:
+                            cls_reg = f"p{slot}"
+                        slot += 2 if pt in ("J", "D") else 1
+                    reg_count = _read_register_count(body)
+                    need_locals = 2 if ret_type in ("J", "D") else 1
+                    param_base = reg_count - slot
+                    key_true = (param_base + int(key_reg[1:])) if key_reg else 999
+                    cls_true = (param_base + int(cls_reg[1:])) if cls_reg else 0
+                    if key_reg and param_base >= need_locals:
+                        if ret_type in ret_map:
+                            fn, box, unbox, wide = ret_map[ret_type]
+                            hook = _build_flag_prologue(
+                                key_reg, None, fn, box, unbox, wide, f"er_{hits}", key_true > 15
+                            )
+                            body = _insert_at_first_insn(body, hook)
+                            hits += 1
+                        elif ret_type == "Ljava/lang/Object;":
+                            use_cls = cls_reg is not None and key_true <= 15 and cls_true <= 15
+                            if use_cls or cls_reg is None:
+                                fn = "getObjectOverride" if use_cls else "resolveOverride"
+                                hook = _build_flag_prologue(
+                                    key_reg,
+                                    cls_reg if use_cls else None,
+                                    fn,
+                                    "Ljava/lang/Object;",
+                                    None,
+                                    False,
+                                    f"er_{hits}",
+                                    (not use_cls) and key_true > 15,
+                                )
+                                body = _insert_at_first_insn(body, hook)
+                                hits += 1
+                out_lines.extend(body)
+                if i < len(lines):
+                    out_lines.append(lines[i])
+        i += 1
+
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def _build_flag_prologue(
+    key_reg: str,
+    cls_reg: str | None,
+    fn_name: str,
+    box_type: str,
+    unbox_method: str | None,
+    wide_ret: bool,
+    label_suffix: str,
+    use_range: bool = False,
+) -> list[str]:
+    lbl = f":ht_flag_miss_{label_suffix}"
+    if cls_reg:
+        call = f"    invoke-static {{{key_reg}, {cls_reg}}}, {HERTOK_FLAGS_DESC}->{fn_name}(Ljava/lang/String;Ljava/lang/Class;){box_type}"
+    elif use_range:
+        call = f"    invoke-static/range {{{key_reg} .. {key_reg}}}, {HERTOK_FLAGS_DESC}->{fn_name}(Ljava/lang/String;){box_type}"
+    else:
+        call = f"    invoke-static {{{key_reg}}}, {HERTOK_FLAGS_DESC}->{fn_name}(Ljava/lang/String;){box_type}"
+
+    out = [call, "    move-result-object v0", f"    if-eqz v0, {lbl}"]
+    if unbox_method:
+        out.append(f"    invoke-virtual {{v0}}, {box_type}->{unbox_method}")
+        out.append("    move-result-wide v0" if wide_ret else "    move-result v0")
+        out.append("    return-wide v0" if wide_ret else "    return v0")
+    else:
+        out.append("    return-object v0")
+    out.append(f"    {lbl}")
+    return out
+
+
+def patch_feed_item_list_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="getItems()Ljava/util/List;",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->filterFeedItems(Ljava/util/List;)Ljava/util/List;",
+            f"    move-result-object {reg}",
+        ],
+    )
+    total += n1
+
+    lines = out.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    setter_sig = "setItems(Ljava/util/List;)V"
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith(setter_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->filterFeedAdsOnly(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p1 .. p1}}, {HERTOK_HOOKS_DESC}->filterFeedAdsOnly(Ljava/util/List;)Ljava/util/List;",
+                    "    move-result-object p1",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                total += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, total
+
+
+def patch_acl_common_share_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig, fn in (
+        ("getCode()I", "aclCode(I)I"),
+        ("getMute()Z", "aclMute(Z)Z"),
+        ("getShowType()I", "aclShowType(I)I"),
+        ("getTranscode()I", "aclTranscode(I)I"),
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, _regs, target=fn: [
+                f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->{target}",
+                f"    move-result {reg}",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_user_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="getDownloadSetting()I",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->userDownloadSetting(I)I",
+            f"    move-result {reg}",
+        ],
+    )
+    total += n1
+    out, n2 = _inject_before_return(
+        out,
+        method_sig="isPreventDownload()Z",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->preventDownload(Z)Z",
+            f"    move-result {reg}",
+        ],
+    )
+    total += n2
+    for sig in (
+        "getAvatarLarger()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getAvatar300()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getAvatarMedium()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getAvatarThumb()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onAvatarRead("
+                    "Lcom/ss/android/ugc/aweme/profile/model/User;"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+                    f"    move-result-object {reg}",
+                ]
+                if (total_regs <= 16 and reg and reg != "p0")
+                else []
+            ),
+        )
+        total += n
+    return out, total
+
+
+def patch_account_impl_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="getCurUser()Lcom/ss/android/ugc/aweme/profile/model/User;",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->onCurUserReturned("
+            "Lcom/ss/android/ugc/aweme/profile/model/User;)"
+            "Lcom/ss/android/ugc/aweme/profile/model/User;",
+            f"    move-result-object {reg}",
+        ],
+    )
+    total += n1
+    out, n2 = _inject_before_return(
+        out,
+        method_sig="getCurUserId()Ljava/lang/String;",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->onCurUserIdReturned("
+            "Ljava/lang/String;)Ljava/lang/String;",
+            f"    move-result-object {reg}",
+        ],
+    )
+    return out, total + n2
+
+
+def patch_aweme_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="isPreventDownload()Z",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->preventDownload(Z)Z",
+            f"    move-result {reg}",
+        ],
+    )
+
+
+def patch_music_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig, fn in (
+        ("available()Z", "musicAvailable(Z)Z"),
+        ("getMusicStatus()I", "musicStatus(I)I"),
+        ("isMuteShare()Z", "musicMuteShare(Z)Z"),
+        ("getMuteType()I", "musicMuteType(I)I"),
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, _regs, target=fn: [
+                f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->{target}",
+                f"    move-result {reg}",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_comment_image_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig in (
+        "getOriginUrl()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getCropUrl()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, _regs: [
+                f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->cleanCommentImageUrl(Lcom/ss/android/ugc/aweme/base/model/UrlModel;)Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+                f"    move-result-object {reg}",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_video_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="getDownloadAddr()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->resolveDownloadAddr("
+                "Lcom/ss/android/ugc/aweme/feed/model/Video;"
+                "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
+                "Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+                f"    move-result-object {reg}",
+            ]
+            if total_regs <= 16
+            else []
+        ),
+    )
+    total += n1
+    for sig in (
+        "getPlayAddr()Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
+        "getPlayAddrH264()Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->observePlayAddr("
+                    "Lcom/ss/android/ugc/aweme/feed/model/Video;"
+                    "Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;)"
+                    "Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
+                    f"    move-result-object {reg}",
+                ]
+                if total_regs <= 16
+                else []
+            ),
+        )
+        total += n
+    return out, total
+
+
+def patch_player_controller_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="onPlayCompleted(Ljava/lang/String;)V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->onPlayerCompleted(Ljava/lang/Object;)V",
+        ],
+    )
+    total += n1
+
+    resume_re = re.compile(
+        r"^\.method\s+public\s+(?:final\s+)?(?:synthetic\s+)?"
+        r"(?:onResumePlay|onPlaying|onRenderFirstFrameFromResume)\(Ljava/lang/String;\)V$"
+    )
+    pause_re = re.compile(
+        r"^\.method\s+public\s+(?:final\s+)?(?:synthetic\s+)?"
+        r"(?:onPausePlay\(Ljava/lang/String;(?:LX/[^;]+;)?\)|onPlayPause\(Ljava/lang/String;\)|onPlayStop\(Ljava/lang/String;(?:Z)?\))V$"
+    )
+
+    lines = out.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    prog_sig = "onPlayProgressChange(Ljava/lang/String;JJ)V"
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        s = line.strip()
+        if line.startswith(".method ") and s.endswith(prog_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->onPlayerProgress(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p0 .. p5}}, {HERTOK_HOOKS_DESC}->onPlayerProgress("
+                    "Ljava/lang/Object;Ljava/lang/String;JJ)V",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                total += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        elif line.startswith(".method ") and resume_re.match(s):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->onPlayerResumed(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->onPlayerResumed("
+                    "Ljava/lang/Object;Ljava/lang/String;)V",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                total += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        elif line.startswith(".method ") and pause_re.match(s):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->onPlayerPaused(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->onPlayerPaused("
+                    "Ljava/lang/Object;Ljava/lang/String;)V",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                total += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, total
+
+
+def patch_edge_speedup_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith("zq(F)V"):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->resolveHoldSpeed(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->resolveHoldSpeed(F)F",
+                    "    move-result p1",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_player_config_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith("isForceHdrOff()Z"):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->shouldForceHdrOff(" in b for b in body) and _read_register_count(body) >= 2:
+                hook = [
+                    f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldForceHdrOff()Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_hdr_allow",
+                    "    const/4 v0, 0x1",
+                    "    return v0",
+                    "    :ht_hdr_allow",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_wavy_seekbar_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith("onDraw(Landroid/graphics/Canvas;)V"):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->drawWavySeek(" in b for b in body) and _read_register_count(body) <= 15:
+                new_body: list[str] = []
+                hooked = False
+                for b in body:
+                    if not hooked and "invoke-super {p0, p1}," in b and "->onDraw(Landroid/graphics/Canvas;)V" in b:
+                        new_body.extend([
+                            f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->drawWavySeek("
+                            "Landroid/view/View;Landroid/graphics/Canvas;)Z",
+                            "    move-result v0",
+                            "    if-eqz v0, :ht_wavy_off",
+                            "    return-void",
+                            "    :ht_wavy_off",
+                        ])
+                        hooked = True
+                        hits += 1
+                    new_body.append(b)
+                body = new_body
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def _inject_early_return_guard(
+    text: str,
+    sig_suffixes: tuple[str, ...],
+    check_invoke: str,
+    return_insns: list[str],
+    label_prefix: str,
+    marker: str,
+    min_regs: int = 2,
+    max_regs: int | None = None,
+) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and any(line.strip().endswith(s) for s in sig_suffixes):
+            body, i = _collect_method_body(lines, i + 1)
+            rc = _read_register_count(body)
+            ok_regs = rc >= min_regs and (max_regs is None or rc <= max_regs)
+            if ok_regs and not any(marker in b for b in body):
+                lbl = f":{label_prefix}_{hits}"
+                hook = [check_invoke, "    move-result v0", f"    if-eqz v0, {lbl}", *return_insns, f"    {lbl}"]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_comment_cell_smali(text: str) -> tuple[str, int]:
+    out, hits = _inject_before_return(
+        text,
+        method_sig="g7(LX/0oPU;)V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindCommentCell(Ljava/lang/Object;)V",
+        ],
+    )
+    lines = out.splitlines()
+    final_lines: list[str] = []
+    for line in lines:
+        m = _CMT_LONG_CLICK_RE.match(line)
+        if m:
+            indent, rng, regs = m.groups()
+            suffix = rng or ""
+            final_lines.append(
+                f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->attachCommentLongClick("
+                "Landroid/view/View;Landroid/view/View$OnLongClickListener;)V"
+            )
+            hits += 1
+        else:
+            final_lines.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(final_lines) + trailing, hits
+
+
+def patch_streak_service_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="LJIJJLI(Ljava/lang/String;Z)Lcom/ss/android/ugc/aweme/im/streak/api/StreakData;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p1, {reg}}}, {HERTOK_HOOKS_DESC}->observeStreak(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, Lcom/ss/android/ugc/aweme/im/streak/api/StreakData;",
+            ]
+            if (total_regs <= 16 and reg and reg != "p1")
+            else []
+        ),
+    )
+
+
+def patch_ghost_typing_smali(text: str) -> tuple[str, int]:
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=("LIZ(Ljava/lang/String;)V",),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldGhostTyping()Z",
+        return_insns=["    return-void"],
+        label_prefix="ht_typing_allow",
+        marker="->shouldGhostTyping(",
+    )
+
+
+def patch_ghost_read_smali(text: str) -> tuple[str, int]:
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=(
+            "LJIIJJI(ILcom/bytedance/im/core/proto/MarkConversationReadRequestBody;Ljava/lang/String;I)V",
+            "LJIILIIL(LX/0RmC;[LX/0RoM;)V",
+        ),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldGhostRead()Z",
+        return_insns=["    return-void"],
+        label_prefix="ht_read_allow",
+        marker="->shouldGhostRead(",
+    )
+
+
+def patch_ghost_recall_smali(text: str) -> tuple[str, int]:
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=(
+            "LIZ(Lcom/bytedance/im/core/proto/MessageBody;)LX/0Rdv;",
+            "LIZIZ(Lcom/bytedance/im/core/proto/MessageBody;Lcom/bytedance/im/core/proto/status_message/StatusMessage;I)LX/0Rdv;",
+        ),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldKeepRecalled()Z",
+        return_insns=[
+            f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->recordRecallSuppressed(Ljava/lang/Object;)V",
+            "    new-instance v0, LX/0RZz;",
+            "    invoke-direct {v0}, LX/0RZz;-><init>()V",
+            "    return-object v0",
+        ],
+        label_prefix="ht_recall_allow",
+        marker="->shouldKeepRecalled(",
+        max_regs=15,
+    )
+
+
+def patch_ghost_story_smali(text: str) -> tuple[str, int]:
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=("LIZIZ(LX/1KxI;)V",),
+        check_invoke=f"    invoke-static {{p0}}, {HERTOK_HOOKS_DESC}->shouldGhostStoryStats(Ljava/lang/Object;)Z",
+        return_insns=["    return-void"],
+        label_prefix="ht_story_stats_allow",
+        marker="->shouldGhostStoryStats(",
+        max_regs=15,
+    )
+
+
+def patch_ghost_profile_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    if any("->shouldGhostProfile(" in l for l in lines):
+        return text, 0
+    out: list[str] = []
+    hits = 0
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        m = _PV_SGET_RE.match(line)
+        if m:
+            indent, reg = m.groups()
+            # Scan forward up to 20 lines for reportView(...).LJJZ(...)
+            end_idx = None
+            has_report = False
+            for j in range(i + 1, min(len(lines), i + 25)):
+                if "->reportView(" in lines[j]:
+                    has_report = True
+                if has_report and "LX/19ZK;->LJJZ(" in lines[j]:
+                    end_idx = j
+                    if j + 1 < len(lines) and lines[j + 1].strip().startswith("move-result"):
+                        end_idx = j + 1
+                    break
+            if end_idx is not None:
+                allow_lbl = f":ht_pv_allow_{hits}"
+                skip_lbl = f":ht_pv_skip_{hits}"
+                out.extend([
+                    f"{indent}invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldGhostProfile()Z",
+                    f"{indent}move-result {reg}",
+                    f"{indent}if-eqz {reg}, {allow_lbl}",
+                    f"{indent}goto {skip_lbl}",
+                    f"{indent}{allow_lbl}",
+                ])
+                out.extend(lines[i : end_idx + 1])
+                out.append(f"{indent}{skip_lbl}")
+                hits += 1
+                i = end_idx + 1
+                continue
+        out.append(line)
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_google_auth_smali(text: str) -> tuple[str, int]:
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=("isAvailable()Z",),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldUseBrowserGoogleAuth()Z",
+        return_insns=["    const/4 v0, 0x0", "    return v0"],
+        label_prefix="ht_gauth_allow",
+        marker="->shouldUseBrowserGoogleAuth(",
+    )
+
+
+def patch_tux_icon_accent_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method "):
+            s = line.strip()
+            if s.endswith("setTintColor(I)V"):
+                body, i = _collect_method_body(lines, i + 1)
+                if not any("->remapAccentColor(" in b for b in body) and _read_register_count(body) <= 15:
+                    hook = [
+                        f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->remapAccentColor(I)I",
+                        "    move-result p1",
+                    ]
+                    body = _insert_at_first_insn(body, hook)
+                    hits += 1
+                out_lines.extend(body)
+                if i < len(lines):
+                    out_lines.append(lines[i])
+            elif s.endswith("setTintColorStateList$tux_theme_release(Landroid/content/res/ColorStateList;)V"):
+                body, i = _collect_method_body(lines, i + 1)
+                if not any("->remapColorStateList(" in b for b in body) and _read_register_count(body) <= 15:
+                    hook = [
+                        f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->remapColorStateList("
+                        "Landroid/content/res/ColorStateList;)Landroid/content/res/ColorStateList;",
+                        "    move-result-object p1",
+                    ]
+                    body = _insert_at_first_insn(body, hook)
+                    hits += 1
+                out_lines.extend(body)
+                if i < len(lines):
+                    out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_pink_accent_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m1 = _PINK_CONST_RE.match(line)
+        if m1:
+            indent, reg = m1.groups()
+            out.append(f"{indent}invoke-static {{}}, {HERTOK_HOOKS_DESC}->resolveAccentColor()I")
+            out.append(f"{indent}move-result {reg}")
+            hits += 1
+            continue
+        m2 = _CSL_VALUE_OF_RE.match(line)
+        if m2:
+            indent, rng, regs = m2.groups()
+            suffix = rng or ""
+            out.append(
+                f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->valueOfColorStateList("
+                "I)Landroid/content/res/ColorStateList;"
+            )
+            hits += 1
+            continue
+        out.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_push_guide_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    show_sig = "LJI(Landroid/content/Context;LX/1HCC;Lcom/ss/android/ugc/aweme/unifiedauthapi/model/UnifiedAuthPopupConfig;)V"
+    check_sig = "LIZ()Z"
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(show_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any(HERTOK_HOOKS_DESC in b for b in body):
+                hook = [
+                    f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldBlockPushNag()Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_push_allow",
+                    "    return-void",
+                    "    :ht_push_allow",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        elif line.startswith(".method ") and line.strip().endswith(check_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any(HERTOK_HOOKS_DESC in b for b in body) and _read_register_count(body) >= 2:
+                hook = [
+                    f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldBlockPushNag()Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_push_liz_allow",
+                    "    const/4 v0, 0x0",
+                    "    return v0",
+                    "    :ht_push_liz_allow",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_desc_date_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _AWEME_DESC_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, "
+            f"{HERTOK_HOOKS_DESC}->descWithDate(Lcom/ss/android/ugc/aweme/feed/model/Aweme;)Ljava/lang/String;"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_author_date_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig in ("onViewCreated(Landroid/view/View;)V", "s4(Ljava/lang/Object;)V"):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindAuthorDate(Ljava/lang/Object;)V",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_post_date_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    aid_re = re.compile(
+        r"invoke-virtual\s+\{([vp]\d+)\},\s+Lcom/ss/android/ugc/aweme/feed/model/Aweme;->getAid\(\)Ljava/lang/String;"
+    )
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method "):
+            body, i = _collect_method_body(lines, i + 1)
+            body_txt = "\n".join(body)
+            if (
+                "onHolderSelected: awemeId=" in body_txt
+                and "->bindPostDate(" not in body_txt
+                and _read_register_count(body) <= 16
+            ):
+                am = aid_re.search(body_txt)
+                if am:
+                    reg = am.group(1)
+                    if_re = re.compile(rf"^(\s*if-eqz\s+{re.escape(reg)},\s+:[^\s]+)")
+                    patched_body: list[str] = []
+                    inserted = False
+                    for b in body:
+                        if not inserted and if_re.match(b):
+                            patched_body.append(
+                                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->bindPostDate("
+                                "Ljava/lang/Object;Ljava/lang/Object;)V"
+                            )
+                            inserted = True
+                            hits += 1
+                        patched_body.append(b)
+                    body = patched_body
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_player_settings_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    sig = "LIZ(Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;"
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith(sig) and " static " in line:
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->resolvePlayerFlag(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->resolvePlayerFlag("
+                    "Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;",
+                    "    move-result-object v0",
+                    "    if-eqz v0, :ht_player_flag",
+                    "    return-object v0",
+                    "    :ht_player_flag",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_player_view_config_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and line.strip().endswith("isUseSurfaceView()Z"):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->shouldUseTextureVideo(" in b for b in body) and _read_register_count(body) >= 2:
+                hook = [
+                    f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldUseTextureVideo()Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_surface_view",
+                    "    const/4 v0, 0x0",
+                    "    return v0",
+                    "    :ht_surface_view",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_texture_updated_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    i = 0
+    hits = 0
+    sig_re = re.compile(
+        r"^\.method\s+public\s+(?:(?:final|synthetic|synchronized|bridge)\s+)*"
+        r"onSurfaceTextureUpdated\(Landroid/graphics/SurfaceTexture;\)V$"
+    )
+    while i < len(lines):
+        line = lines[i]
+        out_lines.append(line)
+        if line.startswith(".method ") and sig_re.match(line.strip()):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->onTextureUpdated(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p1 .. p1}}, {HERTOK_HOOKS_DESC}->onTextureUpdated("
+                    "Landroid/graphics/SurfaceTexture;)V",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out_lines) + trailing, hits
+
+
+def patch_settings_rows_smali(text: str) -> tuple[str, int]:
+    row_method = ".method public static final LIZ(LX/0MUl;ZZLX/0Lx7;I)V"
+    copy_method = ".method public static final hertok(LX/0MUl;ZZLX/0Lx7;I)V"
+    if copy_method in text:
+        return text, 1
+    start = text.find(row_method)
+    end = text.find(".end method", start) if start >= 0 else -1
+    if end < 0:
+        return text, 0
+    body = text[start : end + len(".end method")]
+    copy = body.replace(row_method, copy_method, 1)
+    copy, titled = re.subn(
+        r"    const v0, 0x[0-9a-f]+\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*"
+        r"    invoke-static \{v0, v6\}, LX/0L52;->LIZIZ\(ILX/0Lx7;\)Ljava/lang/String;",
+        f"    invoke-static {{}}, {HERTOK_SETTINGS_CELL_DESC}->title()Ljava/lang/String;",
+        copy,
+    )
+    copy, pictured = re.subn(
+        r"sget-object v0, LX/0LMt;->n:LX/0LPz;",
+        "sget-object v0, LX/0LMt;->o:LX/0LPz;",
+        copy,
+    )
+    copy, again = re.subn(
+        r"    new-instance v0, Lkotlin/jvm/internal/AwS1S0121000_8;\n.*?"
+        r"invoke-direct/range \{v6 \.\. v11\}, Lkotlin/jvm/internal/AwS1S0121000_8;-><init>\(LX/0MUl;ZZII\)V",
+        f"    invoke-static {{v5, v4, v3, v2}}, {HERTOK_SETTINGS_CELL_DESC}->again(Ljava/lang/Object;ZZI)Ljava/lang/Object;\n\n"
+        "    move-result-object v0\n\n"
+        "    check-cast v0, Lkotlin/jvm/functions/Function2;",
+        copy,
+        flags=re.S,
+    )
+    if titled == 1 and pictured == 1 and again == 1:
+        patched = text[: end + len(".end method")] + "\n\n" + copy + text[end + len(".end method") :]
+        return patched, 1
+    return text, 0
+
+
+def patch_settings_group_smali(text: str) -> tuple[str, int]:
+    first_row = (
+        "    invoke-static/range {v9 .. v14}, LX/1HtZ;->LIZIZ("
+        "ZZLcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/group/top/cell/ManagePostsVM;"
+        "LX/0Lx7;II)V\n"
+    )
+    draw_call = f"{HERTOK_SETTINGS_CELL_DESC}->draw(ZLjava/lang/Object;)Z"
+    if draw_call in text:
+        return text, 1
+    if text.count(first_row) == 1:
+        patched = text.replace(
+            first_row,
+            f"    move v1, v9\n\n"
+            f"    invoke-static {{v9, v6}}, {draw_call}\n\n"
+            f"    move-result v9\n\n"
+            + first_row
+            + "\n    move v9, v1\n",
+        )
+        return patched, 1
+    return text, 0
+
+
+def patch_rail_assem_smali(text: str, hook_method: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="onViewCreated(Landroid/view/View;)V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p1 .. p1}}, {HERTOK_HOOKS_DESC}->{hook_method}(Ljava/lang/Object;)V",
+        ],
+    )
+
+
+def patch_card_corners_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig in (
+        "<init>(Landroid/content/Context;)V",
+        "<init>(Landroid/content/Context;Landroid/util/AttributeSet;)V",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->applyCardCorners(Landroid/view/View;)V",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_logo_watermark_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _LOGO_DRAW_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->drawWatermarkBitmap("
+            "Landroid/graphics/Canvas;Landroid/graphics/Bitmap;FFLandroid/graphics/Paint;)V"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_field_reads_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for idx, line in enumerate(lines):
+        out.append(line)
+        m = _IGET_RE.match(line)
+        if not m:
+            continue
+        # Guard against already-hooked adjacent line
+        if idx + 1 < len(lines) and HERTOK_HOOKS_DESC in lines[idx + 1]:
+            continue
+        indent, dst_reg, obj_reg, owner, field_name, field_type = m.groups()
+        if owner == "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;" and field_name == "items":
+            out.append(f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->rawFeedItems(Ljava/util/List;)Ljava/util/List;")
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+        elif owner == "Lcom/ss/android/ugc/aweme/search/pages/result/topsearch/core/model/SearchMixFeedList;" and field_name == "mItems":
+            out.append(f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->filterSearchItems(Ljava/util/List;)Ljava/util/List;")
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+        elif owner == "Lcom/ss/android/ugc/aweme/feed/model/VideoControl;" and field_name == "allowDownload":
+            out.append(f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->allowDownload(Ljava/lang/Boolean;)Ljava/lang/Boolean;")
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+        elif owner == "Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;" and field_name in (
+            "ownerWatermarkImage",
+            "userWatermarkImage",
+        ):
+            if dst_reg != obj_reg:
+                out.append(
+                    f"{indent}invoke-static {{{obj_reg}, {dst_reg}}}, {HERTOK_HOOKS_DESC}->cleanPhotoWatermark("
+                    "Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;"
+                )
+            else:
+                out.append(
+                    f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->cleanPhotoWatermarkNull("
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;"
+                )
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_telephony_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _TELEPHONY_INVOKE_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs, method, param_int, ret_type = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, "
+            f"{HERTOK_HOOKS_DESC}->{method}({TELEPHONY_DESC}{param_int}){ret_type}"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_subscription_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m1 = _SUB_STATIC_RE.match(line)
+        if m1:
+            indent, method = m1.groups()
+            out.append(f"{indent}invoke-static {{}}, {HERTOK_HOOKS_DESC}->{method}()I")
+            hits += 1
+            continue
+        m2 = _SUB_INFO_RE.match(line)
+        if m2:
+            indent, rng, regs = m2.groups()
+            suffix = rng or ""
+            out.append(f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->subInfoCount(Ljava/lang/Object;)I")
+            hits += 1
+            continue
+        out.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_clipboard_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _CLIPBOARD_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, "
+            f"{HERTOK_HOOKS_DESC}->setPrimaryClip({CLIPBOARD_DESC}Landroid/content/ClipData;)V"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def _collect_method_body(lines: list[str], start_idx: int) -> tuple[list[str], int]:
+    body: list[str] = []
+    i = start_idx
+    while i < len(lines) and not lines[i].startswith(".end method"):
+        body.append(lines[i])
+        i += 1
+    return body, i
+
+
+def _read_register_count(body: list[str]) -> int:
+    for line in body:
+        m = _REGISTERS_RE.match(line)
+        if m:
+            return int(m.group(1))
+    return 16
+
+
+def _insert_at_first_insn(body: list[str], hook_lines: list[str]) -> list[str]:
+    in_annotation = False
+    in_param = False
+    insert_at = len(body)
+    for idx, ln in enumerate(body):
+        s = ln.strip()
+        if s.startswith(".annotation "):
+            in_annotation = True
+            continue
+        if s == ".end annotation":
+            in_annotation = False
+            continue
+        if in_annotation:
+            continue
+        if s.startswith(".param "):
+            # Skip parameter sub-annotations until .end param if present
+            if any(b.strip() == ".end param" for b in body[idx + 1 : idx + 15]):
+                in_param = True
+            continue
+        if s == ".end param":
+            in_param = False
+            continue
+        if in_param:
+            continue
+        if not s or s.startswith((".registers", ".locals", ".prologue", ".line", ".local")):
+            continue
+        insert_at = idx
+        break
+    return body[:insert_at] + hook_lines + body[insert_at:]
+
+
+def _inject_before_return(text: str, method_sig: str, hook_fn) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    injected = 0
+
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(method_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            reg_count = _read_register_count(body)
+            already = any(HERTOK_HOOKS_DESC in b for b in body)
+            if already:
+                out.extend(body)
+            else:
+                for b in body:
+                    rm = _RETURN_RE.match(b)
+                    if rm:
+                        reg = rm.group(3) or ""
+                        extra = hook_fn(reg, reg_count)
+                        if extra:
+                            out.extend(extra)
+                            injected += 1
+                    out.append(b)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, injected
+
+
+def patch_target_dexes(
+    apk_path: Path,
+    smali_jar: Path,
+    min_api: int = 23,
+    max_workers: int = 2,
+) -> tuple[dict[str, bytes], DexPatchReport]:
+    """Scan all DEX entries dynamically, disassemble & patch matching DEXes, and reassemble."""
+    targets: list[tuple[str, dict[str, object]]] = []
+    with zipfile.ZipFile(apk_path, "r") as zf:
+        dex_names = sorted(
+            [n for n in zf.namelist() if "/" not in n and n.startswith("classes") and n.endswith(".dex")],
+            key=lambda s: int(s[7:-4] or "1"),
+        )
+        for dn in dex_names:
+            info = inspect_dex_targets(zf.read(dn))
+            if (
+                info["models"]
+                or info["has_logo_anchor"]
+                or info["has_fields"]
+                or info["has_telephony"]
+                or info["has_subscription"]
+                or info["has_clipboard"]
+                or info["has_pink_literal"]
+                or info.get("has_texture_defs")
+            ):
+                targets.append((dn, info))
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="hertok_dex_"))
+    overrides: dict[str, bytes] = {}
+    agg_counts: dict[str, int] = {}
+    modified: list[str] = []
+
+    def process_one(dn: str, info: dict[str, object]):
+        dex_work = tmp_dir / dn.replace(".", "_")
+        smali_dir = dex_work / "smali"
+        out_dex = dex_work / "out.dex"
+        dex_work.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [
+                "java",
+                "-cp",
+                str(smali_jar),
+                "com.android.tools.smali.baksmali.Main",
+                "d",
+                f"{apk_path}/{dn}",
+                "--di",
+                "false",
+                "--ac",
+                "false",
+                "-j",
+                "8",
+                "-o",
+                str(smali_dir),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        counts = patch_smali_directory(smali_dir, info)
+        if sum(counts.values()) == 0:
+            return dn, None, counts
+        subprocess.run(
+            [
+                "java",
+                "-cp",
+                str(smali_jar),
+                "com.android.tools.smali.smali.Main",
+                "a",
+                "-a",
+                str(min_api),
+                "-j",
+                "8",
+                str(smali_dir),
+                "-o",
+                str(out_dex),
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        return dn, out_dex.read_bytes(), counts
+
+    try:
+        workers = max(1, min(max_workers, len(targets) or 1))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(process_one, dn, info) for dn, info in targets]
+            for fut in as_completed(futs):
+                dn, patched_bytes, counts = fut.result()
+                for k, v in counts.items():
+                    if v:
+                        agg_counts[k] = agg_counts.get(k, 0) + v
+                if patched_bytes is not None:
+                    overrides[dn] = patched_bytes
+                    modified.append(dn)
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    modified.sort(key=lambda s: int(s[7:-4] or "1"))
+    return overrides, DexPatchReport(modified_dexes=modified, hook_counts=agg_counts)

@@ -1,0 +1,103 @@
+HerTok Clean Source-Available Read-Only License (All Rights Reserved)
+Version 1.0 — November 2026
+
+Copyright (c) 2026 @dlz10.xyz (HerTok / HerMax). All Rights Reserved.
+SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
+
+IMPORTANT — READ CAREFULLY BEFORE ACCESSING OR VIEWING THIS REPOSITORY:
+
+This software, source code, build pipeline, documentation, visual assets,
+icons, designs, and any associated materials (collectively, the "Software")
+are proprietary and strictly confidential/source-available works owned
+exclusively by @dlz10.xyz ("Licensor").
+
+This is NOT open-source software and NOT free software. By viewing,
+accessing, downloading, or inspecting any part of this repository, you
+expressly agree to be bound by every restriction in this License.
+
+1. STRICTLY LIMITED PERMITTED USE (VIEW & ANALYZE ONLY)
+Subject to your full compliance with all terms of this License, Licensor
+grants you a revocable, non-exclusive, non-transferable, non-sublicensable
+permission SOLELY to:
+  (a) View and read the Software on the official repository or an
+      authorized local read-only copy obtained solely for inspection; and
+  (b) Perform passive static code reading and security/privacy analysis
+      solely to verify the integrity, safety, and behavior of the Software.
+
+NO OTHER RIGHTS OR LICENSES ARE GRANTED, EXPRESSLY, BY IMPLICATION,
+ESTOPPEL, OR OTHERWISE.
+
+2. ABSOLUTE PROHIBITIONS
+Except as expressly authorized in writing by Licensor (@dlz10.xyz), you
+MUST NOT, directly or indirectly, for commercial, personal, educational,
+research, or noncommercial purposes:
+  (a) COPY OR REUSE: Copy, extract, duplicate, store beyond temporary
+      inspection, or reuse any code, logic, hooks, smali patterns, UI
+      components, scripts, configurations, or assets in any other
+      project, repository, product, or application;
+  (b) MODIFY OR CREATE DERIVATIVE WORKS: Modify, edit, adapt, translate,
+      refactor, fork, patch, rebrand, or create any derivative work based
+      on the Software or any portion of it;
+  (c) COMPILE, BUILD, OR EXECUTE: Compile, assemble, link, package,
+      execute, run, invoke, or otherwise use the Software (including any
+      builder scripts, batch files, patches, or runtime classes) to
+      generate, patch, sign, or run any APK, binary, mod, or service —
+      including for personal or private use;
+  (d) DISTRIBUTE OR MIRROR: Distribute, redistribute, publish, mirror,
+      re-upload, share, transfer, sell, rent, lease, lend, or sublicense
+      the Software or any copy, build, APK, patch, or artifact derived
+      from or containing any part of the Software;
+  (e) SCRAPING & AI/ML TRAINING: Scrape, index, ingest, or use any part
+      of the Software or its assets to train, fine-tune, evaluate, or
+      construct any artificial intelligence, machine learning, or code
+      generation model or dataset;
+  (f) REMOVE NOTICES OR CIRCUMVENT PROTECTIONS: Remove, alter, obscure, or
+      bypass any copyright notices, license headers, author attributions
+      (@dlz10.xyz, HerTok, HerMax), badges, endpoints, or technical
+      restrictions;
+  (g) TRADEMARKS & VISUAL ASSETS: Use the names "HerTok", "HerMax",
+      "HerGram", "@dlz10.xyz", "@HerMaxs", or any logos, icons, SVG/PNG
+      artwork, or UI layouts contained in this repository. All trademark
+      and trade-dress rights are strictly reserved.
+
+3. THIRD-PARTY TOOLS
+Any external third-party build utilities placed in `tools/` (if present)
+belong to their respective owners and remain governed solely by their
+original upstream licenses. Their presence does not grant any right to
+build, compile, run, copy, or redistribute the Software. See `NOTICE`.
+
+4. RESPONSIBLE SECURITY DISCLOSURE
+If your authorized read-only analysis identifies a security vulnerability
+or defect, you must report it privately to Licensor (@HerMaxs / dlz10.xyz)
+and must not publicly disclose, exploit, or weaponize it.
+
+5. TERMINATION
+Any violation of this License automatically and permanently terminates
+your limited permission to view and analyze the Software. Upon
+termination, you must immediately delete and destroy all copies of the
+Software in your possession or control. Licensor reserves all legal and
+equitable remedies.
+
+6. DISCLAIMER OF WARRANTY AND LIMITATION OF LIABILITY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, TITLE, AND NON-INFRINGEMENT. IN NO EVENT SHALL
+LICENSOR BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES ARISING OUT OF OR RELATING TO ACCESS
+TO OR ANALYSIS OF THE SOFTWARE.
+
+------------------------------------------------------------------------
+КРАТКОЕ ОПИСАНИЕ УСЛОВИЙ (СПРАВОЧНО НА РУССКОМ ЯЗЫКЕ; ЮРИДИЧЕСКУЮ СИЛУ
+ИМЕЕТ АНГЛИЙСКИЙ ТЕКСТ ВЫШЕ):
+
+Все права защищены (All Rights Reserved). Это НЕ open-source и НЕ
+свободное ПО. Разрешён ИСКЛЮЧИТЕЛЬНО просмотр и пассивный анализ кода
+для ознакомления и проверки безопасности.
+
+СТРОГО ЗАПРЕЩЕНО ВСЁ ОСТАЛЬНОЕ, включая:
+- копирование, форки и создание производных проектов;
+- любые изменения или переделку кода;
+- компиляцию, сборку APK, запуск билдера или рантайма (даже для себя);
+- распространение, зеркалирование, публикацию сборок и продажу;
+- обучение ИИ/ML-моделей на данном коде;
+- удаление копирайтов, брендинга HerTok / HerMax / @dlz10.xyz и ассетов.
