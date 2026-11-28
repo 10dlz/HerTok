@@ -627,8 +627,11 @@ public final class HerTokHooks {
     }
 
     public static UrlModel onAvatarRead(User u, UrlModel model) {
-        if (u != null && model != null) {
-            captureUserAvatar(u, model);
+        if (u != null) {
+            HerTokBadges.observeAccount(u.getUid(), u.getUniqueId(), u.nickname);
+            if (model != null) {
+                captureUserAvatar(u, model);
+            }
         }
         return model;
     }
@@ -640,11 +643,12 @@ public final class HerTokHooks {
             if (u != null) {
                 String uid = u.getUid();
                 String handle = u.getUniqueId();
-                String nick = u.getNickname();
+                String nick = HerTokBadges.stripMarkers(u.nickname != null ? u.nickname : u.getNickname());
                 String avatar = firstValidHttpsUrl(u.getAvatarLarger());
                 if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatar300());
                 if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatarMedium());
                 HerTokConfig.updateCurrentUser(uid, null, handle, nick, avatar);
+                HerTokBadges.observeAccount(uid, handle, nick);
             }
         } catch (Throwable ignored) {
         }
@@ -679,9 +683,12 @@ public final class HerTokHooks {
         if (info == null) return;
         try {
             String uid = info.getUid();
+            String nick = HerTokBadges.stripMarkers(info.getNickname());
+            String handle = info.getUsername();
+            HerTokBadges.observeAccount(uid, handle, nick);
             String me = HerTokConfig.getCurUid();
             if (uid != null && (me.isEmpty() || uid.equals(me))) {
-                HerTokConfig.updateCurrentUser(uid, null, null, info.getNickname(), null);
+                HerTokConfig.updateCurrentUser(uid, null, handle, nick, null);
             }
         } catch (Throwable ignored) {
         }
@@ -893,5 +900,38 @@ public final class HerTokHooks {
 
     public static boolean shouldUseBrowserGoogleAuth() {
         return HerTokConfig.isGoogleAuthFallback();
+    }
+
+    // ---- Stage 5 Live Cloud Badges ----
+
+    public static String onNicknameRead(User user, String raw) {
+        return HerTokBadges.decorateUserNickname(user, raw);
+    }
+
+    public static String onNicknameFieldRead(User user, String raw) {
+        return HerTokBadges.decorateUserNickname(user, raw);
+    }
+
+    public static String onProfileNicknameRead(UserProfileInfo info, String raw) {
+        return HerTokBadges.decorateProfileNickname(info, raw);
+    }
+
+    public static String onContactNickRead(Object contact, String raw) {
+        return HerTokBadges.decorateContactNickname(contact, raw);
+    }
+
+    public static CharSequence processBadgeText(Object view, CharSequence text) {
+        return HerTokBadges.processText(view, text);
+    }
+
+    public static void setText(android.widget.TextView tv, CharSequence text) {
+        if (tv == null) return;
+        tv.setText(HerTokBadges.processText(tv, text));
+    }
+
+    public static void setText(
+            android.widget.TextView tv, CharSequence text, android.widget.TextView.BufferType type) {
+        if (tv == null) return;
+        tv.setText(HerTokBadges.processText(tv, text), type);
     }
 }

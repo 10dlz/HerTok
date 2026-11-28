@@ -198,6 +198,7 @@ def build_hertok_apk(
             paths.smali_jar,
             min_api=min_sdk,
             max_workers=max_workers,
+            cache_dir=paths.root_dir / "build" / ".dex_cache",
         )
         for dn, db in dex_overrides.items():
             overrides[dn] = db

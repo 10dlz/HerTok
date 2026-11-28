@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+import hashlib
+import json
 from pathlib import Path
 import re
 import shutil
@@ -86,6 +88,10 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/feed/api/AwemeStatsApi;": "ghost_story",
     "Lcom/bytedance/tux/icon/TuxIconView;": "tux_icon_accent",
     "Lcom/bytedance/lobby/google/GoogleAuth;": "google_auth",
+    "Lcom/bytedance/tux/input/TuxTextView;": "tux_text_view",
+    "Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;": "user_profile_info",
+    "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUser;": "im_user",
+    "Lcom/ss/android/ugc/aweme/im/common/model/BaseContact;": "base_contact",
 }
 
 TARGET_FIELDS = {
@@ -94,7 +100,14 @@ TARGET_FIELDS = {
     ("Lcom/ss/android/ugc/aweme/feed/model/VideoControl;", "allowDownload"),
     ("Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;", "ownerWatermarkImage"),
     ("Lcom/ss/android/ugc/aweme/feed/model/PhotoModeImageUrlModel;", "userWatermarkImage"),
+    ("Lcom/ss/android/ugc/aweme/profile/model/User;", "nickname"),
+    ("Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;", "nickname"),
 }
+
+_TEXTVIEW_SETTEXT_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/widget/TextView;->"
+    r"setText\((Ljava/lang/CharSequence;(?:Landroid/widget/TextView\$BufferType;)?)\)V\s*$"
+)
 
 _TELEPHONY_INVOKE_RE = re.compile(
     r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/telephony/TelephonyManager;->"
@@ -193,6 +206,7 @@ def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
         "has_clipboard": False,
         "has_pink_literal": b"\x55\x2c\xfe\xff" in dex_bytes,
         "has_texture_defs": False,
+        "has_textview_settext": False,
     }
     if len(dex_bytes) < 0x70 or dex_bytes[:4] != b"dex\n":
         return result
@@ -242,13 +256,15 @@ def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
     sub_mids: set[int] = set()
     clip_mids: set[int] = set()
     tex_mids: set[int] = set()
+    tv_mids: set[int] = set()
 
     has_tel_str = TELEPHONY_DESC.encode("ascii") in dex_bytes
     has_sub_str = SUBSCRIPTION_DESC.encode("ascii") in dex_bytes
     has_clip_str = CLIPBOARD_DESC.encode("ascii") in dex_bytes and b"setPrimaryClip" in dex_bytes
     has_tex_str = b"onSurfaceTextureUpdated" in dex_bytes
+    has_tv_str = b"Landroid/widget/TextView;" in dex_bytes and b"setText" in dex_bytes
 
-    if has_tel_str or has_sub_str or has_clip_str or has_tex_str:
+    if has_tel_str or has_sub_str or has_clip_str or has_tex_str or has_tv_str:
         tel_names = set(TELEPHONY_METHODS)
         sub_names = set(SUBSCRIPTION_STATIC_METHODS) | {"getActiveSubscriptionInfoCount"}
         for mi in range(m_sz):
@@ -261,11 +277,13 @@ def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
                 sub_mids.add(mi)
             elif cls_name == CLIPBOARD_DESC and mname == "setPrimaryClip":
                 clip_mids.add(mi)
+            elif cls_name == "Landroid/widget/TextView;" and mname == "setText":
+                tv_mids.add(mi)
             if has_tex_str and mname == "onSurfaceTextureUpdated":
                 tex_mids.add(mi)
 
-    if watch_fids or tel_mids or sub_mids or clip_mids or tex_mids:
-        watch_mids = tel_mids | sub_mids | clip_mids
+    if watch_fids or tel_mids or sub_mids or clip_mids or tex_mids or tv_mids:
+        watch_mids = tel_mids | sub_mids | clip_mids | tv_mids
         for ci in range(c_sz):
             cdo = struct.unpack_from("<I", dex_bytes, c_off + ci * 32 + 24)[0]
             if not cdo:
@@ -305,6 +323,8 @@ def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
                             result["has_subscription"] = True
                         elif idx2 in clip_mids:
                             result["has_clipboard"] = True
+                        elif idx2 in tv_mids and op in (0x6E, 0x74):
+                            result["has_textview_settext"] = True
     return result
 
 
@@ -339,6 +359,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "settings_row": 0,
         "glass_video": 0,
         "account_info": 0,
+        "badges": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -454,6 +475,15 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "google_auth":
             patched, n = patch_google_auth_smali(raw)
             counts["google_auth"] += n
+        elif role == "tux_text_view":
+            patched, n = patch_tux_text_view_smali(raw)
+            counts["badges"] += n
+        elif role == "user_profile_info":
+            patched, n = patch_user_profile_info_smali(raw)
+            counts["badges"] += n
+        elif role in ("im_user", "base_contact"):
+            patched, n = patch_im_contact_smali(raw)
+            counts["badges"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -466,8 +496,9 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
     scan_logo = bool(targets.get("has_logo_anchor"))
     scan_pink = bool(targets.get("has_pink_literal"))
     scan_tex = bool(targets.get("has_texture_defs"))
+    scan_tv = bool(targets.get("has_textview_settext"))
 
-    if scan_fields or scan_tel or scan_sub or scan_clip or scan_logo or scan_pink or scan_tex:
+    if scan_fields or scan_tel or scan_sub or scan_clip or scan_logo or scan_pink or scan_tex or scan_tv:
         for sp in smali_dir.rglob("*.smali"):
             raw = sp.read_text(encoding="utf-8")
             cur = raw
@@ -485,6 +516,8 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
                 or "SearchMixFeedList;->mItems:" in cur
                 or "VideoControl;->allowDownload:" in cur
                 or "PhotoModeImageUrlModel;->" in cur
+                or "model/User;->nickname:" in cur
+                or "UserProfileInfo;->nickname:" in cur
             ):
                 cur, fn = patch_field_reads_smali(cur)
                 counts["feed_fields"] += fn
@@ -497,6 +530,9 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
             if scan_clip and CLIPBOARD_DESC in cur:
                 cur, cn = patch_clipboard_smali(cur)
                 counts["share_links"] += cn
+            if scan_tv and "Landroid/widget/TextView;->setText(" in cur:
+                cur, bn = patch_textview_settext_smali(cur)
+                counts["badges"] += bn
 
             if cur != raw:
                 sp.write_text(cur, encoding="utf-8")
@@ -731,7 +767,117 @@ def patch_acl_common_share_smali(text: str) -> tuple[str, int]:
             ],
         )
         total += n
+    out, nn = _inject_before_return(
+        out,
+        method_sig="getNickname()Ljava/lang/String;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onNicknameRead("
+                "Lcom/ss/android/ugc/aweme/profile/model/User;"
+                "Ljava/lang/String;)Ljava/lang/String;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    return out, total + nn
+
+
+def patch_user_profile_info_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="getNickname()Ljava/lang/String;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onProfileNicknameRead("
+                "Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;"
+                "Ljava/lang/String;)Ljava/lang/String;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+
+
+def patch_im_contact_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out = text
+    for sig in ("getDisplayName()Ljava/lang/String;", "getNickName()Ljava/lang/String;"):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onContactNickRead("
+                    "Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;",
+                    f"    move-result-object {reg}",
+                ]
+                if (total_regs <= 16 and reg and reg != "p0")
+                else []
+            ),
+        )
+        total += n
     return out, total
+
+
+def patch_tux_text_view_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    target_call = "Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;Landroid/widget/TextView$BufferType;)V"
+
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(
+            "setText(Ljava/lang/CharSequence;Landroid/widget/TextView$BufferType;)V"
+        ):
+            body, i = _collect_method_body(lines, i + 1)
+            reg_count = _read_register_count(body)
+            already = any(HERTOK_HOOKS_DESC in b for b in body)
+            if already or reg_count > 16:
+                out.extend(body)
+            else:
+                for b in body:
+                    s = b.strip()
+                    if s.startswith("invoke-super") and target_call in s:
+                        indent = b[: len(b) - len(b.lstrip())]
+                        out.append(
+                            f"{indent}invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->processBadgeText("
+                            "Ljava/lang/Object;Ljava/lang/CharSequence;)Ljava/lang/CharSequence;"
+                        )
+                        out.append(f"{indent}move-result-object p1")
+                        hits += 1
+                    out.append(b)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_textview_settext_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _TEXTVIEW_SETTEXT_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs, params = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, "
+            f"{HERTOK_HOOKS_DESC}->setText(Landroid/widget/TextView;{params})V"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
 
 
 def patch_user_smali(text: str) -> tuple[str, int]:
@@ -777,7 +923,6 @@ def patch_user_smali(text: str) -> tuple[str, int]:
         )
         total += n
     return out, total
-
 
 def patch_account_impl_smali(text: str) -> tuple[str, int]:
     total = 0
@@ -835,7 +980,6 @@ def patch_music_smali(text: str) -> tuple[str, int]:
         total += n
     return out, total
 
-
 def patch_comment_image_smali(text: str) -> tuple[str, int]:
     total = 0
     out = text
@@ -853,7 +997,6 @@ def patch_comment_image_smali(text: str) -> tuple[str, int]:
         )
         total += n
     return out, total
-
 
 def patch_video_smali(text: str) -> tuple[str, int]:
     total = 0
@@ -894,7 +1037,6 @@ def patch_video_smali(text: str) -> tuple[str, int]:
         )
         total += n
     return out, total
-
 
 def patch_player_controller_smali(text: str) -> tuple[str, int]:
     total = 0
@@ -1389,7 +1531,6 @@ def patch_author_date_smali(text: str) -> tuple[str, int]:
         total += n
     return out, total
 
-
 def patch_post_date_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out_lines: list[str] = []
@@ -1607,7 +1748,6 @@ def patch_card_corners_smali(text: str) -> tuple[str, int]:
         total += n
     return out, total
 
-
 def patch_logo_watermark_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -1670,6 +1810,20 @@ def patch_field_reads_smali(text: str) -> tuple[str, int]:
                     "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
                     "Lcom/ss/android/ugc/aweme/base/model/UrlModel;"
                 )
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+        elif owner == "Lcom/ss/android/ugc/aweme/profile/model/User;" and field_name == "nickname" and dst_reg != obj_reg:
+            out.append(
+                f"{indent}invoke-static {{{obj_reg}, {dst_reg}}}, {HERTOK_HOOKS_DESC}->onNicknameFieldRead("
+                "Lcom/ss/android/ugc/aweme/profile/model/User;Ljava/lang/String;)Ljava/lang/String;"
+            )
+            out.append(f"{indent}move-result-object {dst_reg}")
+            hits += 1
+        elif owner == "Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;" and field_name == "nickname" and dst_reg != obj_reg:
+            out.append(
+                f"{indent}invoke-static {{{obj_reg}, {dst_reg}}}, {HERTOK_HOOKS_DESC}->onProfileNicknameRead("
+                "Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;Ljava/lang/String;)Ljava/lang/String;"
+            )
             out.append(f"{indent}move-result-object {dst_reg}")
             hits += 1
 
@@ -1826,16 +1980,22 @@ def patch_target_dexes(
     smali_jar: Path,
     min_api: int = 23,
     max_workers: int = 2,
+    cache_dir: Path | None = None,
 ) -> tuple[dict[str, bytes], DexPatchReport]:
     """Scan all DEX entries dynamically, disassemble & patch matching DEXes, and reassemble."""
-    targets: list[tuple[str, dict[str, object]]] = []
+    hooks_ver = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+
+    targets: list[tuple[str, dict[str, object], str]] = []
     with zipfile.ZipFile(apk_path, "r") as zf:
         dex_names = sorted(
             [n for n in zf.namelist() if "/" not in n and n.startswith("classes") and n.endswith(".dex")],
             key=lambda s: int(s[7:-4] or "1"),
         )
         for dn in dex_names:
-            info = inspect_dex_targets(zf.read(dn))
+            raw_dex = zf.read(dn)
+            info = inspect_dex_targets(raw_dex)
             if (
                 info["models"]
                 or info["has_logo_anchor"]
@@ -1845,68 +2005,103 @@ def patch_target_dexes(
                 or info["has_clipboard"]
                 or info["has_pink_literal"]
                 or info.get("has_texture_defs")
+                or info.get("has_textview_settext")
             ):
-                targets.append((dn, info))
+                d_hash = hashlib.sha256(raw_dex).hexdigest()[:16]
+                targets.append((dn, info, d_hash))
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="hertok_dex_"))
     overrides: dict[str, bytes] = {}
     agg_counts: dict[str, int] = {}
     modified: list[str] = []
 
-    def process_one(dn: str, info: dict[str, object]):
+    def process_one(dn: str, info: dict[str, object], d_hash: str):
+        meta_file = cache_dir / f"{dn}_{d_hash}_{hooks_ver}.json" if cache_dir else None
+        dex_file = cache_dir / f"{dn}_{d_hash}_{hooks_ver}.dex" if cache_dir else None
+        if meta_file is not None and meta_file.exists():
+            try:
+                cached_counts = json.loads(meta_file.read_text(encoding="utf-8"))
+                if sum(cached_counts.values()) == 0:
+                    return dn, None, cached_counts
+                if dex_file is not None and dex_file.exists():
+                    return dn, dex_file.read_bytes(), cached_counts
+            except Exception:
+                pass
+
         dex_work = tmp_dir / dn.replace(".", "_")
         smali_dir = dex_work / "smali"
         out_dex = dex_work / "out.dex"
         dex_work.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            [
-                "java",
-                "-cp",
-                str(smali_jar),
-                "com.android.tools.smali.baksmali.Main",
-                "d",
-                f"{apk_path}/{dn}",
-                "--di",
-                "false",
-                "--ac",
-                "false",
-                "-j",
-                "8",
-                "-o",
-                str(smali_dir),
-            ],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        counts = patch_smali_directory(smali_dir, info)
-        if sum(counts.values()) == 0:
-            return dn, None, counts
-        subprocess.run(
-            [
-                "java",
-                "-cp",
-                str(smali_jar),
-                "com.android.tools.smali.smali.Main",
-                "a",
-                "-a",
-                str(min_api),
-                "-j",
-                "8",
-                str(smali_dir),
-                "-o",
-                str(out_dex),
-            ],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        return dn, out_dex.read_bytes(), counts
+        try:
+            subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    str(smali_jar),
+                    "com.android.tools.smali.baksmali.Main",
+                    "d",
+                    f"{apk_path}/{dn}",
+                    "--di",
+                    "false",
+                    "--ac",
+                    "false",
+                    "-j",
+                    "2",
+                    "-o",
+                    str(smali_dir),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            counts = patch_smali_directory(smali_dir, info)
+            if sum(counts.values()) == 0:
+                if meta_file is not None:
+                    tmp_m = meta_file.with_suffix(".tmp")
+                    tmp_m.write_text(json.dumps(counts), encoding="utf-8")
+                    tmp_m.replace(meta_file)
+                return dn, None, counts
+            subprocess.run(
+                [
+                    "java",
+                    "-cp",
+                    str(smali_jar),
+                    "com.android.tools.smali.smali.Main",
+                    "a",
+                    "-a",
+                    str(min_api),
+                    "-j",
+                    "2",
+                    str(smali_dir),
+                    "-o",
+                    str(out_dex),
+                ],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            patched = out_dex.read_bytes()
+            if cache_dir is not None and dex_file is not None and meta_file is not None:
+                tmp_d = dex_file.with_suffix(".tmp")
+                tmp_d.write_bytes(patched)
+                tmp_d.replace(dex_file)
+                tmp_m = meta_file.with_suffix(".tmp")
+                tmp_m.write_text(json.dumps(counts), encoding="utf-8")
+                tmp_m.replace(meta_file)
+            return dn, patched, counts
+        finally:
+            if dex_work.exists():
+                subprocess.run(
+                    ["cmd", "/c", "rmdir", "/s", "/q", str(dex_work)],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
 
     try:
         workers = max(1, min(max_workers, len(targets) or 1))
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = [pool.submit(process_one, dn, info) for dn, info in targets]
+            futs = [pool.submit(process_one, dn, info, d_hash) for dn, info, d_hash in targets]
             for fut in as_completed(futs):
                 dn, patched_bytes, counts = fut.result()
                 for k, v in counts.items():
@@ -1916,6 +2111,8 @@ def patch_target_dexes(
                     overrides[dn] = patched_bytes
                     modified.append(dn)
     finally:
+        if tmp_dir.exists():
+            subprocess.run(["cmd", "/c", "rmdir", "/s", "/q", str(tmp_dir)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
     modified.sort(key=lambda s: int(s[7:-4] or "1"))

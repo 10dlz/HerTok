@@ -30,6 +30,7 @@ public final class HerTokProvider extends ContentProvider {
         Context ctx = getContext();
         if (ctx != null) {
             HerTokConfig.init(ctx);
+            HerTokBadges.initAndStartAutoSync(ctx);
             Context app = ctx.getApplicationContext();
             if (app instanceof Application && CALLBACKS_REGISTERED.compareAndSet(false, true)) {
                 registerLifecycleHooks((Application) app);
@@ -71,6 +72,7 @@ public final class HerTokProvider extends ContentProvider {
                 HerTokPlayer.applyDisplayRate(activity);
                 HerBurnEye.applyToActivity(activity);
                 HerTokAccent.applySystemBars(activity);
+                HerTokBadges.syncIfDue();
                 if ("com.ss.android.ugc.aweme.setting.ui.SettingContainerActivity".equals(cls)
                         || cls.endsWith(".SettingContainerActivity")) {
                     if (!HerSettingsCell.isNativeRowDrawn()) {

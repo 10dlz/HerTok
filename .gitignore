@@ -11,8 +11,9 @@ build/
 *.p12
 *.bat
 
-# Tooling binaries
+# Tooling binaries & local admin secret
 tools/*.jar
+tools/badge_admin_secret.json
 
 # Python / OS caches
 __pycache__/

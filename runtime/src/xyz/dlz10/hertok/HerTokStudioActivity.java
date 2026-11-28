@@ -925,15 +925,34 @@ public final class HerTokStudioActivity extends Activity {
                 "Объекты рекламы в ленте, поиске и сплеш-скринах",
                 null);
 
-        LinearLayout badgeCard = createGroupCard(root, "Значки HerTok (@HerMaxs)");
-        addSwitchInside(badgeCard, "Показывать пользовательские значки", "Синхронизация с " + HerTokConfig.DEFAULT_BADGE_SERVER, HerTokConfig.KEY_BADGES_ENABLED, HerTokConfig.isBadgesEnabled(), null);
+        HerTokBadges.ensureLoaded();
+        HerTokBadges.GrantRecord myGrant = HerTokBadges.getValidGrantByTarget(uid.isEmpty() ? handle : uid);
+        String myBadgesStr = myGrant != null
+                ? ("Твои значки: " + HerTokBadges.formatMaskRussian(myGrant.mask))
+                : "У текущего аккаунта значков пока нет";
+
+        LinearLayout badgeCard = createGroupCard(root, "Значки HerTok (Живое облако)");
+        addSwitchInside(badgeCard, "Показывать значки в TikTok", "Авто-синк каждые 45с · " + HerTokBadges.getLastSyncSummary(), HerTokConfig.KEY_BADGES_ENABLED, HerTokConfig.isBadgesEnabled(), null);
         addActionInside(badgeCard,
-                "Обновить значки сейчас",
-                "Кэшировано значков: " + HerTokBadges.getCachedBadges().size(),
+                "Обновить значки из облака",
+                myBadgesStr + " · Активных в базе: " + HerTokBadges.activeHoldersCount(),
                 () -> HerTokBadges.syncBadgesAsync(handle.isEmpty() ? uid : handle, (ok, msg, list) -> {
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
                     renderPage(PAGE_PROFILE, 0f, false);
                 }));
+        String adminTitle = HerTokBadges.isAdminUnlocked()
+                ? "Админ-панель значков (разблокировано)"
+                : "Выдача значков (Вход для админа)";
+        String adminSub = HerTokBadges.isAdminUnlocked()
+                ? "Выдать, изменить или снять значки по @username или UID"
+                : "Введи пароль владельца для управления значками с телефона";
+        addActionInside(badgeCard,
+                adminTitle,
+                adminSub,
+                () -> HerTokBadges.openAdminManagerOrUnlock(
+                        this,
+                        !uid.isEmpty() ? uid : handle,
+                        () -> renderPage(PAGE_PROFILE, 0f, false)));
 
         LinearLayout bkCard = createGroupCard(root, "Резервная копия и диагностика");
         addActionInside(bkCard,

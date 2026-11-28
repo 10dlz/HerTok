@@ -107,14 +107,19 @@ public final class HerTokConfig {
     public static final String KEY_BADGES_ENABLED = "badges_enabled";
     public static final String KEY_BADGE_SERVER = "badges_server";
     public static final String KEY_BADGES_JSON = "badges_json";
+    public static final String KEY_BADGES_CACHE = "badges_rtdb_cache";
+    public static final String KEY_BADGES_SYNC_TS = "badges_sync_ts";
     public static final String KEY_BADGES_ETAG = "badges_etag";
+    public static final String KEY_ADMIN_PRIV = "admin_priv_pkcs8";
+    public static final String KEY_ADMIN_AK = "admin_rtdb_ak";
     public static final String KEY_CUR_UID = "cur_uid";
     public static final String KEY_CUR_SEC_UID = "cur_sec_uid";
     public static final String KEY_CUR_HANDLE = "cur_handle";
     public static final String KEY_CUR_NICK = "cur_nick";
     public static final String KEY_CUR_AVATAR = "cur_avatar";
 
-    public static final String DEFAULT_BADGE_SERVER = "https://hermax-dihz.vercel.app";
+    public static final String RTDB_BASE = "https://hermax-app-default-rtdb.europe-west1.firebasedatabase.app/hertok";
+    public static final String DEFAULT_BADGE_SERVER = RTDB_BASE;
     public static final String DEFAULT_REGION_ISO = "nl";
     public static final String DEFAULT_REGION_OPERATOR = "20408";
     public static final String DEFAULT_REGION_CARRIER = "KPN";
@@ -1039,5 +1044,32 @@ public final class HerTokConfig {
             ed.apply();
             notifyListeners();
         }
+    }
+
+    public static boolean isAdminUnlocked() {
+        return !getAdminPriv().isEmpty() && !getAdminAk().isEmpty();
+    }
+
+    public static String getAdminPriv() {
+        return getString(KEY_ADMIN_PRIV, "");
+    }
+
+    public static String getAdminAk() {
+        return getString(KEY_ADMIN_AK, "");
+    }
+
+    public static void saveAdminSecrets(String privPkcs8B64, String ak) {
+        ensureInit();
+        if (sPrefs == null) return;
+        sPrefs.edit()
+                .putString(KEY_ADMIN_PRIV, nonNull(privPkcs8B64))
+                .putString(KEY_ADMIN_AK, nonNull(ak))
+                .apply();
+    }
+
+    public static void clearAdminSecrets() {
+        ensureInit();
+        if (sPrefs == null) return;
+        sPrefs.edit().remove(KEY_ADMIN_PRIV).remove(KEY_ADMIN_AK).apply();
     }
 }

@@ -49,8 +49,12 @@ from builder.dex_hooks import (
     patch_streak_service_smali,
     patch_subscription_smali,
     patch_telephony_smali,
+    patch_textview_settext_smali,
     patch_texture_updated_smali,
     patch_tux_icon_accent_smali,
+    patch_tux_text_view_smali,
+    patch_user_profile_info_smali,
+    patch_im_contact_smali,
     patch_user_smali,
     patch_video_smali,
     patch_wavy_seekbar_smali,
@@ -738,6 +742,66 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(pn, 1)
         self.assertIn("->bindPostDate(Ljava/lang/Object;Ljava/lang/Object;)V", patched_post)
 
+        tux_tv_smali = "\n".join(
+            [
+                ".class public Lcom/bytedance/tux/input/TuxTextView;",
+                ".super Landroidx/appcompat/widget/AppCompatTextView;",
+                ".method public setText(Ljava/lang/CharSequence;Landroid/widget/TextView$BufferType;)V",
+                "    .registers 6",
+                "    invoke-super {p0, p1, p2}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;Landroid/widget/TextView$BufferType;)V",
+                "    return-void",
+                ".end method",
+            ]
+        )
+        patched_tux, tn = patch_tux_text_view_smali(tux_tv_smali)
+        self.assertEqual(tn, 1)
+        self.assertIn("->processBadgeText(Ljava/lang/Object;Ljava/lang/CharSequence;)Ljava/lang/CharSequence;", patched_tux)
+
+        tv_caller_smali = "\n".join(
+            [
+                ".class public LX/FakeTvCaller;",
+                ".super Ljava/lang/Object;",
+                ".method public bind(Landroid/widget/TextView;Ljava/lang/CharSequence;)V",
+                "    .registers 4",
+                "    invoke-virtual {p1, p2}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V",
+                "    return-void",
+                ".end method",
+            ]
+        )
+        patched_tv, tvn = patch_textview_settext_smali(tv_caller_smali)
+        self.assertEqual(tvn, 1)
+        self.assertIn("->setText(Landroid/widget/TextView;Ljava/lang/CharSequence;)V", patched_tv)
+
+        info_smali = "\n".join(
+            [
+                ".class public final Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;",
+                ".super Ljava/lang/Object;",
+                ".method public final getNickname()Ljava/lang/String;",
+                "    .registers 2",
+                "    const/4 v0, 0x0",
+                "    return-object v0",
+                ".end method",
+            ]
+        )
+        patched_info, infon = patch_user_profile_info_smali(info_smali)
+        self.assertEqual(infon, 1)
+        self.assertIn("->onProfileNicknameRead(", patched_info)
+
+        contact_smali = "\n".join(
+            [
+                ".class public Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUser;",
+                ".super Ljava/lang/Object;",
+                ".method public getDisplayName()Ljava/lang/String;",
+                "    .registers 2",
+                "    const/4 v0, 0x0",
+                "    return-object v0",
+                ".end method",
+            ]
+        )
+        patched_contact, cn = patch_im_contact_smali(contact_smali)
+        self.assertEqual(cn, 1)
+        self.assertIn("->onContactNickRead(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/String;", patched_contact)
+
         smali_jar = ROOT_DIR / "tools" / "smali.jar"
         if not smali_jar.exists():
             return
@@ -753,6 +817,10 @@ class BuilderTests(unittest.TestCase):
             (tmp / "FeedItemList.smali").write_text(patched_feed, encoding="utf-8")
             (tmp / "Author.smali").write_text(patched_author, encoding="utf-8")
             (tmp / "Post.smali").write_text(patched_post, encoding="utf-8")
+            (tmp / "TuxTextView.smali").write_text(patched_tux, encoding="utf-8")
+            (tmp / "FakeTvCaller.smali").write_text(patched_tv, encoding="utf-8")
+            (tmp / "UserProfileInfo.smali").write_text(patched_info, encoding="utf-8")
+            (tmp / "IMUser.smali").write_text(patched_contact, encoding="utf-8")
             out_dex = tmp / "new.dex"
             subprocess.run(
                 ["java", "-cp", str(smali_jar), "com.android.tools.smali.smali.Main", "a", "-a", "23", str(tmp), "-o", str(out_dex)],
@@ -771,7 +839,7 @@ class BuilderTests(unittest.TestCase):
             if not p.is_file():
                 continue
             rel = p.relative_to(ROOT_DIR)
-            if rel.parts[0] in ("tools", "build", "__pycache__") or p.suffix in (".png", ".jar", ".dex", ".apk", ".pyc"):
+            if rel.parts[0] in ("tools", "build", "__pycache__", ".git") or p.suffix in (".png", ".jar", ".dex", ".apk", ".pyc"):
                 continue
             if p.name == "test_builder.py":
                 continue
@@ -801,7 +869,7 @@ class BuilderTests(unittest.TestCase):
             if not p.is_file():
                 continue
             rel = p.relative_to(ROOT_DIR)
-            if rel.parts[0] in ("tools", "build", "__pycache__") or p.suffix in (".png", ".jar", ".dex", ".apk", ".pyc"):
+            if rel.parts[0] in ("tools", "build", "__pycache__", ".git") or p.suffix in (".png", ".jar", ".dex", ".apk", ".pyc"):
                 continue
             if p.name == "test_builder.py":
                 continue

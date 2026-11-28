@@ -9,4 +9,5 @@ package com.ss.android.ugc.profile.platform.base.data;
 public class UserProfileInfo {
     public String getUid() { return null; }
     public String getNickname() { return null; }
+    public String getUsername() { return null; }
 }
