@@ -4,7 +4,6 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.graphics.Color;
@@ -250,25 +249,29 @@ public final class HerTokFeedUI {
                 if (!meta.handle.isEmpty()) msg.append(" (@").append(meta.handle).append(")");
             }
             if (!meta.regionIso.isEmpty()) {
-                msg.append("\n").append(HerTokConfig.flagEmoji(meta.regionIso)).append(" ")
+                msg.append("\nРегион: ").append(HerTokConfig.flagEmoji(meta.regionIso)).append(" · ")
                         .append(HerTokConfig.localizedCountryName(meta.regionIso, meta.regionIso));
             }
             if (!meta.aid.isEmpty()) msg.append("\nID: ").append(meta.aid);
 
-            new AlertDialog.Builder(ctx)
-                    .setTitle("Дата публикации")
-                    .setMessage(msg.toString())
-                    .setNeutralButton("Меню / X-Ray", (d, w) -> {
-                        if (!meta.aid.isEmpty()) HerTokDownloader.markAidActive(meta.aid);
-                        Activity act = unwrapActivity(ctx);
-                        if (act != null) {
+            Activity act = unwrapActivity(ctx);
+            if (act != null && !act.isFinishing()) {
+                HerTokTheme theme = HerTokTheme.resolve(act);
+                HerMaxSheet.showMessageDialog(
+                        act,
+                        theme,
+                        "Дата публикации",
+                        msg.toString(),
+                        "Меню ролика",
+                        () -> {
+                            if (!meta.aid.isEmpty()) HerTokDownloader.markAidActive(meta.aid);
                             HerFeedGestures.showVideoActionSheet(act);
-                        } else {
-                            HerFeedGestures.showXRayDialog(ctx, HerTokDownloader.findByAid(meta.aid));
-                        }
-                    })
-                    .setPositiveButton("OK", null)
-                    .show();
+                        },
+                        "Закрыть",
+                        null);
+            } else {
+                HerFeedGestures.showXRayDialog(ctx, HerTokDownloader.findByAid(meta.aid));
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -292,7 +295,7 @@ public final class HerTokFeedUI {
         SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault());
         fmt.setTimeZone(TimeZone.getDefault());
         String label = fmt.format(new Date(sec * 1000L));
-        if (!iso.isEmpty()) label = label + " " + HerTokConfig.flagEmoji(iso);
+        if (!iso.isEmpty()) label = label + " · " + HerTokConfig.flagEmoji(iso);
 
         PostMeta meta = new PostMeta(aid, sec, nick, handle, iso, label);
         synchronized (META_LRU) {

@@ -257,7 +257,7 @@ public final class HerTokConfig {
     private static volatile float sHoldSpeed = 2.0f;
     private static volatile boolean sWavySeek = true;
     private static volatile boolean sAlwaysSeekbar = true;
-    private static volatile boolean sEdgeSwipes = true;
+    private static volatile boolean sEdgeSwipes = false;
     private static volatile boolean sAmbientGlow = true;
     private static volatile boolean sDisableHdr = true;
     private static volatile boolean sBurnEye = false;
@@ -265,7 +265,7 @@ public final class HerTokConfig {
     private static volatile boolean sSponsorSkip = false;
     private static volatile boolean sSponsorToast = true;
     private static volatile int sSkipIntroSec = 0;
-    private static volatile boolean sFloatingTool = true;
+    private static volatile boolean sFloatingTool = false;
 
     private static volatile boolean sCommentCopy = true;
     private static volatile boolean sSaveStickers = true;
@@ -277,7 +277,7 @@ public final class HerTokConfig {
     private static volatile boolean sStreaksMonitor = true;
     private static volatile boolean sStreakAutoExtend = false;
     private static volatile boolean sStreakRemind = true;
-    private static volatile String sStreakMsg = "\uD83D\uDD25";
+    private static volatile String sStreakMsg = "+";
     private static volatile String sStreak3DayTargets = "[]";
 
     private static volatile boolean sNewProfile = true;
@@ -293,7 +293,7 @@ public final class HerTokConfig {
     private static volatile boolean sNavCapsule = true;
     private static volatile boolean sNavGlass = true;
     private static volatile boolean sLiveGlass = true;
-    private static volatile boolean sTotalGlass = true;
+    private static volatile boolean sTotalGlass = false;
     private static volatile int sGlassAlpha = 68;
     private static volatile int sGlassRadius = 22;
     private static volatile int sDockHeight = 56;
@@ -323,7 +323,7 @@ public final class HerTokConfig {
     private static volatile String sRegionIso = DEFAULT_REGION_ISO;
     private static volatile String sRegionOperator = DEFAULT_REGION_OPERATOR;
     private static volatile String sRegionCarrier = DEFAULT_REGION_CARRIER;
-    private static volatile String sThemePreset = "violet";
+    private static volatile String sThemePreset = "pixel";
     private static volatile String sThemeMode = "dark";
     private static volatile boolean sBadgesEnabled = true;
     private static volatile String sProfNickFont = "normal";
@@ -427,7 +427,7 @@ public final class HerTokConfig {
         sHoldSpeed = p.getFloat(KEY_HOLD_SPEED, 2.0f);
         sWavySeek = p.getBoolean(KEY_WAVY_SEEK, true);
         sAlwaysSeekbar = p.getBoolean(KEY_ALWAYS_SEEKBAR, true);
-        sEdgeSwipes = p.getBoolean(KEY_EDGE_SWIPES, true);
+        sEdgeSwipes = p.getBoolean(KEY_EDGE_SWIPES, false);
         sAmbientGlow = p.getBoolean(KEY_AMBIENT_GLOW, true);
         sDisableHdr = p.getBoolean(KEY_DISABLE_HDR, true);
         sBurnEye = p.getBoolean(KEY_BURN_EYE, false);
@@ -435,7 +435,7 @@ public final class HerTokConfig {
         sSponsorSkip = p.getBoolean(KEY_SPONSOR_SKIP, false);
         sSponsorToast = p.getBoolean(KEY_SPONSOR_TOAST, true);
         sSkipIntroSec = p.getInt(KEY_SKIP_INTRO_SEC, 0);
-        sFloatingTool = p.getBoolean(KEY_FLOATING_TOOL, true);
+        sFloatingTool = p.getBoolean(KEY_FLOATING_TOOL, false);
 
         sCommentCopy = p.getBoolean(KEY_COMMENT_COPY, true);
         sSaveStickers = p.getBoolean(KEY_SAVE_STICKERS, true);
@@ -447,8 +447,10 @@ public final class HerTokConfig {
         sStreaksMonitor = p.getBoolean(KEY_STREAKS_MONITOR, true);
         sStreakAutoExtend = p.getBoolean(KEY_STREAK_AUTO_EXTEND, false);
         sStreakRemind = p.getBoolean(KEY_STREAK_REMIND, true);
-        sStreakMsg = p.getString(KEY_STREAK_MSG, "\uD83D\uDD25");
-        if (sStreakMsg == null || sStreakMsg.trim().isEmpty()) sStreakMsg = "\uD83D\uDD25";
+        sStreakMsg = p.getString(KEY_STREAK_MSG, "+");
+        if (sStreakMsg == null || sStreakMsg.trim().isEmpty() || "\uD83D\uDD25".equals(sStreakMsg.trim())) {
+            sStreakMsg = "+";
+        }
         sStreak3DayTargets = nonNull(p.getString(KEY_STREAK_3DAY_TARGETS, "[]"));
         if (sStreak3DayTargets.isEmpty()) sStreak3DayTargets = "[]";
 
@@ -465,7 +467,7 @@ public final class HerTokConfig {
         sNavCapsule = p.getBoolean(KEY_NAV_CAPSULE, true);
         sNavGlass = p.getBoolean(KEY_NAV_GLASS, true);
         sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, true);
-        sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, true);
+        sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, false);
         sGlassAlpha = Math.max(20, Math.min(95, p.getInt(KEY_GLASS_ALPHA, 68)));
         sGlassRadius = Math.max(8, Math.min(34, p.getInt(KEY_GLASS_RADIUS, 22)));
         sDockHeight = Math.max(44, Math.min(68, p.getInt(KEY_DOCK_HEIGHT, 56)));
@@ -503,8 +505,23 @@ public final class HerTokConfig {
         String car = p.getString(KEY_REGION_CARRIER, fallbackPreset.carrierName);
         sRegionCarrier = (car == null || car.isEmpty()) ? fallbackPreset.carrierName : car;
 
-        sThemePreset = p.getString(KEY_THEME_PRESET, "violet");
+        sThemePreset = p.getString(KEY_THEME_PRESET, "pixel");
         sThemeMode = p.getString(KEY_THEME_MODE, "dark");
+        if (!p.getBoolean("ui_v22_defaults_migrated", false)) {
+            sEdgeSwipes = false;
+            sFloatingTool = false;
+            sTotalGlass = false;
+            if ("violet".equals(sThemePreset) || sThemePreset == null || sThemePreset.isEmpty()) {
+                sThemePreset = "pixel";
+            }
+            p.edit()
+                    .putBoolean(KEY_EDGE_SWIPES, false)
+                    .putBoolean(KEY_FLOATING_TOOL, false)
+                    .putBoolean(KEY_TOTAL_GLASS, false)
+                    .putString(KEY_THEME_PRESET, sThemePreset)
+                    .putBoolean("ui_v22_defaults_migrated", true)
+                    .apply();
+        }
         sBadgesEnabled = p.getBoolean(KEY_BADGES_ENABLED, true);
         sProfNickFont = nonNull(p.getString(KEY_PROF_NICK_FONT, "normal"));
         if (sProfNickFont.isEmpty()) sProfNickFont = "normal";
@@ -773,14 +790,13 @@ public final class HerTokConfig {
     }
 
     public static String flagEmoji(String iso) {
-        if (iso == null) return "\uD83C\uDF0D";
+        if (iso == null) return "GLOBAL";
         String upper = iso.trim().toUpperCase(Locale.ROOT);
-        if (upper.length() != 2) return "\uD83C\uDF0D";
+        if (upper.length() != 2) return "GLOBAL";
         char a = upper.charAt(0);
         char b = upper.charAt(1);
-        if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z') return "\uD83C\uDF0D";
-        return new String(Character.toChars(0x1F1E6 + (a - 'A')))
-                + new String(Character.toChars(0x1F1E6 + (b - 'A')));
+        if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z') return "GLOBAL";
+        return upper;
     }
 
     public static String getString(String key, String fallback) {

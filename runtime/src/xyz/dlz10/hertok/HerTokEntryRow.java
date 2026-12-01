@@ -63,18 +63,18 @@ public final class HerTokEntryRow {
         row.setPadding(padH, padV, padH, padV);
         row.setElevation(HerMaxShapes.dpf(activity, 6));
         row.setBackground(HerMaxShapes.rippleSquircle(
-                theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, HerMaxShapes.dpf(activity, 22)));
+                theme.heroBg, theme.secondarySoft, 0, HerMaxShapes.dpf(activity, 24)));
 
-        // Left shaped emblem badge with spark icon
+        // Left shaped emblem badge
         FrameLayout badgeWrap = new FrameLayout(activity);
-        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.primaryAccent, 0));
+        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.heroButtonBg, 0, true));
         ImageView icon = new ImageView(activity);
-        icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_SPARK, theme.onPrimaryAccent));
-        int icoPad = HerMaxShapes.dp(activity, 8);
+        icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_TUNE, theme.heroButtonText));
+        int icoPad = HerMaxShapes.dp(activity, 9);
         icon.setPadding(icoPad, icoPad, icoPad, icoPad);
         badgeWrap.addView(icon, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        int badgeSize = HerMaxShapes.dp(activity, 40);
+        int badgeSize = HerMaxShapes.dp(activity, 42);
         row.addView(badgeWrap, new LinearLayout.LayoutParams(badgeSize, badgeSize));
 
         LinearLayout textCol = new LinearLayout(activity);
@@ -85,13 +85,13 @@ public final class HerTokEntryRow {
 
         TextView title = new TextView(activity);
         title.setText("HerTok Studio");
-        title.setTextColor(theme.textPrimary);
-        title.setTextSize(15f);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(theme.heroTextPrimary);
+        title.setTextSize(15.5f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
 
         TextView sub = new TextView(activity);
-        sub.setText("Оформление · Лента · Загрузки · @dlz10.xyz");
-        sub.setTextColor(theme.textSecondary);
+        sub.setText("Material You · Фильтры · Редактор");
+        sub.setTextColor(theme.heroTextSecondary);
         sub.setTextSize(12f);
 
         textCol.addView(title);
@@ -100,13 +100,13 @@ public final class HerTokEntryRow {
 
         TextView pill = new TextView(activity);
         pill.setText("Открыть");
-        pill.setTextColor(theme.onPrimaryAccent);
+        pill.setTextColor(theme.heroButtonText);
         pill.setTextSize(12f);
-        pill.setTypeface(Typeface.DEFAULT_BOLD);
-        int pH = HerMaxShapes.dp(activity, 12);
-        int pV = HerMaxShapes.dp(activity, 6);
+        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        int pH = HerMaxShapes.dp(activity, 14);
+        int pV = HerMaxShapes.dp(activity, 7);
         pill.setPadding(pH, pV, pH, pV);
-        pill.setBackground(HerMaxShapes.squircleCard(theme.primaryAccent, 0, HerMaxShapes.dpf(activity, 14)));
+        pill.setBackground(HerMaxShapes.squircleCard(theme.heroButtonBg, 0, HerMaxShapes.dpf(activity, 16)));
         row.addView(pill);
 
         HerMotion.touch(row);

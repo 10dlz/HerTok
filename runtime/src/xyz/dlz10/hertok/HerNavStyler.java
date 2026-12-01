@@ -4,6 +4,7 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -22,7 +23,9 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
@@ -36,9 +39,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Модуль кастомизации нижней навигационной панели TikTok:
- * плавающая стеклянная/капсульная подложка, перестановка и скрытие вкладок,
- * настраиваемая высота/подписи, векторные иконки HerMaxShapes и аватар с рамкой профиля.
+ * Custom Material You / Glass bottom navigation dock for TikTok:
+ * preserves capsule background across tab switches and light/dark fragments,
+ * supports reordering/hiding tabs, unread badges, user avatar, and long-press Profile to open Studio.
  */
 public final class HerNavStyler {
     private static final int TAB_HOME = 0;
@@ -72,26 +75,33 @@ public final class HerNavStyler {
         if (!HerTokConfig.isNavCapsule()) return;
         try {
             View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
-            if (decor != null) locateAndAttach(decor, 0);
+            if (decor != null) locateAndAttach(activity, decor, 0);
         } catch (Throwable ignored) {
         }
     }
 
-    private static void locateAndAttach(View root, int attempt) {
-        if (root == null) return;
+    public static boolean hasAttachedDock(Activity activity) {
+        ViewGroup bar = sLastBar.get();
+        return bar != null && bar.isAttachedToWindow() && bar.getTag(TAG_DOCK_HOST) instanceof DockHost;
+    }
+
+    private static void locateAndAttach(Activity act, View root, int attempt) {
+        if (root == null || act.isFinishing()) return;
         ViewGroup bar = findBottomTabGroup(root, root, 0);
         if (bar != null) {
             sLastBar = new WeakReference<>(bar);
             Object tag = bar.getTag(TAG_DOCK_HOST);
             if (!(tag instanceof DockHost)) {
-                DockHost host = new DockHost(bar);
+                DockHost host = new DockHost(act, bar);
                 bar.setTag(TAG_DOCK_HOST, host);
                 host.attach();
             } else {
-                ((DockHost) tag).syncSlotsAndRedraw();
+                DockHost host = (DockHost) tag;
+                host.updateActivity(act);
+                host.syncSlotsAndRedraw();
             }
         } else if (attempt < 14) {
-            root.postDelayed(() -> locateAndAttach(root, attempt + 1), 380L);
+            root.postDelayed(() -> locateAndAttach(act, root, attempt + 1), 360L);
         }
     }
 
@@ -139,9 +149,7 @@ public final class HerNavStyler {
             if (iw > maxW) maxW = iw;
             if (item.isSelected()) activeCount++;
             String lbl = findTabLabel((ViewGroup) item);
-            if (lbl != null) {
-                titleHits++;
-            }
+            if (lbl != null) titleHits++;
         }
         boolean uniformWidths = (maxW - minW) <= 10;
         return visibleCount >= 3 && activeCount == 1 && (hasBottomClassName || (uniformWidths && titleHits >= 2));
@@ -216,6 +224,8 @@ public final class HerNavStyler {
         if (title != null) {
             String low = title.toLowerCase(Locale.ROOT);
             if (low.contains("друз") || low.contains("friend")) return TAB_FRIENDS;
+            if (low.contains("вход") || low.contains("inbox")) return TAB_INBOX;
+            if (low.contains("проф") || low.contains("profile") || low.contains("я")) return TAB_PROFILE;
         }
         return TAB_OTHER;
     }
@@ -238,32 +248,86 @@ public final class HerNavStyler {
     }
 
     private static final class DockHost {
+        private WeakReference<Activity> actRef;
         private final ViewGroup bar;
         private final List<TabSlot> discoveredSlots = new ArrayList<>();
         private final List<TabSlot> visibleOrdered = new ArrayList<>();
         private final DockSurfaceDrawable backgroundDrawable;
         private boolean attached = false;
+        private int lastSelectedMask = -1;
+        private int lastChildCount = -1;
 
-        DockHost(ViewGroup bar) {
+        DockHost(Activity act, ViewGroup bar) {
+            this.actRef = new WeakReference<>(act);
             this.bar = bar;
             this.backgroundDrawable = new DockSurfaceDrawable(this);
+        }
+
+        void updateActivity(Activity act) {
+            if (act != null) this.actRef = new WeakReference<>(act);
         }
 
         void attach() {
             if (attached) return;
             attached = true;
             discoverInitialTabs();
-            bar.setBackground(backgroundDrawable);
+            ensureBackgroundIntact();
             bar.setClipChildren(false);
             bar.setClipToPadding(false);
 
             bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> syncSlotsAndRedraw());
+            bar.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+                @Override
+                public void onChildViewAdded(View parent, View child) {
+                    discoveredSlots.clear();
+                    syncSlotsAndRedraw();
+                }
+
+                @Override
+                public void onChildViewRemoved(View parent, View child) {
+                    discoveredSlots.clear();
+                    syncSlotsAndRedraw();
+                }
+            });
+
+            // Crucial guard: whenever TikTok switches Home -> Friends/Inbox/Profile it resets bar's
+            // background drawable & child alphas; OnPreDraw catches every change immediately.
+            bar.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    if (!HerTokConfig.isNavCapsule() || !bar.isShown()) return true;
+                    boolean changed = ensureBackgroundIntact();
+                    int selMask = 0;
+                    boolean alphaDrift = false;
+                    int bit = 1;
+                    for (TabSlot s : visibleOrdered) {
+                        if (s.nativeView.isSelected()) selMask |= bit;
+                        if (s.nativeView.getAlpha() > 0.02f) alphaDrift = true;
+                        bit <<= 1;
+                    }
+                    if (changed || alphaDrift || selMask != lastSelectedMask || bar.getChildCount() != lastChildCount) {
+                        syncSlotsAndRedraw();
+                    }
+                    return true;
+                }
+            });
+
+            installReorderedTouchRouter(bar);
             syncSlotsAndRedraw();
+        }
+
+        private boolean ensureBackgroundIntact() {
+            if (bar.getBackground() != backgroundDrawable) {
+                bar.setBackground(backgroundDrawable);
+                return true;
+            }
+            return false;
         }
 
         private void discoverInitialTabs() {
             discoveredSlots.clear();
             int n = bar.getChildCount();
+            lastChildCount = n;
             for (int i = 0; i < n; i++) {
                 View ch = bar.getChildAt(i);
                 if (!(ch instanceof ViewGroup)) continue;
@@ -275,10 +339,13 @@ public final class HerNavStyler {
         }
 
         void syncSlotsAndRedraw() {
-            if (discoveredSlots.isEmpty()) discoverInitialTabs();
+            if (!HerTokConfig.isNavCapsule()) return;
+            ensureBackgroundIntact();
+            if (discoveredSlots.isEmpty() || bar.getChildCount() != lastChildCount) {
+                discoverInitialTabs();
+            }
             float density = bar.getResources().getDisplayMetrics().density;
 
-            // Update height preference cleanly
             int targetH = Math.round(HerTokConfig.getDockHeightDp() * density);
             ViewGroup.LayoutParams lp = bar.getLayoutParams();
             if (lp != null && lp.height > 0 && Math.abs(lp.height - targetH) > 2) {
@@ -286,53 +353,122 @@ public final class HerNavStyler {
                 bar.setLayoutParams(lp);
             }
 
-            // Determine visible slots sorted by custom dock order
             visibleOrdered.clear();
+            int mask = 0;
+            int bit = 1;
             for (TabSlot slot : discoveredSlots) {
                 boolean hidden = HerTokConfig.isDockTabHidden(slot.kind);
-                slot.nativeView.setVisibility(hidden ? View.GONE : View.VISIBLE);
-                slot.nativeView.setAlpha(0f); // hide native icons while keeping native clicks alive
+                int wantVis = hidden ? View.GONE : View.VISIBLE;
+                if (slot.nativeView.getVisibility() != wantVis) {
+                    slot.nativeView.setVisibility(wantVis);
+                }
+                if (slot.nativeView.getAlpha() != 0f) {
+                    slot.nativeView.setAlpha(0f);
+                }
                 if (!hidden) {
                     slot.selected = slot.nativeView.isSelected();
+                    if (slot.selected) mask |= bit;
                     slot.badge = findUnreadBadge(slot.nativeView);
                     slot.dot = slot.badge == null && findUnreadDot(slot.nativeView, density);
                     visibleOrdered.add(slot);
                 }
+                bit <<= 1;
             }
+            lastSelectedMask = mask;
 
             String[] orderKeys = HerTokConfig.getDockOrder().split(",");
             Collections.sort(visibleOrdered, (a, b) ->
                     Integer.compare(orderWeight(a.kind, orderKeys), orderWeight(b.kind, orderKeys)));
 
-            // Apply horizontal touch translation if reordered, or lay out evenly across drawn slots
             int count = visibleOrdered.size();
             if (count > 0 && bar.getWidth() > 0) {
-                float step = bar.getWidth() / (float) count;
+                float insetH = 10f * density;
+                float usableW = Math.max(1f, bar.getWidth() - insetH * 2f);
+                float step = usableW / (float) count;
                 for (int i = 0; i < count; i++) {
                     TabSlot s = visibleOrdered.get(i);
-                    s.visualLeft = i * step;
-                    s.visualRight = (i + 1) * step;
+                    s.visualLeft = insetH + i * step;
+                    s.visualRight = insetH + (i + 1) * step;
                 }
-                installReorderedTouchRouter(bar, visibleOrdered);
             }
             backgroundDrawable.updateSelectionState(visibleOrdered);
             bar.invalidate();
         }
 
-        private void installReorderedTouchRouter(ViewGroup bar, List<TabSlot> slots) {
+        private void installReorderedTouchRouter(ViewGroup bar) {
+            final int slop = ViewConfiguration.get(bar.getContext()).getScaledTouchSlop();
+            final float[] downPos = new float[2];
+            final boolean[] flags = new boolean[2]; // [0]=moved, [1]=longFired
+            final TabSlot[] pressedSlot = new TabSlot[1];
+            final Runnable[] longTask = new Runnable[1];
+
             bar.setOnTouchListener((v, ev) -> {
-                if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
-                    float x = ev.getX();
-                    for (TabSlot s : slots) {
-                        if (x >= s.visualLeft && x <= s.visualRight) {
-                            s.nativeView.performClick();
-                            syncSlotsAndRedraw();
-                            return true;
+                switch (ev.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN: {
+                        downPos[0] = ev.getX();
+                        downPos[1] = ev.getY();
+                        flags[0] = false;
+                        flags[1] = false;
+                        pressedSlot[0] = findSlotAt(downPos[0]);
+                        if (longTask[0] != null) MAIN.removeCallbacks(longTask[0]);
+                        if (pressedSlot[0] != null && pressedSlot[0].kind == TAB_PROFILE) {
+                            longTask[0] = () -> {
+                                if (!flags[0]) {
+                                    flags[1] = true;
+                                    HerMotion.hapticTick(bar);
+                                    Activity act = actRef.get();
+                                    if (act != null && !act.isFinishing()) {
+                                        act.startActivity(new Intent(act, HerTokStudioActivity.class));
+                                    }
+                                }
+                            };
+                            MAIN.postDelayed(longTask[0], 520L);
                         }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_MOVE: {
+                        if (!flags[0]) {
+                            float dx = Math.abs(ev.getX() - downPos[0]);
+                            float dy = Math.abs(ev.getY() - downPos[1]);
+                            if (dx > slop || dy > slop) {
+                                flags[0] = true;
+                                if (longTask[0] != null) MAIN.removeCallbacks(longTask[0]);
+                            }
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_CANCEL: {
+                        if (longTask[0] != null) MAIN.removeCallbacks(longTask[0]);
+                        pressedSlot[0] = null;
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP: {
+                        if (longTask[0] != null) MAIN.removeCallbacks(longTask[0]);
+                        if (!flags[1] && !flags[0]) {
+                            TabSlot s = findSlotAt(ev.getX());
+                            if (s != null) {
+                                HerMotion.hapticTick(bar);
+                                s.nativeView.performClick();
+                                syncSlotsAndRedraw();
+                                bar.postDelayed(this::syncSlotsAndRedraw, 65L);
+                                bar.postDelayed(this::syncSlotsAndRedraw, 210L);
+                            }
+                        }
+                        pressedSlot[0] = null;
+                        return true;
                     }
                 }
-                return ev.getActionMasked() == MotionEvent.ACTION_DOWN;
+                return false;
             });
+        }
+
+        private TabSlot findSlotAt(float x) {
+            for (TabSlot s : visibleOrdered) {
+                if (x >= s.visualLeft && x <= s.visualRight) {
+                    return s;
+                }
+            }
+            return null;
         }
 
         private static int orderWeight(int kind, String[] tokens) {
@@ -380,7 +516,7 @@ public final class HerNavStyler {
             @Override
             public void run() {
                 if (Math.abs(targetPillX - currentPillX) > 0.6f) {
-                    currentPillX += (targetPillX - currentPillX) * 0.28f;
+                    currentPillX += (targetPillX - currentPillX) * 0.30f;
                     invalidateSelf();
                     host.bar.postOnAnimation(this);
                 } else {
@@ -432,12 +568,13 @@ public final class HerNavStyler {
             panelBox.set(b.left + insetH, b.top + insetV, b.right - insetH, b.bottom - insetV);
             float radius = Math.min(HerTokConfig.getGlassRadiusDp() * density, panelBox.height() * 0.5f);
 
-            HerGlassEngine.drawGlassSurface(canvas, panelBox, radius, theme.dockBg, glass, fluent, 0f);
+            int solidBg = glass ? theme.dockBg : ((theme.surfaceCard & 0x00FFFFFF) | 0xEB000000);
+            HerGlassEngine.drawGlassSurface(canvas, panelBox, radius, solidBg, glass, fluent, 0f);
 
             List<TabSlot> slots = host.visibleOrdered;
             if (slots.isEmpty()) return;
 
-            // Active Sliding Pill
+            // Active Material You pill indicator
             if (currentPillX >= 0f && pillWidth > 4f) {
                 pillBox.set(
                         Math.max(panelBox.left + 4f * density, currentPillX),
@@ -445,7 +582,7 @@ public final class HerNavStyler {
                         Math.min(panelBox.right - 4f * density, currentPillX + pillWidth),
                         panelBox.bottom - 4f * density);
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor((theme.primaryContainer & 0x00FFFFFF) | (theme.isDark ? 0xB8000000 : 0xD4000000));
+                paint.setColor((theme.primaryContainer & 0x00FFFFFF) | (theme.isDark ? 0xCC000000 : 0xDE000000));
                 float pillRad = Math.min(radius, pillBox.height() * 0.5f);
                 canvas.drawRoundRect(pillBox, pillRad, pillRad, paint);
             }
@@ -479,7 +616,7 @@ public final class HerNavStyler {
                 if (s.kind == TAB_PROFILE) {
                     Bitmap av = fetchAvatarBitmapAsync(host.bar);
                     if (av != null && !av.isRecycled()) {
-                        drawAvatarCircle(canvas, av, cx, cy, iconSize * 0.55f, s.selected ? theme.primaryAccent : theme.strokeSubtle, density);
+                        drawAvatarCircle(canvas, av, cx, cy, iconSize * 0.54f, s.selected ? theme.primaryAccent : theme.strokeSubtle, density);
                     } else {
                         drawTabGlyph(canvas, s.kind, ink, cx, cy, iconSize);
                     }
@@ -494,7 +631,6 @@ public final class HerNavStyler {
                     canvas.drawText(s.label, cx, panelBox.bottom - 5.5f * density, labelPaint);
                 }
 
-                // Unread Badge Counter or Dot
                 if (s.badge != null && !s.badge.isEmpty()) {
                     float bx = cx + iconSize * 0.52f;
                     float by = cy - iconSize * 0.42f;
@@ -515,7 +651,7 @@ public final class HerNavStyler {
         }
 
         private void drawTabGlyph(Canvas canvas, int kind, int color, float cx, float cy, float sizePx) {
-            int iconType = HerMaxShapes.GlyphDrawable.ICON_SPARK;
+            int iconType = HerMaxShapes.GlyphDrawable.ICON_LAYERS;
             if (kind == TAB_HOME) iconType = HerMaxShapes.GlyphDrawable.ICON_HOME;
             else if (kind == TAB_FRIENDS) iconType = HerMaxShapes.GlyphDrawable.ICON_FRIENDS;
             else if (kind == TAB_INBOX) iconType = HerMaxShapes.GlyphDrawable.ICON_INBOX;

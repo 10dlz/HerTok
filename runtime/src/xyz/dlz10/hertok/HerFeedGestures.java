@@ -4,15 +4,20 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.ActionMode;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -25,18 +30,23 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.lang.ref.WeakReference;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.json.JSONArray;
@@ -44,9 +54,9 @@ import org.json.JSONObject;
 
 /**
  * Interactive feed layer for HerTok:
- * 1) Edge swipes (left = screen brightness, right = media volume) with HUD pill.
- * 2) Visual Edit Mode: tap any overlay UI element on screen to hide/remove it permanently.
- * 3) Quick Video Action Menu & X-Ray inspector (MP3 download, batch slides, clean frame).
+ * 1) Strict narrow edge swipes (OFF by default, zero scroll interference) with clean M3 vector HUD.
+ * 2) Visual Element Editor with live highlight bounding box, parent-step expansion, and scroll-proof hiding.
+ * 3) Material You 3 Video Action Bottom Sheet & X-Ray Inspector (zero white AlertDialogs, zero emojis).
  */
 public final class HerFeedGestures {
     private static final int TAG_EDIT_BAR = 0x7F485A01;
@@ -54,13 +64,14 @@ public final class HerFeedGestures {
     private static final int TAG_HUD_PILL = 0x7F485A03;
     private static final int TAG_TOOL_FAB = 0x7F485A04;
     private static final int TAG_TOUCH_HOOKED = 0x7F485A05;
+    private static final int TAG_SCROLL_HOOKED = 0x7F485A06;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static volatile boolean sEditMode = false;
     private static volatile long sLastApplyHiddenMs = 0L;
     private static WeakReference<Activity> sMainAct = new WeakReference<>(null);
 
-    // Edge gesture tracking
+    // Narrow edge gesture tracking (disabled by default)
     private static int sEdgeMode = 0; // 0=none, 1=brightness, 2=volume
     private static float sDownX;
     private static float sDownY;
@@ -74,7 +85,7 @@ public final class HerFeedGestures {
     public static void requestEditModeFromStudio(Activity studioActivity) {
         sEditMode = true;
         if (studioActivity != null) {
-            Toast.makeText(studioActivity, "Режим редактирования включён — нажми на любой лишний объект", Toast.LENGTH_LONG).show();
+            Toast.makeText(studioActivity, "Режим редактора включён — нажми на нужный объект в TikTok", Toast.LENGTH_SHORT).show();
             studioActivity.finish();
         }
     }
@@ -87,11 +98,15 @@ public final class HerFeedGestures {
         if (activity == null || activity.isFinishing()) return;
         String cls = activity.getClass().getName();
         if (cls.contains("HerTokStudioActivity")) return;
-        if (cls.contains("MainActivity") || cls.contains("Aweme") || cls.contains("DetailActivity")) {
+
+        boolean isMainHost = cls.contains("MainActivity") || cls.contains("SplashActivity");
+        boolean isFeedSurface = isMainHost || cls.contains("Aweme") || cls.contains("DetailActivity");
+        if (isFeedSurface) {
             sMainAct = new WeakReference<>(activity);
             wrapWindowTouch(activity);
-            updateFloatingToolButton(activity);
+            ensureScrollHiddenObserver(activity);
         }
+        updateFloatingToolButton(activity, cls);
         applyHiddenViews(activity, true);
         if (sEditMode && sMainAct.get() == activity) {
             mountEditModeOverlay(activity);
@@ -100,34 +115,35 @@ public final class HerFeedGestures {
         }
     }
 
-    // ---- Floating Quick Action Pill (Video Menu / X-Ray / MP3 / Edit Mode) ----
+    // ---- Floating Quick Action Pill (Feed-only when enabled, never covers top Search/Music tabs) ----
 
-    public static void updateFloatingToolButton(Activity act) {
+    public static void updateFloatingToolButton(Activity act, String clsName) {
         if (act == null || act.isFinishing()) return;
         View root = act.findViewById(android.R.id.content);
         if (!(root instanceof FrameLayout)) return;
         FrameLayout frame = (FrameLayout) root;
 
         View existing = frame.findViewById(TAG_TOOL_FAB);
-        if (!HerTokConfig.isFloatingTool()) {
+        boolean allowScreen = clsName.contains("MainActivity") || clsName.contains("SplashActivity");
+        if (!HerTokConfig.isFloatingTool() || !allowScreen) {
             if (existing != null) frame.removeView(existing);
             return;
         }
         if (existing != null) return;
 
         HerTokTheme theme = HerTokTheme.resolve(act);
-        int sz = HerMaxShapes.rawDp(act, 34);
+        int sz = HerMaxShapes.rawDp(act, 38);
         FrameLayout fab = new FrameLayout(act);
         fab.setId(TAG_TOOL_FAB);
         GradientDrawable bg = new GradientDrawable();
         bg.setShape(GradientDrawable.OVAL);
-        bg.setColor((theme.surfaceCard & 0x00FFFFFF) | 0x99000000);
-        bg.setStroke(2, (theme.primaryAccent & 0x00FFFFFF) | 0x88000000);
+        bg.setColor((theme.surfaceElevated & 0x00FFFFFF) | 0xCC000000);
+        bg.setStroke(2, (theme.primaryAccent & 0x00FFFFFF) | 0x99000000);
         fab.setBackground(bg);
 
         ImageView ico = new ImageView(act);
-        ico.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_SPARK, theme.primaryAccent));
-        int p = HerMaxShapes.rawDp(act, 7);
+        ico.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_BOLT, theme.primaryAccent));
+        int p = HerMaxShapes.rawDp(act, 9);
         ico.setPadding(p, p, p, p);
         fab.addView(ico, new FrameLayout.LayoutParams(sz, sz));
 
@@ -138,10 +154,13 @@ public final class HerFeedGestures {
         });
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(sz, sz, Gravity.TOP | Gravity.END);
-        lp.topMargin = resolveStatusBarHeight(act) + HerMaxShapes.rawDp(act, 58);
-        lp.rightMargin = HerMaxShapes.rawDp(act, 10);
+        // Safely below TikTok's top navigation bar + notch
+        lp.topMargin = resolveStatusBarHeight(act) + HerMaxShapes.rawDp(act, 102);
+        lp.rightMargin = HerMaxShapes.rawDp(act, 12);
         frame.addView(fab, lp);
     }
+
+    // ---- Material You 3 Video Action Bottom Sheet ----
 
     public static void showVideoActionSheet(Activity act) {
         if (act == null || act.isFinishing()) return;
@@ -149,16 +168,21 @@ public final class HerFeedGestures {
         HerTokTheme theme = HerTokTheme.resolve(act);
         float d = act.getResources().getDisplayMetrics().density;
 
+        Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+        HerMaxSheet.addHeader(sheet, theme, "Меню ролика HerTok",
+                media != null && !media.handle.isEmpty() ? "@" + media.handle : "Инструменты текущего видео");
+
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
-        int p = Math.round(16 * d);
-        list.setPadding(p, p / 2, p, p);
 
-        AlertDialog[] ref = new AlertDialog[1];
-        addSheetRow(list, theme, "Скачать видео без водяного знака",
-                media != null && !media.videoUrl.isEmpty() ? "@" + (media.handle.isEmpty() ? media.author : media.handle) : "Открой видео",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, theme.catBg(0), theme.catFg(0),
+                "Скачать видео без знака",
+                media != null && !media.videoUrl.isEmpty()
+                        ? "@" + (media.handle.isEmpty() ? media.author : media.handle)
+                        : "Откройте или пролистайте ролик",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     if (media == null || media.videoUrl.isEmpty()) {
                         Toast.makeText(act, "Видеопоток ещё не захвачен", Toast.LENGTH_SHORT).show();
                         return;
@@ -166,10 +190,11 @@ public final class HerFeedGestures {
                     HerTokDownloader.downloadMediaAsync(act, media.videoUrl, false, media.author, null);
                 });
 
-        addSheetRow(list, theme, "Скачать только аудио (MP3)",
-                media != null && !media.audioUrl.isEmpty() ? "Чистая звуковая дорожка ролика" : "Звук не найден",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_MUSIC, theme.catBg(1), theme.catFg(1),
+                "Скачать аудиодорожку (MP3)",
+                media != null && !media.audioUrl.isEmpty() ? "Чистый звук из текущего ролика" : "Звук не найден",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     if (media == null || media.audioUrl.isEmpty()) {
                         Toast.makeText(act, "Аудиодорожка недоступна", Toast.LENGTH_SHORT).show();
                         return;
@@ -178,54 +203,64 @@ public final class HerFeedGestures {
                 });
 
         if (media != null && !media.photoUrls.isEmpty()) {
-            addSheetRow(list, theme, "Скачать все фото слайдшоу (" + media.photoUrls.size() + " шт.)",
+            addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_LAYERS, theme.catBg(2), theme.catFg(2),
+                    "Скачать слайдшоу (" + media.photoUrls.size() + " шт.)",
                     "Сохранить оригиналы одним нажатием",
                     () -> {
-                        if (ref[0] != null) ref[0].dismiss();
+                        dlg.dismiss();
                         HerTokDownloader.downloadAllPhotosAsync(act, media, null);
                     });
         }
 
-        addSheetRow(list, theme, "Чистый скриншот кадра",
-                "Сохраняет кадр без кнопок и текста в Pictures/HerTok",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_EYE, theme.catBg(3), theme.catFg(3),
+                "Чистый снимок кадра",
+                "Сохранить кадр без кнопок в Pictures/HerTok",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     HerTokDownloader.captureCleanFrameAsync(act, null);
                 });
 
-        addSheetRow(list, theme, "X-Ray инфо о видео",
-                "Разрешение, длительность, дата залива и регион",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_INFO, theme.catBg(4), theme.catFg(4),
+                "X-Ray статистика ролика",
+                "Разрешение, длительность, дата и регион",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     showXRayDialog(act, media);
                 });
 
-        addSheetRow(list, theme, "Режим редактирования экрана",
-                "Нажми на любой лишний объект на экране чтобы удалить",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_EDIT, theme.catBg(5), theme.catFg(5),
+                "Редактор элементов экрана",
+                "Выбрать и скрыть любую мешающую кнопку",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     sEditMode = true;
                     mountEditModeOverlay(act);
                 });
 
-        addSheetRow(list, theme, "Открыть HerTok Studio",
-                "Темы, 32 значка, огоньки, фильтры и кастомизация",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_TUNE, theme.catBg(6), theme.catFg(6),
+                "Открыть HerTok Studio",
+                "Material You темы, панель, фильтры и значки",
                 () -> {
-                    if (ref[0] != null) ref[0].dismiss();
+                    dlg.dismiss();
                     act.startActivity(new Intent(act, HerTokStudioActivity.class));
                 });
 
-        AlertDialog dlg = new AlertDialog.Builder(act)
-                .setTitle("Меню ролика HerTok")
-                .setView(list)
-                .setNegativeButton("Закрыть", null)
-                .create();
-        ref[0] = dlg;
-        dlg.show();
+        sheet.addView(list);
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 0, v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Math.round(6 * d);
+        sheet.addView(closeBtn, clp);
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
     }
 
     public static void showXRayDialog(Context ctx, HerTokDownloader.CapturedMedia media) {
         if (ctx == null) return;
+        Activity act = ctx instanceof Activity ? (Activity) ctx : HerTokProvider.getTopActivity();
+        if (act == null || act.isFinishing()) return;
+
         StringBuilder sb = new StringBuilder();
         if (media == null) {
             sb.append("Данные о текущем видео ещё загружаются. Пролистай на ролик.");
@@ -233,17 +268,16 @@ public final class HerFeedGestures {
             sb.append("Автор: ").append(media.handle.isEmpty() ? media.author : ("@" + media.handle)).append("\n");
             sb.append("ID ролика: ").append(media.aid).append("\n");
             if (media.width > 0 && media.height > 0) {
-                sb.append("Разрешение: ").append(media.width).append("×").append(media.height).append("\n");
+                sb.append("Разрешение: ").append(media.width).append("x").append(media.height).append("\n");
             }
             if (media.durationSec > 0) {
                 sb.append("Длительность: ").append(media.durationSec).append(" сек\n");
             }
             if (!media.photoUrls.isEmpty()) {
-                sb.append("Фото-слайдшоу: ").append(media.photoUrls.size()).append(" слайд(ов)\n");
+                sb.append("Фото-слайдшоу: ").append(media.photoUrls.size()).append(" шт.\n");
             }
             if (!media.regionIso.isEmpty()) {
-                sb.append("Регион: ").append(HerTokConfig.flagEmoji(media.regionIso))
-                        .append(" ").append(media.regionIso.toUpperCase(Locale.ROOT)).append("\n");
+                sb.append("Регион: ").append(HerTokConfig.flagEmoji(media.regionIso)).append("\n");
             }
             if (media.createdSec > 1000000000L) {
                 String dateStr = new SimpleDateFormat("d MMMM yyyy · HH:mm:ss", Locale.getDefault())
@@ -259,38 +293,20 @@ public final class HerFeedGestures {
                 sb.append("\nОписание:\n").append(media.title);
             }
         }
-        new AlertDialog.Builder(ctx)
-                .setTitle("X-Ray статистика ролика")
-                .setMessage(sb.toString().trim())
-                .setPositiveButton("ОК", null)
-                .show();
+        HerMaxSheet.showMessageDialog(act, HerTokTheme.resolve(act), "X-Ray статистика ролика", sb.toString().trim(), "Готово", null, null, null);
     }
 
-    private static void addSheetRow(LinearLayout parent, HerTokTheme theme, String title, String sub, Runnable click) {
-        LinearLayout row = new LinearLayout(parent.getContext());
-        row.setOrientation(LinearLayout.VERTICAL);
-        float d = parent.getContext().getResources().getDisplayMetrics().density;
-        row.setPadding(Math.round(10 * d), Math.round(9 * d), Math.round(10 * d), Math.round(9 * d));
-        row.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceCard, theme.primaryContainer, theme.strokeSubtle, 14 * d));
-        TextView t1 = new TextView(parent.getContext());
-        t1.setText(title);
-        t1.setTextSize(14f);
-        t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        t1.setTextColor(theme.textPrimary);
-        row.addView(t1);
-        TextView t2 = new TextView(parent.getContext());
-        t2.setText(sub);
-        t2.setTextSize(11.5f);
-        t2.setTextColor(theme.textSecondary);
-        row.addView(t2);
-        row.setOnClickListener(v -> click.run());
+    private static void addSheetRow(Activity act, LinearLayout parent, HerTokTheme theme,
+            int iconType, int bgCol, int fgCol, String title, String sub, Runnable click) {
+        float d = act.getResources().getDisplayMetrics().density;
+        LinearLayout row = HerMaxSheet.buildActionRow(act, theme, iconType, bgCol, fgCol, title, sub, click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = Math.round(7 * d);
         parent.addView(row, lp);
     }
 
-    // ---- Edge Swipe Gestures (Left = Brightness, Right = Volume) ----
+    // ---- Narrow Edge Swipe Gestures (OFF by default, strict edge strips) ----
 
     private static void wrapWindowTouch(Activity activity) {
         Window w = activity.getWindow();
@@ -317,10 +333,10 @@ public final class HerFeedGestures {
                 sEdgeMode = 0;
                 float x = ev.getRawX();
                 float y = ev.getRawY();
-                // Only edge 11% strips and middle 60% vertically (don't block top/bottom bars)
-                if (y < h * 0.16f || y > h * 0.82f) return false;
-                if (x <= w * 0.11f) sEdgeMode = 1;
-                else if (x >= w * 0.89f) sEdgeMode = 2;
+                // Very narrow outer 5.5% edge strips only, away from header/dock & normal thumb scroll zone
+                if (y < h * 0.22f || y > h * 0.78f) return false;
+                if (x <= w * 0.055f) sEdgeMode = 1;
+                else if (x >= w * 0.945f) sEdgeMode = 2;
                 if (sEdgeMode != 0) {
                     sDownX = x;
                     sDownY = y;
@@ -337,30 +353,41 @@ public final class HerFeedGestures {
                 }
                 return false;
             }
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                sEdgeActive = false;
+                sEdgeMode = 0;
+                return false;
+            }
             case MotionEvent.ACTION_MOVE: {
                 if (sEdgeMode == 0) return false;
                 float dy = sDownY - ev.getRawY();
                 float dx = Math.abs(ev.getRawX() - sDownX);
                 if (!sEdgeActive) {
-                    if (Math.abs(dy) > slop && Math.abs(dy) > dx * 1.4f) {
+                    if (dx > slop * 1.4f && dx > Math.abs(dy)) {
+                        sEdgeMode = 0;
+                        return false;
+                    }
+                    if (Math.abs(dy) > slop * 1.8f && Math.abs(dy) > dx * 2.2f) {
                         sEdgeActive = true;
                     } else {
                         return false;
                     }
                 }
-                float deltaPct = dy / (h * 0.55f);
+                float deltaPct = dy / (h * 0.50f);
                 if (sEdgeMode == 1) {
                     float next = Math.max(0.02f, Math.min(1f, sStartBrightness + deltaPct));
                     WindowManager.LayoutParams lp = act.getWindow().getAttributes();
                     lp.screenBrightness = next;
                     act.getWindow().setAttributes(lp);
-                    showHud(act, "☀ Яркость: " + Math.round(next * 100f) + "%");
+                    int pct = Math.round(next * 100f);
+                    showHud(act, HerMaxShapes.GlyphDrawable.ICON_BRIGHTNESS, "Яркость", pct);
                 } else {
                     AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
                     if (am != null) {
                         int target = Math.max(0, Math.min(sMaxVol, Math.round(sStartVol + deltaPct * sMaxVol)));
                         am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);
-                        showHud(act, "🔊 Громкость: " + Math.round((target * 100f) / sMaxVol) + "%");
+                        int pct = Math.round((target * 100f) / sMaxVol);
+                        showHud(act, HerMaxShapes.GlyphDrawable.ICON_VOLUME, "Громкость", pct);
                     }
                 }
                 return true;
@@ -377,28 +404,59 @@ public final class HerFeedGestures {
         return false;
     }
 
-    private static void showHud(Activity act, String label) {
+    private static void showHud(Activity act, int iconType, String title, int pct) {
         View root = act.findViewById(android.R.id.content);
         if (!(root instanceof FrameLayout)) return;
         FrameLayout frame = (FrameLayout) root;
-        TextView tv = frame.findViewById(TAG_HUD_PILL);
-        if (tv == null) {
-            HerTokTheme t = HerTokTheme.resolve(act);
-            tv = new TextView(act);
-            tv.setId(TAG_HUD_PILL);
-            tv.setTextSize(14f);
+        LinearLayout pill = frame.findViewById(TAG_HUD_PILL);
+        HerTokTheme t = HerTokTheme.resolve(act);
+        float d = act.getResources().getDisplayMetrics().density;
+
+        if (pill == null) {
+            pill = new LinearLayout(act);
+            pill.setId(TAG_HUD_PILL);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(Math.round(14 * d), Math.round(10 * d), Math.round(16 * d), Math.round(10 * d));
+            pill.setBackground(HerMaxShapes.squircleCard((t.surfaceCard & 0x00FFFFFF) | 0xEA000000, t.strokeSubtle, Math.round(24 * d)));
+
+            ImageView iv = new ImageView(act);
+            iv.setTag("ico");
+            pill.addView(iv, new LinearLayout.LayoutParams(Math.round(20 * d), Math.round(20 * d)));
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Math.round(124 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = Math.round(10 * d);
+
+            TextView tv = new TextView(act);
+            tv.setTag("lbl");
+            tv.setTextSize(12.5f);
             tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             tv.setTextColor(t.textPrimary);
-            int pH = HerMaxShapes.rawDp(act, 16);
-            int pV = HerMaxShapes.rawDp(act, 9);
-            tv.setPadding(pH, pV, pH, pV);
-            tv.setBackground(HerMaxShapes.squircleCard((t.surfaceElevated & 0x00FFFFFF) | 0xD8000000, t.primaryAccent, HerMaxShapes.rawDp(act, 18)));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            col.addView(tv);
+
+            ProgressBar pb = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setTag("bar");
+            pb.setMax(100);
+            pb.getProgressDrawable().setColorFilter(t.primaryAccent, android.graphics.PorterDuff.Mode.SRC_IN);
+            LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.round(5 * d));
+            pblp.topMargin = Math.round(5 * d);
+            col.addView(pb, pblp);
+
+            pill.addView(col, clp);
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-            frame.addView(tv, lp);
+            frame.addView(pill, flp);
         }
-        tv.setVisibility(View.VISIBLE);
-        tv.setText(label);
+
+        ImageView iv = pill.findViewWithTag("ico");
+        if (iv != null) iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, t.primaryAccent));
+        TextView tv = pill.findViewWithTag("lbl");
+        if (tv != null) tv.setText(title + " · " + pct + "%");
+        ProgressBar pb = pill.findViewWithTag("bar");
+        if (pb != null) pb.setProgress(Math.max(0, Math.min(100, pct)));
+        pill.setVisibility(View.VISIBLE);
     }
 
     private static void hideHudDelayed(Activity act) {
@@ -414,7 +472,53 @@ public final class HerFeedGestures {
         }, 700L);
     }
 
-    // ---- Visual UI Editor ("Удалить лишние объекты") ----
+    // ---- Visual Material You UI Editor (Live Bounding-Box Inspector + Parent Expand + Scroll-Proof Hide) ----
+
+    private static final class SelectionOverlayView extends View {
+        private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint boxFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint boxStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF targetBox = new RectF();
+        private final HerTokTheme theme;
+        private boolean hasTarget = false;
+
+        SelectionOverlayView(Activity act, HerTokTheme theme) {
+            super(act);
+            this.theme = theme;
+            scrimPaint.setColor(0x16000000);
+            boxFill.setStyle(Paint.Style.FILL);
+            boxFill.setColor((theme.primaryAccent & 0x00FFFFFF) | 0x2E000000);
+            boxStroke.setStyle(Paint.Style.STROKE);
+            boxStroke.setColor(theme.primaryAccent);
+            boxStroke.setStrokeWidth(HerMaxShapes.rawDp(act, 2.5f));
+        }
+
+        void highlightView(View target) {
+            if (target == null) {
+                hasTarget = false;
+            } else {
+                int[] selfLoc = new int[2];
+                int[] tLoc = new int[2];
+                getLocationOnScreen(selfLoc);
+                target.getLocationOnScreen(tLoc);
+                float left = tLoc[0] - selfLoc[0];
+                float top = tLoc[1] - selfLoc[1];
+                targetBox.set(left, top, left + target.getWidth(), top + target.getHeight());
+                hasTarget = targetBox.width() > 0 && targetBox.height() > 0;
+            }
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            canvas.drawRect(0, 0, getWidth(), getHeight(), scrimPaint);
+            if (hasTarget) {
+                float rad = HerMaxShapes.rawDp(getContext(), 12);
+                canvas.drawRoundRect(targetBox, rad, rad, boxFill);
+                canvas.drawRoundRect(targetBox, rad, rad, boxStroke);
+            }
+        }
+    }
 
     public static void mountEditModeOverlay(Activity act) {
         View root = act.findViewById(android.R.id.content);
@@ -425,58 +529,201 @@ public final class HerFeedGestures {
         HerTokTheme theme = HerTokTheme.resolve(act);
         float d = act.getResources().getDisplayMetrics().density;
 
-        // Touch interceptor shield (stays below top bar, above TikTok views)
-        View shield = new View(act);
-        shield.setId(TAG_EDIT_SHIELD);
-        shield.setBackgroundColor(0x188F62E8);
-        shield.setOnTouchListener((v, ev) -> {
+        SelectionOverlayView overlay = new SelectionOverlayView(act, theme);
+        overlay.setId(TAG_EDIT_SHIELD);
+
+        final View[] selectedRef = new View[1];
+        final LinearLayout inspectorSheet = new LinearLayout(act);
+        inspectorSheet.setOrientation(LinearLayout.VERTICAL);
+        inspectorSheet.setPadding(Math.round(16 * d), Math.round(14 * d), Math.round(16 * d), Math.round(14 * d));
+        inspectorSheet.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.isDark ? 0x26FFFFFF : 0x22000000, Math.round(24 * d)));
+        inspectorSheet.setElevation(Math.round(10 * d));
+        inspectorSheet.setVisibility(View.GONE);
+
+        final TextView barCountTv = new TextView(act);
+
+        final Runnable updateInspector = new Runnable() {
+            @Override
+            public void run() {
+                inspectorSheet.removeAllViews();
+                View picked = selectedRef[0];
+                if (picked == null) {
+                    overlay.highlightView(null);
+                    inspectorSheet.setVisibility(View.GONE);
+                    return;
+                }
+                overlay.highlightView(picked);
+                inspectorSheet.setVisibility(View.VISIBLE);
+
+                String desc = buildReadableViewLabel(picked);
+                String key = buildViewRuleKey(picked);
+
+                TextView tTv = new TextView(act);
+                tTv.setText(desc);
+                tTv.setTextSize(15.5f);
+                tTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tTv.setTextColor(theme.textPrimary);
+                inspectorSheet.addView(tTv);
+
+                TextView subTv = new TextView(act);
+                subTv.setText("Ключ: " + key + " (" + picked.getWidth() + "x" + picked.getHeight() + ")");
+                subTv.setTextSize(12f);
+                subTv.setTextColor(theme.textSecondary);
+                subTv.setPadding(0, Math.round(3 * d), 0, Math.round(12 * d));
+                inspectorSheet.addView(subTv);
+
+                LinearLayout rowBtns = new LinearLayout(act);
+                rowBtns.setOrientation(LinearLayout.HORIZONTAL);
+                rowBtns.setGravity(Gravity.CENTER_VERTICAL);
+
+                View parentView = picked.getParent() instanceof View ? (View) picked.getParent() : null;
+                boolean canExpand = parentView != null && parentView != frame
+                        && parentView.getId() != android.R.id.content
+                        && parentView.getHeight() < frame.getHeight() * 0.72f;
+                if (canExpand) {
+                    TextView upBtn = HerMaxSheet.makePillBtn(act, theme, "Блок шире", 0, v -> {
+                        selectedRef[0] = parentView;
+                        run();
+                    });
+                    LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    ulp.rightMargin = Math.round(8 * d);
+                    rowBtns.addView(upBtn, ulp);
+                }
+
+                TextView cancelSel = HerMaxSheet.makePillBtn(act, theme, "Отмена", 2, v -> {
+                    selectedRef[0] = null;
+                    run();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        canExpand ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, canExpand ? 0.9f : 0f);
+                clp.rightMargin = Math.round(8 * d);
+                rowBtns.addView(cancelSel, clp);
+
+                TextView hideBtn = HerMaxSheet.makePillBtn(act, theme, "Скрыть", 1, v -> {
+                    HerTokConfig.addHiddenViewRule(key, desc);
+                    picked.setVisibility(View.GONE);
+                    selectedRef[0] = null;
+                    run();
+                    barCountTv.setText("Скрыто: " + countHiddenRules() + " · Нажми на любой объект экрана");
+                    Toast.makeText(act, "Элемент скрыт", Toast.LENGTH_SHORT).show();
+                });
+                rowBtns.addView(hideBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                inspectorSheet.addView(rowBtns);
+            }
+        };
+
+        overlay.setOnTouchListener((v, ev) -> {
             if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
                 View picked = pickInteractiveTarget(frame, Math.round(ev.getRawX()), Math.round(ev.getRawY()));
                 if (picked != null) {
-                    confirmHidePickedView(act, picked);
+                    HerMotion.hapticTick(v);
+                    selectedRef[0] = picked;
+                    updateInspector.run();
                 } else {
-                    Toast.makeText(act, "Не найдено элемента в этой точке", Toast.LENGTH_SHORT).show();
+                    selectedRef[0] = null;
+                    updateInspector.run();
+                    Toast.makeText(act, "В этой точке нет кнопки или блока", Toast.LENGTH_SHORT).show();
                 }
             }
             return true;
         });
-        frame.addView(shield, new FrameLayout.LayoutParams(
+
+        frame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout bar = new LinearLayout(act);
-        bar.setId(TAG_EDIT_BAR);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(8 * d));
-        bar.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.primaryAccent, 18 * d));
+        // Top Floating Material You Bar
+        LinearLayout topBar = new LinearLayout(act);
+        topBar.setId(TAG_EDIT_BAR);
+        topBar.setOrientation(LinearLayout.VERTICAL);
 
-        TextView msg = new TextView(act);
-        msg.setText("Правка · Нажми на лишний объект");
-        msg.setTextSize(12.5f);
-        msg.setTypeface(Typeface.DEFAULT_BOLD);
-        msg.setTextColor(theme.textPrimary);
-        bar.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout ctrlRow = new LinearLayout(act);
+        ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+        ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+        ctrlRow.setPadding(Math.round(14 * d), Math.round(10 * d), Math.round(10 * d), Math.round(10 * d));
+        ctrlRow.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.isDark ? 0x26FFFFFF : 0x20000000, Math.round(22 * d)));
+        ctrlRow.setElevation(Math.round(8 * d));
 
-        TextView doneBtn = new TextView(act);
-        doneBtn.setText("Готово");
-        doneBtn.setTextSize(12.5f);
-        doneBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        doneBtn.setTextColor(theme.onPrimaryAccent);
-        doneBtn.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-        doneBtn.setBackground(HerMaxShapes.squircleCard(theme.primaryAccent, 0, 12 * d));
-        doneBtn.setOnClickListener(v -> {
+        FrameLayout emblem = new FrameLayout(act);
+        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.primaryContainer, 0, true));
+        ImageView eIco = new ImageView(act);
+        eIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_EDIT, theme.primaryAccent));
+        emblem.addView(eIco, new FrameLayout.LayoutParams(Math.round(16 * d), Math.round(16 * d), Gravity.CENTER));
+        ctrlRow.addView(emblem, new LinearLayout.LayoutParams(Math.round(34 * d), Math.round(34 * d)));
+
+        LinearLayout txtCol = new LinearLayout(act);
+        txtCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Math.round(10 * d);
+        tlp.rightMargin = Math.round(8 * d);
+
+        TextView titleTv = new TextView(act);
+        titleTv.setText("Редактор экрана");
+        titleTv.setTextSize(14f);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleTv.setTextColor(theme.textPrimary);
+        txtCol.addView(titleTv);
+
+        barCountTv.setText("Скрыто: " + countHiddenRules() + " · Нажми на любой объект экрана");
+        barCountTv.setTextSize(11f);
+        barCountTv.setTextColor(theme.textSecondary);
+        txtCol.addView(barCountTv);
+        ctrlRow.addView(txtCol, tlp);
+
+        TextView listBtn = HerMaxSheet.makePillBtn(act, theme, "Список", 0, v -> showHiddenListSheet(act, theme, () ->
+                barCountTv.setText("Скрыто: " + countHiddenRules() + " · Нажми на любой объект экрана")));
+        listBtn.setPadding(Math.round(11 * d), Math.round(7 * d), Math.round(11 * d), Math.round(7 * d));
+        listBtn.setTextSize(12f);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        llp.rightMargin = Math.round(6 * d);
+        ctrlRow.addView(listBtn, llp);
+
+        TextView doneBtn = HerMaxSheet.makePillBtn(act, theme, "Готово", 1, v -> {
             sEditMode = false;
             unmountEditModeOverlay(act);
-            Toast.makeText(act, "Режим правки завершён", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, "Редактор завершён", Toast.LENGTH_SHORT).show();
         });
-        bar.addView(doneBtn);
+        doneBtn.setPadding(Math.round(12 * d), Math.round(7 * d), Math.round(12 * d), Math.round(7 * d));
+        doneBtn.setTextSize(12f);
+        ctrlRow.addView(doneBtn);
 
+        topBar.addView(ctrlRow);
         FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         bLp.leftMargin = Math.round(12 * d);
         bLp.rightMargin = Math.round(12 * d);
         bLp.topMargin = resolveStatusBarHeight(act) + Math.round(8 * d);
-        frame.addView(bar, bLp);
+        frame.addView(topBar, bLp);
+
+        FrameLayout.LayoutParams iLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        iLp.leftMargin = Math.round(12 * d);
+        iLp.rightMargin = Math.round(12 * d);
+        iLp.bottomMargin = Math.round(20 * d);
+        inspectorSheet.setTag(TAG_EDIT_BAR);
+        frame.addView(inspectorSheet, iLp);
+    }
+
+    private static void showHiddenListSheet(Activity act, HerTokTheme theme, Runnable onChanged) {
+        List<String[]> items = parseRules();
+        if (items.isEmpty()) {
+            HerMaxSheet.showMessageDialog(act, theme, "Скрытые элементы",
+                    "Список пуст. Нажми на любую кнопку или блок на экране TikTok, чтобы скрыть его.",
+                    "Понятно", null, null, null);
+            return;
+        }
+        String[] titles = new String[items.size()];
+        String[] subs = new String[items.size()];
+        for (int i = 0; i < items.size(); i++) {
+            titles[i] = items.get(i)[1];
+            subs[i] = "Нажми, чтобы вернуть · " + items.get(i)[0];
+        }
+        HerMaxSheet.showBottomListSheet(act, theme, "Скрытые элементы (" + items.size() + ")",
+                "Выбери пункт, чтобы снова показать его в TikTok", null, titles, subs, -1, idx -> {
+                    HerTokConfig.removeHiddenViewRule(items.get(idx)[0]);
+                    Toast.makeText(act, "Восстановлено (перезагрузи ленту при необходимости)", Toast.LENGTH_SHORT).show();
+                    if (onChanged != null) onChanged.run();
+                });
     }
 
     public static void unmountEditModeOverlay(Activity act) {
@@ -484,10 +731,13 @@ public final class HerFeedGestures {
         View root = act.findViewById(android.R.id.content);
         if (!(root instanceof FrameLayout)) return;
         FrameLayout frame = (FrameLayout) root;
-        View bar = frame.findViewById(TAG_EDIT_BAR);
-        View shield = frame.findViewById(TAG_EDIT_SHIELD);
-        if (bar != null) frame.removeView(bar);
-        if (shield != null) frame.removeView(shield);
+        for (int i = frame.getChildCount() - 1; i >= 0; i--) {
+            View child = frame.getChildAt(i);
+            int id = child.getId();
+            if (id == TAG_EDIT_BAR || id == TAG_EDIT_SHIELD || Integer.valueOf(TAG_EDIT_BAR).equals(child.getTag())) {
+                frame.removeViewAt(i);
+            }
+        }
     }
 
     private static View pickInteractiveTarget(View root, int rawX, int rawY) {
@@ -500,7 +750,10 @@ public final class HerFeedGestures {
     private static void scanHitViews(View v, int rx, int ry, View[] best, int[] bestArea, int depth) {
         if (v == null || depth > 24 || v.getVisibility() != View.VISIBLE) return;
         int id = v.getId();
-        if (id == TAG_EDIT_BAR || id == TAG_EDIT_SHIELD || id == TAG_HUD_PILL || id == TAG_TOOL_FAB) return;
+        if (id == TAG_EDIT_BAR || id == TAG_EDIT_SHIELD || id == TAG_HUD_PILL || id == TAG_TOOL_FAB
+                || Integer.valueOf(TAG_EDIT_BAR).equals(v.getTag())) {
+            return;
+        }
         if (v instanceof SurfaceView || v instanceof TextureView) return;
 
         int[] loc = new int[2];
@@ -511,13 +764,16 @@ public final class HerFeedGestures {
         if (rx < loc[0] || ry < loc[1] || rx >= loc[0] + w || ry >= loc[1] + h) return;
 
         String resName = resolveResEntryName(v);
-        boolean candidate = (v.isClickable() || !resName.isEmpty() || v instanceof TextView || v instanceof ImageView)
-                && w < v.getRootView().getWidth() * 0.92f
+        boolean hasStableId = !resName.isEmpty() || (v.getContentDescription() != null && v.getContentDescription().length() > 0);
+        boolean candidate = (v.isClickable() || hasStableId || v instanceof TextView || v instanceof ImageView)
+                && w < v.getRootView().getWidth() * 0.94f
                 && h < v.getRootView().getHeight() * 0.45f;
         int area = w * h;
-        if (candidate && area >= 200 && area < bestArea[0]) {
+        // Slightly prefer interactive/clickable views over bare leaf labels
+        int score = candidate ? (v.isClickable() ? area : area + 4000) : Integer.MAX_VALUE;
+        if (candidate && area >= 220 && score < bestArea[0]) {
             best[0] = v;
-            bestArea[0] = area;
+            bestArea[0] = score;
         }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
@@ -527,29 +783,29 @@ public final class HerFeedGestures {
         }
     }
 
-    private static void confirmHidePickedView(Activity act, View picked) {
-        String key = buildViewRuleKey(picked);
-        String desc = buildReadableViewLabel(picked);
-        new AlertDialog.Builder(act)
-                .setTitle("Удалить / скрыть объект?")
-                .setMessage("Объект: " + desc + "\n\nОн будет автоматически скрываться при каждом открытии. Восстановить всегда можно в HerTok Studio.")
-                .setPositiveButton("Скрыть навсегда", (d, w) -> {
-                    HerTokConfig.addHiddenViewRule(key, desc);
-                    picked.setVisibility(View.GONE);
-                    Toast.makeText(act, "Скрыто: " + desc, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
     private static String buildViewRuleKey(View v) {
         String rn = resolveResEntryName(v);
         if (!rn.isEmpty()) return "id:" + rn;
         CharSequence cd = v.getContentDescription();
-        if (cd != null && cd.length() > 0 && cd.length() <= 32) {
+        if (cd != null && cd.length() > 0 && cd.length() <= 36) {
             return "cd:" + cd;
         }
-        return "cls:" + v.getClass().getSimpleName() + "@" + v.getWidth() + "x" + v.getHeight();
+        // Structural ancestor path avoids hiding unrelated icons of the same dimensions
+        String anc = findNearestResAncestor(v);
+        int idx = v.getParent() instanceof ViewGroup ? ((ViewGroup) v.getParent()).indexOfChild(v) : 0;
+        return "path:" + anc + "/" + v.getClass().getSimpleName() + "[" + idx + "]";
+    }
+
+    private static String findNearestResAncestor(View v) {
+        Object cur = v.getParent();
+        int steps = 0;
+        while (cur instanceof View && steps < 6) {
+            String rn = resolveResEntryName((View) cur);
+            if (!rn.isEmpty()) return rn;
+            cur = ((View) cur).getParent();
+            steps++;
+        }
+        return "root";
     }
 
     private static String buildReadableViewLabel(View v) {
@@ -557,13 +813,13 @@ public final class HerFeedGestures {
             CharSequence t = ((TextView) v).getText();
             if (t != null && t.length() > 0) {
                 String s = t.toString().trim();
-                return "«" + (s.length() > 28 ? s.substring(0, 28) + "…" : s) + "»";
+                return "Текст «" + (s.length() > 28 ? s.substring(0, 28) + "…" : s) + "»";
             }
         }
         CharSequence cd = v.getContentDescription();
         if (cd != null && cd.length() > 0) return cd.toString();
         String rn = resolveResEntryName(v);
-        return rn.isEmpty() ? v.getClass().getSimpleName() : rn;
+        return rn.isEmpty() ? v.getClass().getSimpleName() : ("Элемент " + rn);
     }
 
     private static String resolveResEntryName(View v) {
@@ -576,10 +832,49 @@ public final class HerFeedGestures {
         return "";
     }
 
+    private static int countHiddenRules() {
+        return parseRules().size();
+    }
+
+    private static List<String[]> parseRules() {
+        List<String[]> out = new ArrayList<>();
+        try {
+            String raw = HerTokConfig.getHiddenViewsJson();
+            if (raw == null || raw.length() <= 2) return out;
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String k = o.optString("k", "");
+                String l = o.optString("l", k);
+                if (!k.isEmpty()) out.add(new String[]{k, l});
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
+    private static void ensureScrollHiddenObserver(Activity act) {
+        Window w = act.getWindow();
+        if (w == null) return;
+        View decor = w.getDecorView();
+        if (decor.getTag(TAG_SCROLL_HOOKED) != null) return;
+        decor.setTag(TAG_SCROLL_HOOKED, Boolean.TRUE);
+        decor.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
+            @Override
+            public void onScrollChanged() {
+                String raw = HerTokConfig.getHiddenViewsJson();
+                if (raw != null && raw.length() > 2) {
+                    applyHiddenViews(act, false);
+                }
+            }
+        });
+    }
+
     public static void applyHiddenViews(Activity act, boolean forceNow) {
         if (act == null || act.isFinishing()) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        if (!forceNow && now - sLastApplyHiddenMs < 600L) return;
+        long now = SystemClock.uptimeMillis();
+        if (!forceNow && now - sLastApplyHiddenMs < 480L) return;
         sLastApplyHiddenMs = now;
         String raw = HerTokConfig.getHiddenViewsJson();
         if (raw == null || raw.length() <= 2) return;
@@ -604,6 +899,8 @@ public final class HerFeedGestures {
         if (vg == null || depth > 20) return;
         for (int i = 0; i < vg.getChildCount(); i++) {
             View c = vg.getChildAt(i);
+            int id = c.getId();
+            if (id == TAG_EDIT_BAR || id == TAG_EDIT_SHIELD || id == TAG_HUD_PILL || id == TAG_TOOL_FAB) continue;
             if (c.getVisibility() != View.GONE) {
                 if (keys.contains(buildViewRuleKey(c))) {
                     c.setVisibility(View.GONE);

@@ -9,8 +9,9 @@ import android.graphics.Color;
 import java.util.Locale;
 
 /**
- * Dynamic Material You 3 color tokens supporting curated presets, user custom RGB/HEX seeds,
- * light/dark/AMOLED polarity, and translucent Total Glass surfaces.
+ * Dynamic Material You 3 color tokens supporting curated Expressive palettes,
+ * Pixel-inspired tonal surfaces, custom RGB/HEX seeds, light/dark/AMOLED polarity,
+ * and translucent Total Glass surfaces.
  */
 public final class HerTokTheme {
     public final String id;
@@ -36,6 +37,16 @@ public final class HerTokTheme {
     public final int seekAccent;
     public final boolean isDark;
 
+    // Expressive Material You 3 tokens
+    public final int heroBg;
+    public final int heroTextPrimary;
+    public final int heroTextSecondary;
+    public final int heroButtonBg;
+    public final int heroButtonText;
+    public final int dividerColor;
+    public final int[] categoryBg;
+    public final int[] categoryFg;
+
     private HerTokTheme(
             String id,
             String name,
@@ -58,7 +69,15 @@ public final class HerTokTheme {
             int glassRimTop,
             int glassRimBottom,
             int seekAccent,
-            boolean isDark) {
+            boolean isDark,
+            int heroBg,
+            int heroTextPrimary,
+            int heroTextSecondary,
+            int heroButtonBg,
+            int heroButtonText,
+            int dividerColor,
+            int[] categoryBg,
+            int[] categoryFg) {
         this.id = id;
         this.name = name;
         this.bgCanvas = bgCanvas;
@@ -81,6 +100,24 @@ public final class HerTokTheme {
         this.glassRimBottom = glassRimBottom;
         this.seekAccent = seekAccent;
         this.isDark = isDark;
+        this.heroBg = heroBg;
+        this.heroTextPrimary = heroTextPrimary;
+        this.heroTextSecondary = heroTextSecondary;
+        this.heroButtonBg = heroButtonBg;
+        this.heroButtonText = heroButtonText;
+        this.dividerColor = dividerColor;
+        this.categoryBg = categoryBg;
+        this.categoryFg = categoryFg;
+    }
+
+    public int catBg(int index) {
+        if (categoryBg == null || categoryBg.length == 0) return primaryContainer;
+        return categoryBg[Math.abs(index) % categoryBg.length];
+    }
+
+    public int catFg(int index) {
+        if (categoryFg == null || categoryFg.length == 0) return primaryAccent;
+        return categoryFg[Math.abs(index) % categoryFg.length];
     }
 
     public static HerTokTheme resolve(Context ctx) {
@@ -93,20 +130,22 @@ public final class HerTokTheme {
         int customAccent = HerTokConfig.getCustomAccentRgb();
         if (customAccent != 0 && "custom".equals(preset)) {
             base = fromAccentSeed("custom", "Свой", customAccent, dark);
+        } else if ("blossom".equals(preset) || "rose".equals(preset)) {
+            base = dark ? blossomDark() : blossomLight();
         } else if ("ocean".equals(preset)) {
             base = dark ? oceanDark() : oceanLight();
         } else if ("lavender".equals(preset)) {
             base = dark ? lavenderDark() : lavenderLight();
-        } else if ("rose".equals(preset)) {
-            base = fromAccentSeed("rose", "Coral", 0xFFFF5C8A, dark);
         } else if ("emerald".equals(preset)) {
-            base = fromAccentSeed("emerald", "Mint", 0xFF2ED39A, dark);
+            base = dark ? sageDark() : sageLight();
         } else if ("amber".equals(preset)) {
-            base = fromAccentSeed("amber", "Gold", 0xFFF5B041, dark);
+            base = dark ? amberDark() : amberLight();
+        } else if ("violet".equals(preset)) {
+            base = dark ? violetDark() : violetLight();
         } else if ("mono".equals(preset)) {
             base = dark ? monoDark() : monoLight();
         } else {
-            base = dark ? violetDark() : violetLight();
+            base = dark ? pixelDark() : pixelLight();
         }
 
         if (customAccent != 0 && !"custom".equals(preset)) {
@@ -119,13 +158,13 @@ public final class HerTokTheme {
         int customSurf = HerTokConfig.getCustomSurfaceRgb();
         if (customSurf != 0) {
             int opaque = customSurf | 0xFF000000;
-            bg = blend(opaque, dark ? 0xFF000000 : 0xFFFFFFFF, 0.25f);
+            bg = blend(opaque, dark ? 0xFF000000 : 0xFFFFFFFF, 0.28f);
             card = opaque;
-            elev = blend(opaque, base.primaryAccent, 0.14f);
+            elev = blend(opaque, dark ? 0xFFFFFFFF : 0xFF000000, 0.10f);
         } else if (amoled) {
             bg = 0xFF000000;
-            card = 0xFF0D0C12;
-            elev = 0xFF191622;
+            card = 0xFF101114;
+            elev = 0xFF1B1D22;
         }
 
         int txtPri = base.textPrimary;
@@ -150,45 +189,108 @@ public final class HerTokTheme {
                 bg, card, elev,
                 base.primaryContainer, base.primaryAccent, base.onPrimaryAccent, base.secondarySoft,
                 txtPri, base.textSecondary, base.badgeTint, base.badgeBg,
-                amoled ? 0xCC06050A : base.dockBg, base.dockPillBg, base.strokeSubtle,
+                amoled ? 0xD208090B : base.dockBg, base.dockPillBg, base.strokeSubtle,
                 base.glassTint, base.glassActivePill, base.glassRimTop, base.glassRimBottom,
-                seekClr, dark);
+                seekClr, dark,
+                base.heroBg, base.heroTextPrimary, base.heroTextSecondary,
+                base.heroButtonBg, base.heroButtonText,
+                base.dividerColor, base.categoryBg, base.categoryFg);
     }
 
     public static HerTokTheme fromAccentSeed(String id, String name, int seedColor, boolean dark) {
         int accent = seedColor | 0xFF000000;
         float[] hsv = new float[3];
         Color.colorToHSV(accent, hsv);
+
+        int[] catBg = defaultCatBg(dark);
+        int[] catFg = defaultCatFg(dark);
+
         if (dark) {
-            int bg = Color.HSVToColor(new float[]{hsv[0], Math.min(0.45f, hsv[1] * 0.42f), 0.09f});
-            int card = Color.HSVToColor(new float[]{hsv[0], Math.min(0.48f, hsv[1] * 0.48f), 0.14f});
-            int elev = Color.HSVToColor(new float[]{hsv[0], Math.min(0.52f, hsv[1] * 0.50f), 0.21f});
-            int cont = Color.HSVToColor(new float[]{hsv[0], Math.min(0.65f, hsv[1] * 0.68f), 0.28f});
-            int soft = blend(accent, 0xFFFFFFFF, 0.55f);
-            int onAcc = luminance(accent) > 0.58f ? 0xFF12101A : 0xFFFFFFFF;
-            int stroke = (accent & 0x00FFFFFF) | 0x38000000;
+            int pastelAcc = Color.HSVToColor(new float[]{hsv[0], Math.min(0.56f, Math.max(0.28f, hsv[1] * 0.65f)), 0.92f});
+            int bg = Color.HSVToColor(new float[]{hsv[0], Math.min(0.10f, hsv[1] * 0.14f), 0.08f});
+            int card = Color.HSVToColor(new float[]{hsv[0], Math.min(0.12f, hsv[1] * 0.16f), 0.125f});
+            int elev = Color.HSVToColor(new float[]{hsv[0], Math.min(0.14f, hsv[1] * 0.18f), 0.175f});
+            int cont = Color.HSVToColor(new float[]{hsv[0], Math.min(0.45f, hsv[1] * 0.55f), 0.27f});
+            int hero = Color.HSVToColor(new float[]{hsv[0], Math.min(0.62f, Math.max(0.32f, hsv[1] * 0.72f)), 0.89f});
+            int onHero = luminance(hero) > 0.52f ? 0xFF151812 : 0xFFFFFFFF;
+            int onHeroSub = blend(onHero, hero, 0.28f);
+            int onAcc = luminance(pastelAcc) > 0.54f ? 0xFF141612 : 0xFFFFFFFF;
+            int soft = blend(pastelAcc, 0xFFFFFFFF, 0.42f);
+            catBg[1] = cont;
+            catFg[1] = pastelAcc;
             return new HerTokTheme(
-                    id, name, bg, card, elev, cont, accent, onAcc, soft,
-                    0xFFF6F4FC, blend(soft, 0xFFB0B0C4, 0.55f),
-                    blend(accent, 0xFFFFFFFF, 0.72f), cont,
-                    (bg & 0x00FFFFFF) | 0xB8000000, (accent & 0x00FFFFFF) | 0x55000000, stroke,
-                    (bg & 0x00FFFFFF) | 0x66000000, (accent & 0x00FFFFFF) | 0x72000000,
-                    0x80FFFFFF, (accent & 0x00FFFFFF) | 0x42000000, accent, true);
+                    id, name, bg, card, elev, cont, pastelAcc, onAcc, soft,
+                    0xFFEAECEF, 0xFFA1A6B0,
+                    pastelAcc, cont,
+                    (card & 0x00FFFFFF) | 0xDA000000, (pastelAcc & 0x00FFFFFF) | 0x45000000, 0x26FFFFFF,
+                    (bg & 0x00FFFFFF) | 0x72000000, (pastelAcc & 0x00FFFFFF) | 0x62000000,
+                    0x60FFFFFF, (pastelAcc & 0x00FFFFFF) | 0x32000000, pastelAcc, true,
+                    hero, onHero, onHeroSub, onHero, hero, 0x1AFFFFFF, catBg, catFg);
         } else {
-            int deepAcc = Color.HSVToColor(new float[]{hsv[0], Math.min(0.88f, Math.max(0.45f, hsv[1])), Math.min(0.76f, Math.max(0.42f, hsv[2] * 0.78f))});
-            int bg = Color.HSVToColor(new float[]{hsv[0], Math.min(0.12f, hsv[1] * 0.14f), 0.97f});
-            int card = Color.HSVToColor(new float[]{hsv[0], Math.min(0.16f, hsv[1] * 0.18f), 0.93f});
-            int elev = Color.HSVToColor(new float[]{hsv[0], Math.min(0.22f, hsv[1] * 0.24f), 0.89f});
-            int cont = Color.HSVToColor(new float[]{hsv[0], Math.min(0.28f, hsv[1] * 0.30f), 0.87f});
-            int stroke = (deepAcc & 0x00FFFFFF) | 0x33000000;
+            int deepAcc = Color.HSVToColor(new float[]{hsv[0], Math.min(0.76f, Math.max(0.42f, hsv[1])), Math.min(0.56f, Math.max(0.36f, hsv[2] * 0.68f))});
+            int bg = Color.HSVToColor(new float[]{hsv[0], Math.min(0.06f, hsv[1] * 0.08f), 0.985f});
+            int card = Color.HSVToColor(new float[]{hsv[0], Math.min(0.09f, hsv[1] * 0.12f), 0.945f});
+            int elev = Color.HSVToColor(new float[]{hsv[0], Math.min(0.12f, hsv[1] * 0.16f), 0.905f});
+            int cont = Color.HSVToColor(new float[]{hsv[0], Math.min(0.26f, hsv[1] * 0.30f), 0.91f});
+            int hero = Color.HSVToColor(new float[]{hsv[0], Math.min(0.34f, hsv[1] * 0.42f), 0.93f});
+            int onHero = 0xFF191B1E;
+            catBg[1] = cont;
+            catFg[1] = deepAcc;
             return new HerTokTheme(
-                    id, name, bg, card, elev, cont, deepAcc, 0xFFFFFFFF, blend(deepAcc, 0xFF141020, 0.3f),
-                    0xFF171322, 0xFF5A5470,
+                    id, name, bg, card, elev, cont, deepAcc, 0xFFFFFFFF, blend(deepAcc, 0xFF14161A, 0.25f),
+                    0xFF1A1B1E, 0xFF5D6068,
                     deepAcc, cont,
-                    (card & 0x00FFFFFF) | 0xD2000000, cont, stroke,
-                    (card & 0x00FFFFFF) | 0x88000000, (deepAcc & 0x00FFFFFF) | 0x66000000,
-                    0xCCFFFFFF, (deepAcc & 0x00FFFFFF) | 0x44000000, deepAcc, false);
+                    (card & 0x00FFFFFF) | 0xE6000000, cont, 0x22000000,
+                    (card & 0x00FFFFFF) | 0x90000000, (deepAcc & 0x00FFFFFF) | 0x44000000,
+                    0xCCFFFFFF, (deepAcc & 0x00FFFFFF) | 0x36000000, deepAcc, false,
+                    hero, onHero, 0xFF474A50, deepAcc, 0xFFFFFFFF, 0x16000000, catBg, catFg);
         }
+    }
+
+    private static int[] defaultCatBg(boolean dark) {
+        if (dark) {
+            return new int[]{
+                    0xFF342C4A, // Profile - Soft Plum
+                    0xFF493230, // Themes - Warm Blossom
+                    0xFF283C26, // Dock/Editor - Pixel Sage
+                    0xFF21364A, // Feed - Slate Sky
+                    0xFF1E3B3B, // Player - Deep Teal
+                    0xFF473322, // Streaks - Amber Peach
+                    0xFF2C313D  // System - Steel Indigo
+            };
+        }
+        return new int[]{
+                0xFFEBE1FB,
+                0xFFFCDCD9,
+                0xFFDFF3D6,
+                0xFFD5E9FC,
+                0xFFD0F0EE,
+                0xFFFFE5CC,
+                0xFFE1E5F2
+        };
+    }
+
+    private static int[] defaultCatFg(boolean dark) {
+        if (dark) {
+            return new int[]{
+                    0xFFD5C4FF,
+                    0xFFF6BCB8,
+                    0xFFBBE89B,
+                    0xFF9ACFFF,
+                    0xFF8BE2DC,
+                    0xFFF7C389,
+                    0xFFB4C5EE
+            };
+        }
+        return new int[]{
+                0xFF5B3B96,
+                0xFF8D3E3A,
+                0xFF396523,
+                0xFF1C5C96,
+                0xFF136863,
+                0xFF8E5015,
+                0xFF3B4E7E
+        };
     }
 
     public static int accentColor() {
@@ -228,91 +330,204 @@ public final class HerTokTheme {
         return (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f;
     }
 
-    public static HerTokTheme violetDark() {
+    /** Pixel Material You 3 default preset (neutral matte + lime expressive hero + multi-tone icons). */
+    public static HerTokTheme pixelDark() {
         return new HerTokTheme(
-                "violet", "Violet",
-                0xFF110E19, 0xFF1C162B, 0xFF281F40,
-                0xFF312257, 0xFF8F62E8, 0xFFFFFFFF, 0xFFCDBAF8,
-                0xFFF5EFFC, 0xFFAAA0C2,
-                0xFFE7D8FF, 0xFF432F73,
-                0xB8181227, 0x558F62E8, 0x33A886F4,
-                0x66161026, 0x72593B9E, 0x80FFFFFF, 0x38C79EFF, 0xFF8F62E8, true);
+                "pixel", "Pixel Lime",
+                0xFF121316, 0xFF1C1E22, 0xFF282A30,
+                0xFF374719, 0xFFC8E86B, 0xFF1B2404, 0xFFE3F5AA,
+                0xFFECEEF2, 0xFFA2A6AE,
+                0xFFDFF49B, 0xFF324016,
+                0xDC181A1E, 0x44C8E86B, 0x28FFFFFF,
+                0x74181A1E, 0x5EC8E86B, 0x58FFFFFF, 0x30C8E86B, 0xFFC8E86B, true,
+                0xFFCBE96B, 0xFF1A2203, 0xFF3D4B16, 0xFF1B2304, 0xFFE8FA9C,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
     }
 
-    public static HerTokTheme violetLight() {
+    public static HerTokTheme pixelLight() {
         return new HerTokTheme(
-                "violet", "Violet",
-                0xFFF6F2FC, 0xFFECE4F8, 0xFFE3D7F5,
-                0xFFD8C6F2, 0xFF6B3FD1, 0xFFFFFFFF, 0xFF4C3384,
-                0xFF1A1229, 0xFF5D5275,
-                0xFF4B289B, 0xFFDFD0FA,
-                0xD0F1EBF9, 0xFFD9C7F5, 0x336B3FD1,
-                0x88F3ECFF, 0x666B3FD1, 0xCCFFFFFF, 0x446B3FD1, 0xFF6B3FD1, false);
+                "pixel", "Pixel Lime",
+                0xFFFBF9F5, 0xFFF2F0EA, 0xFFE7E4DC,
+                0xFFDFF39C, 0xFF4C6600, 0xFFFFFFFF, 0xFF374A00,
+                0xFF1A1C18, 0xFF5D6057,
+                0xFF3B5100, 0xFFE5F6A8,
+                0xE8F3F1EB, 0xFFD9EE90, 0x20000000,
+                0x8CF4F2EC, 0x444C6600, 0xCCFFFFFF, 0x334C6600, 0xFF4C6600, false,
+                0xFFDDF68A, 0xFF192202, 0xFF425317, 0xFF2B3B00, 0xFFF0FFBA,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
+    }
+
+    /** Blossom Terracotta & Cream — Material You Android 12 signature style. */
+    public static HerTokTheme blossomDark() {
+        return new HerTokTheme(
+                "blossom", "Blossom",
+                0xFF161213, 0xFF211B1C, 0xFF2D2526,
+                0xFF5A3535, 0xFFF2B8B5, 0xFF3E1918, 0xFFF6D9B2,
+                0xFFF5ECEC, 0xFFB8A9A9,
+                0xFFFFDAD8, 0xFF583333,
+                0xDC1C1718, 0x44F2B8B5, 0x28F2B8B5,
+                0x741C1718, 0x5EF2B8B5, 0x58FFFFFF, 0x30F2B8B5, 0xFFF2B8B5, true,
+                0xFFF2B8B5, 0xFF331413, 0xFF57302E, 0xFF331413, 0xFFFFE5E3,
+                0x1AF5E5E5, defaultCatBg(true), defaultCatFg(true));
+    }
+
+    public static HerTokTheme blossomLight() {
+        return new HerTokTheme(
+                "blossom", "Blossom",
+                0xFFFFF8F7, 0xFFF9EEEC, 0xFFF1E2E0,
+                0xFFFFDAD8, 0xFF8C4A47, 0xFFFFFFFF, 0xFF705829,
+                0xFF231919, 0xFF6B5958,
+                0xFF733330, 0xFFFFDAD8,
+                0xE8FBF1F0, 0xFFFCDAD8, 0x208C4A47,
+                0x8CFCF3F2, 0x448C4A47, 0xCCFFFFFF, 0x338C4A47, 0xFF8C4A47, false,
+                0xFFFAD8D5, 0xFF3A1816, 0xFF643B39, 0xFF7A3835, 0xFFFFF3F2,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
     }
 
     public static HerTokTheme oceanDark() {
         return new HerTokTheme(
                 "ocean", "Ocean",
-                0xFF0C141D, 0xFF152230, 0xFF1D2F43,
-                0xFF1D3E5E, 0xFF52B4FF, 0xFF071B2E, 0xFFB8E1FF,
-                0xFFEFF7FF, 0xFF93ADC7,
-                0xFFD2ECFF, 0xFF1E4466,
-                0xB8101B27, 0x5552B4FF, 0x3352B4FF,
-                0x660E1B28, 0x721C4E78, 0x80FFFFFF, 0x3852B4FF, 0xFF52B4FF, true);
+                0xFF10141A, 0xFF192028, 0xFF242D38,
+                0xFF1E3D5E, 0xFF8CC4FF, 0xFF0A213B, 0xFFB8DEFF,
+                0xFFEAF1FA, 0xFF98A8BC,
+                0xFFCBE5FF, 0xFF234263,
+                0xDC151C24, 0x448CC4FF, 0x288CC4FF,
+                0x74151C24, 0x5E8CC4FF, 0x58FFFFFF, 0x308CC4FF, 0xFF8CC4FF, true,
+                0xFFA4D1FF, 0xFF07213B, 0xFF204366, 0xFF0B2745, 0xFFD9EDFF,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
     }
 
     public static HerTokTheme oceanLight() {
         return new HerTokTheme(
                 "ocean", "Ocean",
-                0xFFF1F7FC, 0xFFE3EFF9, 0xFFD5E6F5,
-                0xFFC4DFF6, 0xFF1A73B8, 0xFFFFFFFF, 0xFF184C78,
-                0xFF0E1B26, 0xFF4A637B,
-                0xFF155C96, 0xFFCDE4F8,
-                0xD0EAF2FA, 0xFFC3DDF5, 0x331A73B8,
-                0x88EAF4FC, 0x661A73B8, 0xCCFFFFFF, 0x441A73B8, 0xFF1A73B8, false);
+                0xFFF6F9FD, 0xFFECF2F9, 0xFFE1E9F4,
+                0xFFCBE4FF, 0xFF1B64A6, 0xFFFFFFFF, 0xFF24527A,
+                0xFF121A24, 0xFF536377,
+                0xFF14528A, 0xFFD5E9FF,
+                0xE8EEF4FB, 0xFFCBE4FF, 0x201B64A6,
+                0x8CF2F6FB, 0x441B64A6, 0xCCFFFFFF, 0x331B64A6, 0xFF1B64A6, false,
+                0xFFCFE6FF, 0xFF0B2947, 0xFF284F78, 0xFF155794, 0xFFFFFFFF,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
+    }
+
+    public static HerTokTheme sageDark() {
+        return new HerTokTheme(
+                "emerald", "Sage",
+                0xFF101513, 0xFF19211D, 0xFF232E29,
+                0xFF1F4738, 0xFF80DFBA, 0xFF07281C, 0xFFBDEFD9,
+                0xFFEBF5F0, 0xFF96ADA3,
+                0xFFC3F4DF, 0xFF1F4536,
+                0xDC151D19, 0x4480DFBA, 0x2880DFBA,
+                0x74151D19, 0x5E80DFBA, 0x58FFFFFF, 0x3080DFBA, 0xFF80DFBA, true,
+                0xFF93E7C5, 0xFF07291C, 0xFF1E4C39, 0xFF0B3022, 0xFFD9FFF0,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
+    }
+
+    public static HerTokTheme sageLight() {
+        return new HerTokTheme(
+                "emerald", "Sage",
+                0xFFF6FAF7, 0xFFEBF3EE, 0xFFE0EBE4,
+                0xFFC2EED9, 0xFF1B6C4E, 0xFFFFFFFF, 0xFF235643,
+                0xFF131D18, 0xFF50645B,
+                0xFF14583F, 0xFFCCF2DF,
+                0xE8EDF5F0, 0xFFC2EED9, 0x201B6C4E,
+                0x8CF2F8F4, 0x441B6C4E, 0xCCFFFFFF, 0x331B6C4E, 0xFF1B6C4E, false,
+                0xFFC7F2DC, 0xFF0A2E20, 0xFF255441, 0xFF166146, 0xFFFFFFFF,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
     }
 
     public static HerTokTheme lavenderDark() {
         return new HerTokTheme(
                 "lavender", "Lavender",
-                0xFF14101D, 0xFF211A30, 0xFF2C2340,
-                0xFF3D2E5E, 0xFFC79EFF, 0xFF1A0F2E, 0xFFEAD9FF,
-                0xFFFAF6FF, 0xFFB7A8CE,
-                0xFFF1E5FF, 0xFF4D3878,
-                0xB81B1528, 0x55C79EFF, 0x33C79EFF,
-                0x661B1528, 0x7265469B, 0x80FFFFFF, 0x38EAD9FF, 0xFFC79EFF, true);
+                0xFF131317, 0xFF1D1D23, 0xFF282831,
+                0xFF3D315C, 0xFFD0BCFF, 0xFF26174B, 0xFFEADDFF,
+                0xFFEFEBF7, 0xFFA49EB3,
+                0xFFEADDFF, 0xFF3E325D,
+                0xDC191820, 0x44D0BCFF, 0x28D0BCFF,
+                0x74191820, 0x5ED0BCFF, 0x58FFFFFF, 0x30D0BCFF, 0xFFD0BCFF, true,
+                0xFFD4C4FF, 0xFF241645, 0xFF473770, 0xFF2B1C52, 0xFFF1EBFF,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
     }
 
     public static HerTokTheme lavenderLight() {
         return new HerTokTheme(
                 "lavender", "Lavender",
-                0xFFFBF8FF, 0xFFF2EBFA, 0xFFE8DCF7,
-                0xFFDFCCF5, 0xFF7D4AC4, 0xFFFFFFFF, 0xFF57338C,
-                0xFF1D152B, 0xFF66587C,
-                0xFF5D329E, 0xFFE5D7F8,
-                0xD0F4EEFB, 0xFFDECFF6, 0x337D4AC4,
-                0x88F9F3FF, 0x667D4AC4, 0xCCFFFFFF, 0x447D4AC4, 0xFF7D4AC4, false);
+                0xFFFBF9FE, 0xFFF2EEF9, 0xFFE8E2F3,
+                0xFFE5DAFB, 0xFF6247AA, 0xFFFFFFFF, 0xFF4E398A,
+                0xFF1B1922, 0xFF5E5A6C,
+                0xFF4E3494, 0xFFEADDFF,
+                0xE8F4F1FA, 0xFFE3D7FA, 0x206247AA,
+                0x8CF8F5FD, 0x446247AA, 0xCCFFFFFF, 0x336247AA, 0xFF6247AA, false,
+                0xFFE7DDFF, 0xFF241546, 0xFF4D3C7A, 0xFF573EA0, 0xFFFFFFFF,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
+    }
+
+    public static HerTokTheme violetDark() {
+        return new HerTokTheme(
+                "violet", "Violet",
+                0xFF131317, 0xFF1D1D23, 0xFF272730,
+                0xFF3F2E6B, 0xFFB89DF8, 0xFF211245, 0xFFDFD1FF,
+                0xFFEFEBF9, 0xFFA49EB4,
+                0xFFE5DBFF, 0xFF3B2B63,
+                0xDC18181F, 0x44B89DF8, 0x28B89DF8,
+                0x7418181F, 0x5EB89DF8, 0x58FFFFFF, 0x30B89DF8, 0xFFB89DF8, true,
+                0xFFCBB8FC, 0xFF211342, 0xFF42316B, 0xFF25154B, 0xFFF2ECFF,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
+    }
+
+    public static HerTokTheme violetLight() {
+        return lavenderLight();
+    }
+
+    public static HerTokTheme amberDark() {
+        return new HerTokTheme(
+                "amber", "Gold",
+                0xFF151310, 0xFF201C17, 0xFF2C2720,
+                0xFF4D3B19, 0xFFF4C56A, 0xFF2F2004, 0xFFFBE1AC,
+                0xFFF5F0E6, 0xFFB0A695,
+                0xFFFFE7B8, 0xFF4B3917,
+                0xDC1B1813, 0x44F4C56A, 0x28F4C56A,
+                0x741B1813, 0x5EF4C56A, 0x58FFFFFF, 0x30F4C56A, 0xFFF4C56A, true,
+                0xFFF5CA76, 0xFF2B1C03, 0xFF533C13, 0xFF332204, 0xFFFFEFC7,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
+    }
+
+    public static HerTokTheme amberLight() {
+        return new HerTokTheme(
+                "amber", "Gold",
+                0xFFFDFBF6, 0xFFF5F0E5, 0xFFEBE4D4,
+                0xFFFFE4AE, 0xFF8C5D00, 0xFFFFFFFF, 0xFF6B4800,
+                0xFF211C13, 0xFF665D4E,
+                0xFF704A00, 0xFFFFE8BB,
+                0xE8F6F1E8, 0xFFFFE4AE, 0x208C5D00,
+                0x8CFAF6EE, 0x448C5D00, 0xCCFFFFFF, 0x338C5D00, 0xFF8C5D00, false,
+                0xFFFFE5B2, 0xFF2D1E00, 0xFF5D4210, 0xFF7E5400, 0xFFFFFFFF,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
     }
 
     public static HerTokTheme monoDark() {
         return new HerTokTheme(
                 "mono", "Mono",
-                0xFF0E0E11, 0xFF1A1A1F, 0xFF25252C,
-                0xFF2F2F38, 0xFFE2E2EA, 0xFF121216, 0xFFC0C0CC,
-                0xFFF5F5F8, 0xFF9E9EA9,
-                0xFFFFFFFF, 0xFF33333C,
-                0xB815151A, 0x55FFFFFF, 0x33D4D4DC,
-                0x66121216, 0x6640404C, 0x88FFFFFF, 0x38D4D4DC, 0xFFE2E2EA, true);
+                0xFF101113, 0xFF1A1B1E, 0xFF26272B,
+                0xFF32343A, 0xFFE3E5EA, 0xFF141518, 0xFFC8CAD1,
+                0xFFF4F5F7, 0xFF9EA1AA,
+                0xFFFFFFFF, 0xFF303238,
+                0xDC16171A, 0x44FFFFFF, 0x26D8DAE0,
+                0x74141518, 0x55FFFFFF, 0x66FFFFFF, 0x30D8DAE0, 0xFFE3E5EA, true,
+                0xFFE1E3E8, 0xFF151618, 0xFF3E4046, 0xFF17181B, 0xFFF4F5F7,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
     }
 
     public static HerTokTheme monoLight() {
         return new HerTokTheme(
                 "mono", "Mono",
-                0xFFF6F6F8, 0xFFECECF0, 0xFFE1E1E7,
-                0xFFD4D4DD, 0xFF232329, 0xFFFFFFFF, 0xFF454550,
-                0xFF141418, 0xFF5E5E68,
-                0xFF222228, 0xFFDDDDE4,
-                0xD0EFEFF3, 0xFFD4D4DD, 0x33232329,
-                0x88F4F4F7, 0x55232329, 0xCCFFFFFF, 0x44232329, 0xFF232329, false);
+                0xFFFAFAFB, 0xFFF0F1F4, 0xFFE4E6EB,
+                0xFFD8DBE2, 0xFF222429, 0xFFFFFFFF, 0xFF454850,
+                0xFF141518, 0xFF5D6068,
+                0xFF222429, 0xFFDFE2E8,
+                0xE8F1F2F5, 0xFFD9DCE3, 0x20222429,
+                0x8CF5F6F8, 0x44222429, 0xCCFFFFFF, 0x33222429, 0xFF222429, false,
+                0xFFE3E5EC, 0xFF16171A, 0xFF464950, 0xFF24262B, 0xFFFFFFFF,
+                0x15000000, defaultCatBg(false), defaultCatFg(false));
     }
 }

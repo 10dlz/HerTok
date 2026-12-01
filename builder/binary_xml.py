@@ -547,9 +547,9 @@ def patch_manifest(
     provider.set_attr("initOrder", 0x7FFFFFFF)
     app.children.append(provider)
 
-    # 5. Inject HerTokStudioActivity (android:Theme.Material.NoActionBar = 0x01030224) + Deep Links
+    # 5. Inject HerTokStudioActivity (android:Theme.Material.NoActionBar = 0x0103022E) + Deep Links
     activity = XmlElement(ns=None, name="activity")
-    activity.set_attr("theme", 0x01030224, data_type=TYPE_REFERENCE)
+    activity.set_attr("theme", 0x0103022E, data_type=TYPE_REFERENCE)
     activity.set_attr("label", f"{app_label} Studio")
     activity.set_attr("name", studio_activity_cls)
     activity.set_attr("exported", True)

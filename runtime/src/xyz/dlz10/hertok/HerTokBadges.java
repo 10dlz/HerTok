@@ -4,7 +4,6 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -1277,12 +1276,23 @@ public final class HerTokBadges {
             root.addView(empty);
         }
 
-        new AlertDialog.Builder(act)
-                .setTitle("Профиль значков HerTok")
-                .setView(scroller)
-                .setPositiveButton("Закрыть", null)
-                .setNeutralButton("Ввести промокод", (dlg, w) -> showRedeemCodeDialog(act, null))
-                .show();
+        float maxH = act.getResources().getDisplayMetrics().heightPixels * 0.56f;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (rec != null && rec.mask > 0L) {
+            slp.height = Math.round(maxH);
+        }
+        HerMaxSheet.showCenterCard(
+                act,
+                theme,
+                "Профиль значков HerTok",
+                scroller,
+                "Ввести код",
+                v -> showRedeemCodeDialog(act, null),
+                "Закрыть",
+                null,
+                null,
+                null);
     }
 
     // ---- ECDSA P-256 Signature Verification ----
@@ -1364,31 +1374,39 @@ public final class HerTokBadges {
 
     public static void showRedeemCodeDialogPrefilled(Activity act, String prefill, Runnable onRedeemed) {
         if (act == null || act.isFinishing()) return;
+        HerTokTheme theme = HerTokTheme.resolve(act);
         float d = act.getResources().getDisplayMetrics().density;
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(18 * d);
-        wrap.setPadding(pad, pad / 2, pad, 0);
 
-        final EditText inputEt = new EditText(act);
-        inputEt.setHint("Код (напр. ABCD_123FHG456) или ссылка");
+        TextView msgTv = new TextView(act);
+        msgTv.setText("Вставь выданный с ПК код или ссылку (например на значок Саппортера).");
+        msgTv.setTextSize(13f);
+        msgTv.setTextColor(theme.textSecondary);
+        msgTv.setPadding(0, 0, 0, Math.round(12 * d));
+        wrap.addView(msgTv);
+
+        final EditText inputEt = HerMaxSheet.makeMaterialInput(act, theme, "Код (напр. ABCD_123FHG456) или ссылка", prefill);
         inputEt.setSingleLine(true);
-        if (prefill != null && !prefill.isEmpty()) inputEt.setText(prefill);
         wrap.addView(inputEt);
 
-        new AlertDialog.Builder(act)
-                .setTitle("Активация кода / ссылки")
-                .setMessage("Вставь выданный с ПК код или ссылку (например на значок Саппортера).")
-                .setView(wrap)
-                .setPositiveButton("Активировать", (dlg, w) -> {
+        HerMaxSheet.showCenterCard(
+                act,
+                theme,
+                "Активация кода / ссылки",
+                wrap,
+                "Активировать",
+                v -> {
                     Toast.makeText(act, "Проверка кода...", Toast.LENGTH_SHORT).show();
                     redeemCodeOrLinkAsync(inputEt.getText().toString(), (ok, msg, uid) -> {
                         Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
                         if (ok && onRedeemed != null) onRedeemed.run();
                     });
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
+                },
+                "Отмена",
+                null,
+                null,
+                null);
     }
 
     public static void redeemCodeOrLinkAsync(String rawInput, PushCallback callback) {

@@ -482,7 +482,7 @@ public final class HerTokStreaks {
     private static void extendAllDueSync(BatchCallback cb) {
         ensureLoaded();
         String msgText = HerTokConfig.getStreakMsg();
-        if (msgText == null || msgText.trim().isEmpty()) msgText = "🔥";
+        if (msgText == null || msgText.trim().isEmpty()) msgText = "+";
         String today = todayYmd();
         int sent = 0;
         int skipped = 0;
@@ -605,7 +605,7 @@ public final class HerTokStreaks {
             builderCls.getMethod("conversation", Class.forName("X.0RoM")).invoke(builder, conv);
             builderCls.getMethod("msgType", int.class).invoke(builder, 7);
             JSONObject payload = new JSONObject();
-            payload.put("text", (msgText == null || msgText.trim().isEmpty()) ? "🔥" : msgText);
+            payload.put("text", (msgText == null || msgText.trim().isEmpty()) ? "+" : msgText);
             builderCls.getMethod("content", String.class).invoke(builder, payload.toString());
             Object message = builderCls.getMethod("build").invoke(builder);
 

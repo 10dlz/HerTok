@@ -7,13 +7,15 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.animation.PathInterpolator;
 
 /**
- * Material You 3 pill toggle switch with optional haptic feedback and weak-phone instant mode.
+ * Material Design 3 expressive Switch with outline OFF track, expanding thumb,
+ * and animated checkmark icon inside the active thumb.
  */
 public final class HerMaxSwitch extends View {
     public interface OnToggleListener {
@@ -23,7 +25,9 @@ public final class HerMaxSwitch extends View {
     private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF trackRect = new RectF();
+    private final Path checkPath = new Path();
 
     private boolean checked;
     private float progress;
@@ -39,7 +43,11 @@ public final class HerMaxSwitch extends View {
         setClickable(true);
         setFocusable(true);
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(HerMaxShapes.dpf(context, 1.5f));
+        borderPaint.setStrokeWidth(HerMaxShapes.dpf(context, 1.8f));
+        iconPaint.setStyle(Paint.Style.STROKE);
+        iconPaint.setStrokeCap(Paint.Cap.ROUND);
+        iconPaint.setStrokeJoin(Paint.Join.ROUND);
+        iconPaint.setStrokeWidth(HerMaxShapes.dpf(context, 1.9f));
         setOnClickListener(v -> toggle());
     }
 
@@ -87,7 +95,7 @@ public final class HerMaxSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(HerMaxShapes.dp(getContext(), 50), HerMaxShapes.dp(getContext(), 28));
+        setMeasuredDimension(HerMaxShapes.dp(getContext(), 52), HerMaxShapes.dp(getContext(), 32));
     }
 
     @Override
@@ -98,24 +106,41 @@ public final class HerMaxSwitch extends View {
         trackRect.set(pad, pad, w - pad, h - pad);
         float radius = trackRect.height() * 0.5f;
 
-        trackPaint.setColor(blendColor(theme.surfaceElevated, theme.primaryAccent, progress));
+        int trackOff = theme.surfaceElevated;
+        int trackOn = theme.primaryAccent;
+        trackPaint.setColor(blendColor(trackOff, trackOn, progress));
         canvas.drawRoundRect(trackRect, radius, radius, trackPaint);
 
         if (progress < 0.99f) {
-            borderPaint.setColor(theme.strokeSubtle);
+            int offStroke = theme.isDark ? 0xFF7D8088 : 0xFF7A7D85;
+            borderPaint.setColor(blendColor(offStroke, 0x00000000, progress));
             canvas.drawRoundRect(trackRect, radius, radius, borderPaint);
         }
 
-        float thumbMinR = h * 0.25f;
-        float thumbMaxR = h * 0.36f;
+        float thumbMinR = h * 0.24f;
+        float thumbMaxR = h * 0.37f;
         float r = thumbMinR + (thumbMaxR - thumbMinR) * progress;
-        float startX = pad + h * 0.45f;
-        float endX = w - pad - h * 0.45f;
+        float startX = pad + h * 0.46f;
+        float endX = w - pad - h * 0.46f;
         float cx = startX + (endX - startX) * progress;
         float cy = h * 0.5f;
 
-        thumbPaint.setColor(blendColor(theme.textSecondary, theme.onPrimaryAccent, progress));
+        int thumbOff = theme.textSecondary;
+        int thumbOn = theme.onPrimaryAccent;
+        thumbPaint.setColor(blendColor(thumbOff, thumbOn, progress));
         canvas.drawCircle(cx, cy, r, thumbPaint);
+
+        // Draw Material Design 3 checkmark inside thumb when ON
+        if (progress > 0.35f) {
+            int checkAlpha = Math.min(255, Math.round(((progress - 0.35f) / 0.65f) * 255f));
+            iconPaint.setColor((theme.primaryAccent & 0x00FFFFFF) | (checkAlpha << 24));
+            float u = r * 0.56f;
+            checkPath.reset();
+            checkPath.moveTo(cx - u * 0.65f, cy + u * 0.04f);
+            checkPath.lineTo(cx - u * 0.12f, cy + u * 0.54f);
+            checkPath.lineTo(cx + u * 0.70f, cy - u * 0.44f);
+            canvas.drawPath(checkPath, iconPaint);
+        }
     }
 
     private static int blendColor(int c1, int c2, float t) {
