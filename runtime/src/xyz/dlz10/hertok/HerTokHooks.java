@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -32,9 +30,8 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Unified clean-room static bytecode hook entrypoints across Feed, Search, Download,
- * Watermarks, Region/SIM, Account/Avatar, Video Surface, Clipboard, Playback, Comments,
- * and UI Styling (All Rights Reserved, @dlz10.xyz).
+ * Static bytecode hook entrypoints across Feed, Search, Download, Watermarks,
+ * Region/SIM, Account/Avatar, Video Surface, Playback, Comments, and UI Styling.
  */
 public final class HerTokHooks {
     private static final int AWEME_LIVE = 101;
@@ -63,10 +60,15 @@ public final class HerTokHooks {
         boolean hideStories = HerTokConfig.isHideStories();
         boolean hideReposts = HerTokConfig.isHideReposts();
         int maxAge = HerTokConfig.getMaxAgeHours();
+        int minDur = HerTokConfig.getMinDurationSec();
+        int maxDur = HerTokConfig.getMaxDurationSec();
+        int minLikes = HerTokConfig.getMinLikes();
+        boolean antiRepeat = HerTokConfig.isAntiRepeat();
         String[] bl = HerTokConfig.getBlacklistTokens();
 
         if (!adBlock && !hideLive && !hidePhotos && !hideStories && !hideReposts
-                && maxAge <= 0 && bl.length == 0) {
+                && maxAge <= 0 && minDur <= 0 && maxDur <= 0 && minLikes <= 0
+                && !antiRepeat && bl.length == 0) {
             return items;
         }
 
@@ -81,7 +83,8 @@ public final class HerTokHooks {
                 if (a != null) {
                     HerTokDownloader.indexAweme(a);
                 }
-                if (shouldHideEntry(entry, a, adBlock, hideLive, hidePhotos, hideStories, hideReposts, maxAge, bl)) {
+                if (shouldHideEntry(entry, a, adBlock, hideLive, hidePhotos, hideStories, hideReposts,
+                        maxAge, minDur, maxDur, minLikes, antiRepeat, bl)) {
                     if (kept == null) {
                         kept = new ArrayList<>(n);
                         kept.addAll(items.subList(0, i));
@@ -155,6 +158,10 @@ public final class HerTokHooks {
             boolean hideStories,
             boolean hideReposts,
             int maxAgeHours,
+            int minDurSec,
+            int maxDurSec,
+            int minLikes,
+            boolean antiRepeat,
             String[] bl) {
         if (a == null) {
             if (adBlock && (reflectInvoke0(entry, "getPreciseAd") != null
@@ -186,6 +193,24 @@ public final class HerTokHooks {
                 if (created > 0L) {
                     long ageSec = (System.currentTimeMillis() / 1000L) - created;
                     if (ageSec > maxAgeHours * 3600L) return true;
+                }
+            }
+            if (antiRepeat && HerTokHistory.isSeen(a.getAid())) {
+                return true;
+            }
+            if (minDurSec > 0 || maxDurSec > 0) {
+                com.ss.android.ugc.aweme.feed.model.Video v = a.getVideo();
+                int rawDur = v != null ? v.getDuration() : 0;
+                int durSec = rawDur >= 1000 ? rawDur / 1000 : (rawDur > 0 ? 1 : 0);
+                if (durSec > 0) {
+                    if (minDurSec > 0 && durSec < minDurSec) return true;
+                    if (maxDurSec > 0 && durSec > maxDurSec) return true;
+                }
+            }
+            if (minLikes > 0) {
+                com.ss.android.ugc.aweme.feed.model.AwemeStatistics st = a.getStatistics();
+                if (st != null && st.getDiggCount() < minLikes) {
+                    return true;
                 }
             }
             if (bl.length > 0) {
@@ -818,24 +843,32 @@ public final class HerTokHooks {
         HerTokFeedUI.applyCardCorners(view);
     }
 
-    // ---- Stage 2 Playback Speed, SponsorSkip, Wavy Seekbar & BurnEye ----
+    // ---- Stage 2 Playback Speed, Segment Skip, Custom Seekbar & Night Filter ----
 
     public static float resolveHoldSpeed(float nativeSpeed) {
         return HerSpeedControl.resolveHoldSpeed(nativeSpeed);
     }
 
+    private static volatile String sLastRecordedHistoryAid = "";
+
     public static void onPlayerProgress(Object playerController, String aid, long posMs, long durMs) {
+        HerTokDownloader.markAidActive(aid);
+        HerSeekBar.ensureSeekBarVisible(playerController);
         HerSpeedControl.onProgress(playerController, aid, posMs, durMs);
-        HerSponsorSkip.onProgress(playerController, aid, posMs, durMs);
+        HerSegmentSkip.onProgress(playerController, aid, posMs, durMs);
         HerGlassEngine.onPlayerProgress(playerController, aid, posMs);
+        if (aid != null && !aid.isEmpty() && posMs >= 1500L && !aid.equals(sLastRecordedHistoryAid)) {
+            sLastRecordedHistoryAid = aid;
+            HerTokHistory.recordWatched(HerTokDownloader.findByAid(aid));
+        }
     }
 
-    public static boolean drawWavySeek(View seekBar, Canvas canvas) {
-        return HerWavySeek.drawWavySeek(seekBar, canvas);
+    public static boolean drawSeekOverlay(View seekBar, Canvas canvas) {
+        return HerSeekBar.drawCustomSeekBar(seekBar, canvas);
     }
 
     public static boolean shouldForceHdrOff() {
-        return HerBurnEye.shouldForceHdrOff();
+        return HerNightFilter.shouldForceHdrOff();
     }
 
     // ---- Stage 3 Comments, Ghost Privacy & Streaks ----

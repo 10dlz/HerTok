@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -42,12 +40,9 @@ import java.util.Locale;
 import java.util.WeakHashMap;
 
 /**
- * Clean-room Liquid Glass, Fluent Acrylic & MD3 Expressive floating bottom navigation capsule.
- * Uses bar ViewOverlay + setClipBounds hiding (never mutating View visibility or ViewGroup
- * hierarchy), samples true painted background luminance beneath the bar, renders Material
- * Symbols vector icons + live circular profile avatar + 10-lobe scalloped Create button,
- * and supports exponential spring physics with interactive drag-lens magnification
- * (All Rights Reserved, @dlz10.xyz).
+ * Customizable Liquid Glass, Pill, and Material You 3 bottom navigation dock for HerTok.
+ * Supports hiding/reordering tabs, adjustable height & glass transparency, compact label mode,
+ * live profile avatar + custom frame, and drag-lens physics.
  */
 public final class HerNavStyler {
     private static final int HOME = 0;
@@ -632,7 +627,6 @@ public final class HerNavStyler {
         private final float unit;
 
         private Tab[] tabs = new Tab[0];
-        private Path rosetteUnit;
         private boolean worn;
         private boolean placed;
         private boolean animates = true;
@@ -867,6 +861,8 @@ public final class HerNavStyler {
             for (int i = 0; i < bar.getChildCount(); i++) {
                 View c = bar.getChildAt(i);
                 if (c.getVisibility() != View.VISIBLE || !(c instanceof ViewGroup)) continue;
+                int guessedKind = classifyTab((ViewGroup) c, i, bar.getChildCount());
+                if (HerTokConfig.isDockTabHidden(guessedKind)) continue;
                 if (count >= tabs.length || tabs[count].view != c) same = false;
                 count++;
             }
@@ -874,18 +870,47 @@ public final class HerNavStyler {
             for (Tab old : tabs) releaseTab(old.view);
             Tab[] next = new Tab[count];
             int at = 0;
-            for (int i = 0; i < bar.getChildCount(); i++) {
+            int totalCh = bar.getChildCount();
+            for (int i = 0; i < totalCh; i++) {
                 View c = bar.getChildAt(i);
                 if (c.getVisibility() != View.VISIBLE || !(c instanceof ViewGroup)) continue;
+                int guessedKind = classifyTab((ViewGroup) c, i, totalCh);
+                if (HerTokConfig.isDockTabHidden(guessedKind)) {
+                    c.setTranslationX(9999f);
+                    c.setClipBounds(EMPTY_CLIP);
+                    continue;
+                }
                 Tab t = new Tab();
                 t.view = (ViewGroup) c;
-                t.kind = classifyTab(t.view, at, count);
+                t.kind = guessedKind;
                 t.open = t.from = t.to = c.isSelected() ? 1f : 0f;
                 bindDragHandler(t, bar);
                 next[at++] = t;
             }
+            // Reorder tabs according to user configured dock order (home,friends,create,inbox,profile)
+            String orderRaw = HerTokConfig.getDockOrder();
+            if (orderRaw != null && !orderRaw.isEmpty() && next.length > 1) {
+                final String[] orderTokens = orderRaw.split(",");
+                java.util.Arrays.sort(next, (a, b) -> {
+                    int pa = tabOrderIndex(a.kind, orderTokens);
+                    int pb = tabOrderIndex(b.kind, orderTokens);
+                    return Integer.compare(pa, pb);
+                });
+            }
             tabs = next;
             return true;
+        }
+
+        private static int tabOrderIndex(int kind, String[] tokens) {
+            String key = kind == HOME ? "home"
+                    : (kind == FRIENDS ? "friends"
+                    : (kind == CREATE ? "create"
+                    : (kind == INBOX ? "inbox"
+                    : (kind == PROFILE ? "profile" : "other"))));
+            for (int i = 0; i < tokens.length; i++) {
+                if (key.equals(tokens[i].trim())) return i;
+            }
+            return 99 + kind;
         }
 
         private void bindDragHandler(final Tab tab, final ViewGroup bar) {
@@ -983,7 +1008,8 @@ public final class HerNavStyler {
                 bottom = tall;
             }
             boolean glassMode = isGlassMode();
-            float room = Math.min(bottom - top - 6f * unit, (glassMode ? 56f : 52f) * unit);
+            float customH = HerTokConfig.getDockHeightDp() * unit;
+            float room = Math.min(bottom - top - 4f * unit, glassMode ? customH : Math.max(46f * unit, customH - 4f * unit));
             float mid = (top + bottom) / 2f;
             float side = (glassMode ? 14f : 8f) * unit;
             body.set(side, mid - room / 2f, wide - side, mid + room / 2f);
@@ -996,10 +1022,11 @@ public final class HerNavStyler {
                 words.setTextSize(10.5f * unit);
                 glassLabelAscent = words.getFontMetrics().ascent;
                 float ellipW = words.measureText("\u2026");
+                boolean showLabels = HerTokConfig.isDockLabels();
                 for (int i = 0; i < tabs.length; i++) {
                     tabs[i].left = left + each * i;
                     tabs[i].right = left + each * (i + 1);
-                    String nm = tabs[i].name;
+                    String nm = showLabels ? tabs[i].name : null;
                     if (nm != null && !nm.isEmpty()) {
                         float avail = (tabs[i].right - tabs[i].left) - 4f * unit;
                         if (words.measureText(nm) > avail) {
@@ -1086,7 +1113,9 @@ public final class HerNavStyler {
             if (isGlassMode()) {
                 boolean moving = settleDropPhysics();
                 boolean liveGlass = HerTokConfig.isLiveGlass();
-                float round = liveGlass ? body.height() / 2f : Math.min(22f * unit, body.height() / 2f);
+                float maxR = body.height() / 2f;
+                float cfgR = Math.min(maxR, HerMaxShapes.rawDp(barRef.get() != null ? barRef.get().getContext() : HerTokConfig.getAppContext(), HerTokConfig.getGlassRadiusDp()));
+                float round = liveGlass ? cfgR : Math.min(cfgR, maxR);
 
                 if (liveGlass) {
                     glass.drawPanel(canvas, barRef.get(), body, round, round, shell, true, hold);
@@ -1204,12 +1233,13 @@ public final class HerNavStyler {
             boolean dark = luma(ground) < 0.5f;
             int solidAccent = accent | 0xFF000000;
             int dockBase = mixColors(dark ? 0xFF130E22 : 0xFFF7F2FF, solidAccent, dark ? 0.14f : 0.09f);
+            int dockAlpha = Math.max(90, Math.min(245, Math.round(HerTokConfig.getGlassAlpha() * 2.55f) + 45));
             box.set(body);
             box.offset(0f, 1.5f * unit);
             fill.setColor(dark ? 0x3C05030D : 0x1E1F1238);
             canvas.drawRoundRect(box, round, round, fill);
 
-            fill.setColor((dockBase & 0x00FFFFFF) | (dark ? 0xE2000000 : 0xEA000000));
+            fill.setColor((dockBase & 0x00FFFFFF) | (dockAlpha << 24));
             canvas.drawRoundRect(body, round, round, fill);
 
             box.set(body);
@@ -1342,33 +1372,16 @@ public final class HerNavStyler {
         }
 
         private void drawCreateButton(Canvas canvas, float cx, float cy) {
-            if (rosetteUnit == null) {
-                Path p = new Path();
-                int steps = 80;
-                for (int i = 0; i < steps; i++) {
-                    double angle = 2.0 * Math.PI * i / steps - Math.PI / 2.0;
-                    float rad = 0.91f + 0.09f * (float) Math.cos(10.0 * angle);
-                    float x = rad * (float) Math.cos(angle);
-                    float y = rad * (float) Math.sin(angle);
-                    if (i == 0) p.moveTo(x, y);
-                    else p.lineTo(x, y);
-                }
-                p.close();
-                rosetteUnit = p;
-            }
-            float r = 18.5f * unit;
+            float r = 18f * unit;
             int solidAccent = accent | 0xFF000000;
-            canvas.save();
-            canvas.translate(cx, cy);
-            canvas.save();
-            canvas.scale(r + 2.2f * unit, r + 2.2f * unit);
+            float corner = 7.5f * unit;
+            box.set(cx - r * 1.15f, cy - r * 0.92f, cx + r * 1.15f, cy + r * 0.92f);
             fill.setColor((solidAccent & 0x00FFFFFF) | 0x38000000);
-            canvas.drawPath(rosetteUnit, fill);
-            canvas.restore();
-            canvas.scale(r, r);
+            box.inset(-2f * unit, -2f * unit);
+            canvas.drawRoundRect(box, corner + 2f * unit, corner + 2f * unit, fill);
+            box.inset(2f * unit, 2f * unit);
             fill.setColor(solidAccent);
-            canvas.drawPath(rosetteUnit, fill);
-            canvas.restore();
+            canvas.drawRoundRect(box, corner, corner, fill);
 
             line.setStrokeWidth(2.4f * unit);
             line.setColor(luma(accent) >= 0.55f ? 0xFF140D26 : 0xFFFFFFFF);

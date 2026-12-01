@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -70,9 +68,12 @@ public final class HerTokProvider extends ContentProvider {
                     return;
                 }
                 HerTokPlayer.applyDisplayRate(activity);
-                HerBurnEye.applyToActivity(activity);
+                HerNightFilter.applyToActivity(activity);
                 HerTokAccent.applySystemBars(activity);
                 HerTokBadges.syncIfDue();
+                HerGlassEngine.applyTotalGlass(activity);
+                HerFeedGestures.onActivityResumed(activity);
+                HerTokStreaks.onActivityResumed(activity);
                 if ("com.ss.android.ugc.aweme.setting.ui.SettingContainerActivity".equals(cls)
                         || cls.endsWith(".SettingContainerActivity")) {
                     if (!HerSettingsCell.isNativeRowDrawn()) {

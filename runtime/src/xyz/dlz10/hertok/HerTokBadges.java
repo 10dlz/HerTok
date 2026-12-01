@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -19,6 +17,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Layout;
@@ -30,13 +30,17 @@ import android.text.method.LinkMovementMethod;
 import android.text.method.MovementMethod;
 import android.text.style.ClickableSpan;
 import android.text.style.DynamicDrawableSpan;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
 import android.util.Base64;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.CheckBox;
+import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -53,10 +57,8 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyFactory;
-import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -74,48 +76,83 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import javax.crypto.Cipher;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.PBEKeySpec;
-import javax.crypto.spec.SecretKeySpec;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Live cryptographically-verified HerTok cloud badge engine with automatic background sync,
- * non-shifting inline Canvas badge rendering, and passcode-locked ECDSA Admin grants
- * (All Rights Reserved, @dlz10.xyz).
+ * Cryptographically-verified 32-badge cloud system, promo/deep-link redeemer,
+ * clickable inline badge inspector, and community profile styles (/styles) for HerTok.
  */
 public final class HerTokBadges {
-    public static final int MASK_OWNER = 1;
-    public static final int MASK_VERIFIED = 2;
-    public static final int MASK_HERTOK = 4;
-    public static final int MASK_FRIEND = 8;
-    public static final int MASK_VIP = 16;
+    public static final int BADGE_COUNT = 32;
+    public static final long MASK_SUPPORTER = 1L << 5;
 
-    public static final int[] BADGE_BITS = {MASK_OWNER, MASK_VERIFIED, MASK_HERTOK, MASK_FRIEND, MASK_VIP};
-    public static final String[] BADGE_TITLES = {"Создатель", "Верификация", "HerTok", "Друг", "VIP"};
-    public static final String[] BADGE_DESCRIPTIONS = {
-            "Создатель и владелец HerTok",
-            "Подтверждённый аккаунт сообщества",
-            "Пользователь сборки HerTok",
-            "Близкий друг проекта",
-            "Особый VIP-статус",
+    public static final String[] BADGE_CODES = {
+        "owner", "verified", "hertok", "friend", "vip", "supporter", "dev", "designer",
+        "og", "beta", "donor_gold", "fire", "music", "kitty", "moon", "spark",
+        "rocket", "bug_hunter", "moderator", "hermax", "lightning", "ghost", "infinity", "angel",
+        "devil", "cherry", "cyber", "creator_media", "legend", "snowflake", "clover", "cosmic"
     };
 
+    public static final String[] BADGE_TITLES = {
+        "Создатель", "Верификация", "HerTok", "Друг", "VIP", "Саппортер", "Разработчик", "Дизайнер",
+        "OG / Первопроходец", "Бета-тестер", "Меценат", "Огонёк", "Меломан", "Китик", "Ночной", "Искра",
+        "Ракета", "Охотник за багами", "Модератор", "HerMax", "Молния", "Призрак", "Вечность", "Ангел",
+        "Демон", "Вишня", "Кибер", "Автор контента", "Легенда", "Снежинка", "Удача", "Космос"
+    };
+
+    public static final String[] BADGE_DESCRIPTIONS = {
+        "Основатель и владелец проекта HerTok",
+        "Подтверждённый аккаунт сообщества",
+        "Участник официальной сборки HerTok",
+        "Близкий друг команды проекта",
+        "Особый VIP-статус в экосистеме",
+        "Поддержал развитие HerTok донатом",
+        "Участвовал в разработке и улучшении кода",
+        "Создавал темы, цвета и оформление",
+        "Один из самых первых пользователей HerTok",
+        "Тестировал ранние сборки и искал недочёты",
+        "Крупный вклад и поддержка проекта",
+        "Мастер длинных серий и активности в ЛС",
+        "Особый музыкальный вайб и подборки",
+        "Симпатия и любимец комьюнити",
+        "Ночной зритель и ценитель AMOLED-темы",
+        "За яркие идеи и вдохновение",
+        "Помог продвинуть и раскрутить HerTok",
+        "Нашёл и помог исправить важные баги",
+        "Следит за порядком в сообществе",
+        "Участник экосистемы HerMax / HerGram",
+        "Молниеносная активность и реакция",
+        "Мастер приватности и режима призрака",
+        "Бессрочный символ верности проекту",
+        "Всегда помогает другим пользователям",
+        "Харизма, характер и дерзкий стиль",
+        "Нежная эстетика и стиль",
+        "Цифровой энтузиаст и гик-культура",
+        "Создаёт крутой контент и клипы",
+        "Легендарный статус за заслуги",
+        "Редкий сезонный / зимний знак",
+        "Счастливый обладатель редкого кода",
+        "Редкий космический статус HerTok"
+    };
+
+    public static final String[] BADGE_COLORS = {
+        "#F59E0B", "#20D5EC", "#8F62E8", "#FBBF24", "#EC4899", "#FF6B8B", "#38BDF8", "#FB7185",
+        "#A855F7", "#34D399", "#F59E0B", "#FF5722", "#10B981", "#F472B6", "#818CF8", "#C084FC",
+        "#60A5FA", "#22C55E", "#0EA5E9", "#7C3AED", "#EAB308", "#94A3B8", "#2DD4BF", "#FDE047",
+        "#EF4444", "#FB7185", "#06B6D4", "#F43F5E", "#D97706", "#67E8F9", "#4ADE80", "#8B5CF6"
+    };
+
+    // Public ECDSA P-256 verification key ONLY (issuance happens exclusively on owner PC)
     private static final String PUBLIC_KEY_B64 =
-            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzi7O1pVq95CfIc2F2GIK9BZbrS9C4cQ+WPp0zYmmjno031+BVjhMczWHon0cxgU/DLGueMz61/z1dEiIYZLiWw==";
-    private static final String ENC_ADMIN_BLOB_B64 =
-            "aBnrkVAsrGPF1EIi2PTXIWa8reEpfFqlo05DqVvtnrZz6B3Y+eqpTei5D1BK1YDKpOgqunOsAhSH173oHdpMPIPYH+CNtCkMAEVcj2gvzekI5po3hy8G/RY8Q9ipoVXKnl/P/D0m5TZdkvEvC1hT1y/Aq9zhrTcnrXfsHS8sDRPyxkli7fa6GDPemaIfCS7koXwNMrrT5MmtlVLcLy+RevrNuyLx7kaL4VB4jj4zlvLonIKlqXSFHzSYAm6ACO0EdL/E6W5GxIY5c4JwPHwE/XzZ4rfWlmcFym/nnW+59FBqC5Jhu+Oi4bw4wMVavw9pvynWHWLl6BcL4+l2rteZM+raofwz";
+            "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZD7PwmSICPgE5hWgfvL0R1/UE7g5PnQ4k5onK2gve8NbGa8Ynp46Rw7LV2qiKj7pqgiwCK+x749abQq22Fd1DQ==";
 
-    private static final long AUTO_SYNC_INTERVAL_MS = 45_000L;
-    private static final long RESUME_MIN_GAP_MS = 22_000L;
+    private static final long AUTO_SYNC_INTERVAL_MS = 60_000L;
+    private static final long RESUME_MIN_GAP_MS = 28_000L;
 
-    // Session-scoped randomized PUA range [MARK_FIRST..MARK_FIRST+4] so external text cannot spoof icons
-    private static final char MARK_FIRST = (char) (0xE120 + new Random().nextInt(0x0B00));
-    private static final char MARK_LAST = (char) (MARK_FIRST + BADGE_BITS.length - 1);
+    // Session-scoped randomized PUA range for all 32 badges
+    private static final char MARK_FIRST = (char) (0xE120 + new Random().nextInt(0x0A00));
+    private static final char MARK_LAST = (char) (MARK_FIRST + BADGE_COUNT - 1);
 
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -124,6 +161,7 @@ public final class HerTokBadges {
     private static final AtomicBoolean SYNC_IN_FLIGHT = new AtomicBoolean(false);
 
     private static final ConcurrentHashMap<String, GrantRecord> LIVE_GRANTS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, StyleRecord> LIVE_STYLES = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> HANDLE_TO_UID = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> UID_TO_HANDLE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> NICK_TO_UID = new ConcurrentHashMap<>();
@@ -136,34 +174,63 @@ public final class HerTokBadges {
     private static final int TAG_RAW_NICK = 0x7A104401;
     private static final int TAG_APPLIED_SIG = 0x7A104402;
     private static final int TAG_BOUND_UID = 0x7A104403;
+    private static final int TAG_TAP_GUARD = 0x7A104404;
 
     public static final class GrantRecord {
         public final String uid;
         public final String handle;
-        public final int mask;
+        public final long mask;
         public final long timestampSec;
         public final String label;
         public final String colorHex;
         public final String sig;
+        public final String sourceTag;
 
-        GrantRecord(String uid, String handle, int mask, long timestampSec, String label, String colorHex, String sig) {
+        GrantRecord(String uid, String handle, long mask, long ts, String label, String colorHex, String sig, String sourceTag) {
             this.uid = uid;
             this.handle = handle == null ? "" : handle;
             this.mask = mask;
-            this.timestampSec = timestampSec;
+            this.timestampSec = ts;
             this.label = label == null ? "" : label;
             this.colorHex = colorHex == null ? "" : colorHex;
             this.sig = sig == null ? "" : sig;
+            this.sourceTag = sourceTag == null ? "Выдан в облаке HerTok" : sourceTag;
+        }
+    }
+
+    public static final class StyleRecord {
+        public final String uid;
+        public final String handle;
+        public final String nickFont;
+        public final String nickColor;
+        public final String frame;
+        public final String frameColor;
+        public final String vibe;
+        public final long ts;
+
+        StyleRecord(String uid, String handle, String nickFont, String nickColor, String frame, String frameColor, String vibe, long ts) {
+            this.uid = uid;
+            this.handle = handle == null ? "" : handle;
+            this.nickFont = nickFont == null ? "normal" : nickFont;
+            this.nickColor = nickColor == null ? "" : nickColor;
+            this.frame = frame == null ? "none" : frame;
+            this.frameColor = frameColor == null ? "theme" : frameColor;
+            this.vibe = vibe == null ? "" : vibe;
+            this.ts = ts;
         }
     }
 
     public static final class BadgeItem {
+        public final int index;
+        public final long bit;
         public final String id;
         public final String title;
         public final String colorHex;
         public final String description;
 
-        BadgeItem(String id, String title, String colorHex, String description) {
+        BadgeItem(int index, long bit, String id, String title, String colorHex, String description) {
+            this.index = index;
+            this.bit = bit;
             this.id = id;
             this.title = title;
             this.colorHex = colorHex;
@@ -194,9 +261,7 @@ public final class HerTokBadges {
     private HerTokBadges() {}
 
     public static void initAndStartAutoSync(Context ctx) {
-        if (ctx != null) {
-            HerTokConfig.init(ctx);
-        }
+        if (ctx != null) HerTokConfig.init(ctx);
         ensureLoaded();
         if (AUTO_LOOP_STARTED.compareAndSet(false, true)) {
             MAIN.postDelayed(AUTO_SYNC_TICK, 1500L);
@@ -212,7 +277,8 @@ public final class HerTokBadges {
                 }
             } catch (Throwable ignored) {
             }
-            MAIN.postDelayed(this, AUTO_SYNC_INTERVAL_MS);
+            long delay = HerTokConfig.isWeakPhoneMode() ? 120_000L : AUTO_SYNC_INTERVAL_MS;
+            MAIN.postDelayed(this, delay);
         }
     };
 
@@ -221,7 +287,7 @@ public final class HerTokBadges {
         try {
             String raw = HerTokConfig.getString(HerTokConfig.KEY_BADGES_CACHE, "");
             if (!raw.isEmpty()) {
-                applyGrantsJson(raw, false);
+                applyCombinedCache(raw, false);
             }
             String tsStr = HerTokConfig.getString(HerTokConfig.KEY_BADGES_SYNC_TS, "0");
             try {
@@ -239,7 +305,8 @@ public final class HerTokBadges {
         ensureLoaded();
         if (!HerTokConfig.isBadgesEnabled()) return;
         long now = System.currentTimeMillis();
-        if (sLastSyncMs <= 0L || (now - sLastSyncMs) >= RESUME_MIN_GAP_MS) {
+        long minGap = HerTokConfig.isWeakPhoneMode() ? 90_000L : RESUME_MIN_GAP_MS;
+        if (sLastSyncMs <= 0L || (now - sLastSyncMs) >= minGap) {
             syncFromCloudAsync(false, null);
         }
     }
@@ -247,8 +314,7 @@ public final class HerTokBadges {
     public static void syncBadgesAsync(String queryHandleOrUid, Callback callback) {
         syncFromCloudAsync(true, (ok, msg, list) -> {
             if (callback == null) return;
-            List<BadgeItem> forTarget = getBadgeItemsForTarget(queryHandleOrUid);
-            callback.onComplete(ok, msg, forTarget);
+            callback.onComplete(ok, msg, getBadgeItemsForTarget(queryHandleOrUid));
         });
     }
 
@@ -260,70 +326,42 @@ public final class HerTokBadges {
             }
             return;
         }
-        if (!force && !SYNC_IN_FLIGHT.compareAndSet(false, true)) {
-            return;
-        }
-        if (force) {
-            SYNC_IN_FLIGHT.set(true);
-        }
+        if (!force && !SYNC_IN_FLIGHT.compareAndSet(false, true)) return;
+        if (force) SYNC_IN_FLIGHT.set(true);
 
         NET.execute(() -> {
-            HttpURLConnection conn = null;
             try {
-                String base = HerTokConfig.getString(HerTokConfig.KEY_BADGE_SERVER, HerTokConfig.RTDB_BASE);
-                if (base.isEmpty() || base.contains("vercel.app")) {
-                    base = HerTokConfig.RTDB_BASE;
-                }
-                if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-                String endpoint = base + "/grants.json";
-                conn = (HttpURLConnection) new URL(endpoint).openConnection();
-                conn.setConnectTimeout(7500);
-                conn.setReadTimeout(9500);
-                conn.setRequestProperty("User-Agent", "HerTokClean/2.1 (@dlz10.xyz)");
-                if (!force) {
-                    String etag = HerTokConfig.getString(HerTokConfig.KEY_BADGES_ETAG, "");
-                    if (!etag.isEmpty()) {
-                        conn.setRequestProperty("If-None-Match", etag);
-                    }
-                }
+                String base = getRtdbBase();
+                String grantsRaw = httpGetText(base + "/grants.json");
+                String vmetaRaw = httpGetText(base + "/vmeta.json");
+                String vclaimsRaw = httpGetText(base + "/vclaims.json");
+                String stylesRaw = httpGetText(base + "/styles.json");
 
-                int code = conn.getResponseCode();
                 sLastSyncMs = System.currentTimeMillis();
                 HerTokConfig.setString(HerTokConfig.KEY_BADGES_SYNC_TS, String.valueOf(sLastSyncMs));
 
-                if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
-                    sLastSyncSummary = "Актуально · " + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
+                if (grantsRaw == null && vmetaRaw == null && stylesRaw == null) {
+                    sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
                     if (callback != null) {
-                        MAIN.post(() -> callback.onComplete(true, sLastSyncSummary, getCachedBadges()));
+                        MAIN.post(() -> callback.onComplete(false, sLastSyncSummary, getCachedBadges()));
                     }
                     return;
                 }
-                if (code >= 200 && code < 300) {
-                    StringBuilder sb = new StringBuilder();
-                    try (BufferedReader br = new BufferedReader(
-                            new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = br.readLine()) != null) sb.append(line);
-                    }
-                    String body = sb.toString();
-                    String newEtag = conn.getHeaderField("ETag");
-                    if (newEtag != null && !newEtag.isEmpty()) {
-                        HerTokConfig.setString(HerTokConfig.KEY_BADGES_ETAG, newEtag);
-                    }
-                    HerTokConfig.setString(HerTokConfig.KEY_BADGES_CACHE, body);
-                    boolean changed = applyGrantsJson(body, true);
-                    sLastSyncSummary = "Синк ОК · " + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
-                    if (changed) {
-                        MAIN.post(HerTokBadges::refreshTrackedViews);
-                    }
-                    if (callback != null) {
-                        MAIN.post(() -> callback.onComplete(true, sLastSyncSummary, getCachedBadges()));
-                    }
-                    return;
+
+                JSONObject cacheObj = new JSONObject();
+                cacheObj.put("g", parseObjectSafe(grantsRaw));
+                cacheObj.put("vm", parseObjectSafe(vmetaRaw));
+                cacheObj.put("vc", parseObjectSafe(vclaimsRaw));
+                cacheObj.put("st", parseObjectSafe(stylesRaw));
+                HerTokConfig.setString(HerTokConfig.KEY_BADGES_CACHE, cacheObj.toString());
+
+                boolean changed = applyCombinedCacheObject(cacheObj, true);
+                sLastSyncSummary = "Синк ОК · " + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
+                if (changed) {
+                    MAIN.post(HerTokBadges::refreshTrackedViews);
                 }
-                sLastSyncSummary = "Облако HTTP " + code + " · кэш: " + activeHoldersCount();
                 if (callback != null) {
-                    MAIN.post(() -> callback.onComplete(false, sLastSyncSummary, getCachedBadges()));
+                    MAIN.post(() -> callback.onComplete(true, sLastSyncSummary, getCachedBadges()));
                 }
             } catch (Throwable t) {
                 sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
@@ -332,46 +370,238 @@ public final class HerTokBadges {
                 }
             } finally {
                 SYNC_IN_FLIGHT.set(false);
-                if (conn != null) conn.disconnect();
             }
         });
     }
 
-    private static boolean applyGrantsJson(String rawJson, boolean trackDiff) {
-        if (rawJson == null) return false;
-        String trimmed = rawJson.trim();
-        if (trimmed.isEmpty() || "null".equals(trimmed)) {
-            boolean had = !LIVE_GRANTS.isEmpty();
-            if (trackDiff) LIVE_GRANTS.clear();
-            return had;
+    public static void publishOwnStyleAsync(PushCallback callback) {
+        AccountSnapshot me = resolveCurrentAccount();
+        String uid = me.uid != null ? me.uid.trim() : "";
+        if (uid.isEmpty() || "0".equals(uid)) {
+            if (callback != null) MAIN.post(() -> callback.onResult(false, "Открой свой профиль TikTok один раз", ""));
+            return;
         }
-        try {
-            JSONObject root = new JSONObject(trimmed);
-            Map<String, GrantRecord> verified = new LinkedHashMap<>();
-            Iterator<String> keys = root.keys();
-            while (keys.hasNext()) {
-                String uid = keys.next();
-                if (uid == null || uid.trim().isEmpty()) continue;
-                JSONObject obj = root.optJSONObject(uid);
-                if (obj == null) continue;
-                int mask = obj.optInt("m", 0);
-                long ts = obj.optLong("t", 0L);
-                String handle = obj.optString("h", "");
-                String label = obj.optString("lb", "");
-                String color = obj.optString("cl", "");
-                String sig = obj.optString("sig", "");
-                if (!verifyGrantSignature(uid, mask, ts, label, color, sig)) {
-                    continue;
+        final String handle = me.handle == null ? "" : me.handle.trim();
+        final String font = HerTokConfig.getProfNickFont();
+        final String nickColor = HerTokConfig.getProfNickColor();
+        final String frame = HerTokConfig.getProfFrame();
+        final String frameColor = HerTokConfig.getProfFrameColor();
+        final String vibe = HerTokConfig.getProfVibe();
+        final long ts = System.currentTimeMillis() / 1000L;
+
+        LIVE_STYLES.put(uid, new StyleRecord(uid, handle, font, nickColor, frame, frameColor, vibe, ts));
+        MAIN.post(HerTokBadges::refreshTrackedViews);
+
+        NET.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("t", ts);
+                body.put("fr", frame);
+                body.put("fc", frameColor);
+                body.put("nf", font);
+                if (!nickColor.isEmpty()) body.put("nc", nickColor);
+                if (!vibe.isEmpty()) body.put("v", vibe.length() > 48 ? vibe.substring(0, 48) : vibe);
+                if (!handle.isEmpty()) body.put("h", handle);
+                int code = httpPutJson(getRtdbBase() + "/styles/" + URLEncoder.encode(uid, "UTF-8") + ".json", body.toString());
+                if (callback != null) {
+                    MAIN.post(() -> callback.onResult(code >= 200 && code < 300,
+                            code >= 200 && code < 300 ? "Стиль профиля обновлён в облаке" : "HTTP " + code, uid));
                 }
-                GrantRecord rec = new GrantRecord(uid, handle, mask, ts, label, color, sig);
-                verified.put(uid, rec);
-                if (!handle.isEmpty()) {
-                    observeHandleUid(handle, uid);
+            } catch (Throwable t) {
+                if (callback != null) MAIN.post(() -> callback.onResult(false, "Ошибка сети: " + t.getMessage(), uid));
+            }
+        });
+    }
+
+    private static String getRtdbBase() {
+        String base = HerTokConfig.getString(HerTokConfig.KEY_BADGE_SERVER, HerTokConfig.RTDB_BASE);
+        if (base.isEmpty() || base.contains("vercel.app")) {
+            base = HerTokConfig.RTDB_BASE;
+        }
+        if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base;
+    }
+
+    private static String httpGetText(String endpoint) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(endpoint).openConnection();
+            conn.setConnectTimeout(7500);
+            conn.setReadTimeout(9500);
+            conn.setRequestProperty("User-Agent", "HerTok/2.1 (@dlz10.xyz)");
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(
+                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                return sb.toString();
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return null;
+    }
+
+    private static int httpPutJson(String urlStr, String jsonBody) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestMethod("PUT");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(11000);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            byte[] outBytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(outBytes);
+            }
+            return conn.getResponseCode();
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static JSONObject parseObjectSafe(String raw) {
+        if (raw == null) return new JSONObject();
+        String tr = raw.trim();
+        if (tr.isEmpty() || "null".equals(tr) || !tr.startsWith("{")) return new JSONObject();
+        try {
+            return new JSONObject(tr);
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    private static boolean applyCombinedCache(String rawJson, boolean trackDiff) {
+        if (rawJson == null || rawJson.trim().isEmpty()) return false;
+        try {
+            JSONObject obj = new JSONObject(rawJson.trim());
+            if (obj.has("g") || obj.has("vm") || obj.has("vc") || obj.has("st")) {
+                return applyCombinedCacheObject(obj, trackDiff);
+            }
+            JSONObject wrap = new JSONObject();
+            wrap.put("g", obj);
+            return applyCombinedCacheObject(wrap, trackDiff);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean applyCombinedCacheObject(JSONObject bundle, boolean trackDiff) {
+        try {
+            Map<String, GrantRecord> verified = new LinkedHashMap<>();
+
+            // 1. Direct grants signed by owner PC tool
+            JSONObject grantsObj = bundle.optJSONObject("g");
+            if (grantsObj != null) {
+                Iterator<String> keys = grantsObj.keys();
+                while (keys.hasNext()) {
+                    String uid = keys.next();
+                    if (uid == null || uid.trim().isEmpty()) continue;
+                    JSONObject obj = grantsObj.optJSONObject(uid);
+                    if (obj == null) continue;
+                    long mask = obj.optLong("m", 0L);
+                    long ts = obj.optLong("t", 0L);
+                    String handle = obj.optString("h", "");
+                    String label = obj.optString("lb", "");
+                    String color = obj.optString("cl", "");
+                    String sig = obj.optString("sig", "");
+                    if (!verifyGrantSignature(uid, mask, ts, label, color, sig)) continue;
+                    verified.put(uid, new GrantRecord(uid, handle, mask, ts, label, color, sig, "Выдан напрямую админом HerTok"));
+                    if (!handle.isEmpty()) observeHandleUid(handle, uid);
                 }
             }
-            boolean changed = !grantsEqual(LIVE_GRANTS, verified);
-            LIVE_GRANTS.clear();
-            LIVE_GRANTS.putAll(verified);
+
+            // 2. Promo codes / invite links claims
+            JSONObject vmetaObj = bundle.optJSONObject("vm");
+            JSONObject vclaimsObj = bundle.optJSONObject("vc");
+            if (vmetaObj != null && vclaimsObj != null) {
+                Iterator<String> cids = vmetaObj.keys();
+                while (cids.hasNext()) {
+                    String cid = cids.next();
+                    JSONObject meta = vmetaObj.optJSONObject(cid);
+                    if (meta == null) continue;
+                    long vMask = meta.optLong("m", 0L);
+                    int vMax = meta.optInt("max", 0);
+                    long vTs = meta.optLong("t", 0L);
+                    String vLb = meta.optString("lb", "");
+                    String vCl = meta.optString("cl", "");
+                    String vSig = meta.optString("sig", "");
+                    if (vMask <= 0L || vMax <= 0 || !verifyVoucherSignature(cid, vMask, vMax, vTs, vLb, vCl, vSig)) {
+                        continue;
+                    }
+                    JSONObject claimHolder = vclaimsObj.optJSONObject(cid);
+                    if (claimHolder == null) continue;
+                    Object slotsRaw = claimHolder.opt("s");
+                    for (int slot = 0; slot < vMax; slot++) {
+                        JSONObject slotObj = null;
+                        if (slotsRaw instanceof JSONObject) {
+                            slotObj = ((JSONObject) slotsRaw).optJSONObject(String.valueOf(slot));
+                        } else if (slotsRaw instanceof JSONArray) {
+                            slotObj = ((JSONArray) slotsRaw).optJSONObject(slot);
+                        }
+                        if (slotObj == null) continue;
+                        String uid = slotObj.optString("u", "").trim();
+                        if (uid.isEmpty()) continue;
+                        String handle = slotObj.optString("h", "");
+                        long claimTs = slotObj.optLong("t", vTs);
+                        if (!handle.isEmpty()) observeHandleUid(handle, uid);
+
+                        GrantRecord existing = verified.get(uid);
+                        if (existing == null) {
+                            verified.put(uid, new GrantRecord(uid, handle, vMask, claimTs, vLb, vCl, vSig, "Активирован по коду/ссылке"));
+                        } else if (existing.mask > 0L) {
+                            String mergedHandle = existing.handle.isEmpty() ? handle : existing.handle;
+                            String mergedLb = existing.label.isEmpty() ? vLb : existing.label;
+                            String mergedCl = existing.colorHex.isEmpty() ? vCl : existing.colorHex;
+                            verified.put(uid, new GrantRecord(
+                                    uid,
+                                    mergedHandle,
+                                    existing.mask | vMask,
+                                    Math.max(existing.timestampSec, claimTs),
+                                    mergedLb,
+                                    mergedCl,
+                                    existing.sig,
+                                    existing.sourceTag + " + код"));
+                        }
+                    }
+                }
+            }
+
+            // 3. Community public profile styles (frames, fonts, vibe status)
+            JSONObject stylesObj = bundle.optJSONObject("st");
+            boolean styleChanged = false;
+            if (stylesObj != null) {
+                Map<String, StyleRecord> parsedStyles = new LinkedHashMap<>();
+                Iterator<String> sk = stylesObj.keys();
+                while (sk.hasNext()) {
+                    String uid = sk.next();
+                    JSONObject o = stylesObj.optJSONObject(uid);
+                    if (o == null || uid == null || uid.trim().isEmpty()) continue;
+                    String h = o.optString("h", "");
+                    if (!h.isEmpty()) observeHandleUid(h, uid);
+                    parsedStyles.put(uid, new StyleRecord(
+                            uid, h,
+                            o.optString("nf", "normal"),
+                            o.optString("nc", ""),
+                            o.optString("fr", "none"),
+                            o.optString("fc", "theme"),
+                            o.optString("v", ""),
+                            o.optLong("t", 0L)));
+                }
+                styleChanged = LIVE_STYLES.size() != parsedStyles.size();
+                LIVE_STYLES.clear();
+                LIVE_STYLES.putAll(parsedStyles);
+            }
+
+            boolean changed = styleChanged || !grantsEqual(LIVE_GRANTS, verified);
+            if (trackDiff || !verified.isEmpty()) {
+                LIVE_GRANTS.clear();
+                LIVE_GRANTS.putAll(verified);
+            }
             return changed;
         } catch (Throwable ignored) {
             return false;
@@ -391,7 +621,7 @@ public final class HerTokBadges {
         return true;
     }
 
-    // ---- Account Observation & Handle Resolution ----
+    // ---- Observations & Lookups ----
 
     public static void observeAccount(String uid, String handle, String nick) {
         if (uid == null || uid.isEmpty()) return;
@@ -412,27 +642,25 @@ public final class HerTokBadges {
         UID_TO_HANDLE.put(cleanUid, cleanHandle);
     }
 
-    public static List<String> getRecentObservedHandles(int limit) {
-        List<String> out = new ArrayList<>();
-        for (Map.Entry<String, String> e : UID_TO_HANDLE.entrySet()) {
-            out.add("@" + e.getValue() + " (" + e.getKey() + ")");
-            if (out.size() >= limit) break;
-        }
-        return out;
+    public static String lookupHandleByUid(String uid) {
+        return uid == null ? null : UID_TO_HANDLE.get(uid);
+    }
+
+    public static Map<String, String> snapshotKnownContacts() {
+        return new LinkedHashMap<>(UID_TO_HANDLE);
+    }
+
+    public static StyleRecord getStyleForUid(String uid) {
+        if (uid == null || uid.isEmpty()) return null;
+        return LIVE_STYLES.get(uid.trim());
     }
 
     public static GrantRecord getValidGrant(String uid) {
         ensureLoaded();
         if (uid == null || uid.isEmpty()) return null;
         GrantRecord rec = LIVE_GRANTS.get(uid.trim());
-        if (rec == null || rec.mask <= 0) return null;
+        if (rec == null || rec.mask <= 0L) return null;
         return rec;
-    }
-
-    public static GrantRecord getGrantEvenIfRevoked(String uid) {
-        ensureLoaded();
-        if (uid == null || uid.isEmpty()) return null;
-        return LIVE_GRANTS.get(uid.trim());
     }
 
     public static GrantRecord getValidGrantByTarget(String uidOrHandle) {
@@ -442,11 +670,11 @@ public final class HerTokBadges {
         if (q.isEmpty()) return null;
         if (q.startsWith("@")) q = q.substring(1);
         GrantRecord direct = LIVE_GRANTS.get(q);
-        if (direct != null && direct.mask > 0) return direct;
+        if (direct != null && direct.mask > 0L) return direct;
         String mapped = HANDLE_TO_UID.get(q.toLowerCase(Locale.US));
         if (mapped != null) {
             GrantRecord byHandle = LIVE_GRANTS.get(mapped);
-            if (byHandle != null && byHandle.mask > 0) return byHandle;
+            if (byHandle != null && byHandle.mask > 0L) return byHandle;
         }
         return null;
     }
@@ -455,21 +683,16 @@ public final class HerTokBadges {
         ensureLoaded();
         List<GrantRecord> list = new ArrayList<>();
         for (GrantRecord r : LIVE_GRANTS.values()) {
-            if (r != null && r.mask > 0) list.add(r);
+            if (r != null && r.mask > 0L) list.add(r);
         }
-        Collections.sort(list, new Comparator<GrantRecord>() {
-            @Override
-            public int compare(GrantRecord a, GrantRecord b) {
-                return Long.compare(b.timestampSec, a.timestampSec);
-            }
-        });
+        Collections.sort(list, Comparator.comparingLong((GrantRecord a) -> a.timestampSec).reversed());
         return list;
     }
 
     public static int activeHoldersCount() {
         int c = 0;
         for (GrantRecord r : LIVE_GRANTS.values()) {
-            if (r != null && r.mask > 0) c++;
+            if (r != null && r.mask > 0L) c++;
         }
         return c;
     }
@@ -485,43 +708,40 @@ public final class HerTokBadges {
         return grantToBadgeItems(g);
     }
 
+    public static List<BadgeItem> getAllCatalogBadges() {
+        List<BadgeItem> out = new ArrayList<>(BADGE_COUNT);
+        for (int i = 0; i < BADGE_COUNT; i++) {
+            out.add(new BadgeItem(i, 1L << i, BADGE_CODES[i], BADGE_TITLES[i], BADGE_COLORS[i], BADGE_DESCRIPTIONS[i]));
+        }
+        return out;
+    }
+
     public static List<BadgeItem> getCachedBadges() {
         AccountSnapshot snap = resolveCurrentAccount();
         if (snap.uid != null && !snap.uid.isEmpty()) {
             List<BadgeItem> mine = getBadgeItemsForTarget(snap.uid);
             if (!mine.isEmpty()) return mine;
         }
-        List<BadgeItem> catalog = new ArrayList<>();
-        for (int i = 0; i < BADGE_BITS.length; i++) {
-            catalog.add(new BadgeItem(
-                    "bit_" + BADGE_BITS[i],
-                    BADGE_TITLES[i],
-                    defaultColorHexForBit(BADGE_BITS[i]),
-                    BADGE_DESCRIPTIONS[i]));
-        }
-        return catalog;
+        return getAllCatalogBadges();
     }
 
-    private static List<BadgeItem> grantToBadgeItems(GrantRecord g) {
+    public static List<BadgeItem> grantToBadgeItems(GrantRecord g) {
         List<BadgeItem> out = new ArrayList<>();
-        for (int i = 0; i < BADGE_BITS.length; i++) {
-            int bit = BADGE_BITS[i];
-            if ((g.mask & bit) != 0) {
-                String title = BADGE_TITLES[i];
-                if (i == 0 && !g.label.isEmpty()) {
-                    title = BADGE_TITLES[i] + " · " + g.label;
-                }
-                String color = !g.colorHex.isEmpty() ? g.colorHex : defaultColorHexForBit(bit);
-                out.add(new BadgeItem("bit_" + bit, title, color, BADGE_DESCRIPTIONS[i]));
+        if (g == null) return out;
+        for (int i = 0; i < BADGE_COUNT; i++) {
+            long bit = 1L << i;
+            if ((g.mask & bit) != 0L) {
+                String color = !g.colorHex.isEmpty() ? g.colorHex : BADGE_COLORS[i];
+                out.add(new BadgeItem(i, bit, BADGE_CODES[i], BADGE_TITLES[i], color, BADGE_DESCRIPTIONS[i]));
             }
         }
         return out;
     }
 
-    public static String formatMaskRussian(int mask) {
+    public static String formatMaskRussian(long mask) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < BADGE_BITS.length; i++) {
-            if ((mask & BADGE_BITS[i]) != 0) {
+        for (int i = 0; i < BADGE_COUNT; i++) {
+            if ((mask & (1L << i)) != 0L) {
                 if (sb.length() > 0) sb.append(" · ");
                 sb.append(BADGE_TITLES[i]);
             }
@@ -555,7 +775,7 @@ public final class HerTokBadges {
         return new AccountSnapshot(uid, handle, nick);
     }
 
-    // ---- Model Nickname Decoration & Safe PUA Stripping ----
+    // ---- Model Nickname Decoration ----
 
     public static String decorateUserNickname(User u, String raw) {
         if (u == null || raw == null) return raw;
@@ -616,12 +836,12 @@ public final class HerTokBadges {
         if (resolvedUid == null || resolvedUid.isEmpty()) return clean;
         NICK_TO_UID.put(clean.trim(), resolvedUid);
         GrantRecord g = getValidGrant(resolvedUid);
-        if (g == null || g.mask <= 0) return clean;
+        if (g == null || g.mask <= 0L) return clean;
 
-        StringBuilder sb = new StringBuilder(clean.length() + 5);
+        StringBuilder sb = new StringBuilder(clean.length() + 8);
         sb.append(clean);
-        for (int i = 0; i < BADGE_BITS.length; i++) {
-            if ((g.mask & BADGE_BITS[i]) != 0) {
+        for (int i = 0; i < BADGE_COUNT; i++) {
+            if ((g.mask & (1L << i)) != 0L) {
                 sb.append((char) (MARK_FIRST + i));
             }
         }
@@ -655,27 +875,31 @@ public final class HerTokBadges {
         int len = cs.length();
         for (int i = 0; i < len; i++) {
             char c = cs.charAt(i);
-            if (c >= MARK_FIRST && c <= MARK_LAST) {
-                return true;
-            }
+            if (c >= MARK_FIRST && c <= MARK_LAST) return true;
         }
         return false;
     }
 
-    // ---- Inline TextView / TuxTextView Span Renderer ----
+    // ---- Inline TextView / TuxTextView Span + Accurate Badge Click Interceptor ----
 
     public static CharSequence processText(Object viewObj, CharSequence input) {
         if (input == null || !(viewObj instanceof TextView)) return input;
         TextView tv = (TextView) viewObj;
 
         if (tv instanceof EditText) {
-            if (containsSessionMarker(input)) {
-                return stripMarkers(input.toString());
-            }
-            return input;
+            return containsSessionMarker(input) ? stripMarkers(input.toString()) : input;
         }
 
-        if (!containsSessionMarker(input)) {
+        boolean hasBadges = containsSessionMarker(input);
+        if (!hasBadges) {
+            // Also check if plain nickname belongs to a user with custom HerTok cloud style
+            String trimmed = input.toString().trim();
+            if (!trimmed.isEmpty() && trimmed.length() <= 40) {
+                String uid = NICK_TO_UID.get(trimmed);
+                if (uid != null && LIVE_STYLES.containsKey(uid)) {
+                    return applyStyleToPlainNick(tv, input, uid);
+                }
+            }
             return input;
         }
         if (input instanceof Spanned && alreadyHasBadgeSpan((Spanned) input)) {
@@ -691,14 +915,20 @@ public final class HerTokBadges {
         }
     }
 
+    private static CharSequence applyStyleToPlainNick(TextView tv, CharSequence source, String uid) {
+        StyleRecord st = LIVE_STYLES.get(uid);
+        if (st == null) return source;
+        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
+        applyFontAndColor(ssb, 0, ssb.length(), st);
+        return ssb;
+    }
+
     private static boolean alreadyHasBadgeSpan(Spanned sp) {
         try {
             ImageSpan[] spans = sp.getSpans(0, sp.length(), ImageSpan.class);
             if (spans != null) {
                 for (ImageSpan s : spans) {
-                    if (s.getDrawable() instanceof BadgeGlyphDrawable) {
-                        return true;
-                    }
+                    if (s.getDrawable() instanceof BadgeGlyphDrawable) return true;
                 }
             }
         } catch (Throwable ignored) {
@@ -719,59 +949,93 @@ public final class HerTokBadges {
         }
         final String targetUid = uid;
         final GrantRecord rec = targetUid != null ? getValidGrant(targetUid) : null;
+        final StyleRecord st = targetUid != null ? LIVE_STYLES.get(targetUid) : null;
         tv.setTag(TAG_APPLIED_SIG, rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "");
 
         SpannableStringBuilder ssb = new SpannableStringBuilder(source);
+        int nameEnd = raw.length();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= MARK_FIRST && c <= MARK_LAST) {
+                nameEnd = i;
+                break;
+            }
+        }
+        if (st != null && nameEnd > 0) {
+            applyFontAndColor(ssb, 0, nameEnd, st);
+        }
+
         float pxSize = tv.getTextSize();
-        int iconSize = Math.max(24, Math.round(pxSize * 0.92f));
+        int iconSize = Math.max(24, Math.round(pxSize * 0.94f));
         float density = tv.getResources().getDisplayMetrics().density;
         int gapPx = Math.max(2, Math.round(2.5f * density));
 
         for (int i = 0; i < ssb.length(); i++) {
             char c = ssb.charAt(i);
             if (c >= MARK_FIRST && c <= MARK_LAST) {
-                int bitIdx = c - MARK_FIRST;
-                int bit = BADGE_BITS[bitIdx];
+                final int idx = c - MARK_FIRST;
                 String customHex = rec != null ? rec.colorHex : "";
-                BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(bit, customHex, iconSize, gapPx);
+                BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
                 drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
                 ImageSpan imgSpan = new ImageSpan(drawable, DynamicDrawableSpan.ALIGN_CENTER);
                 ssb.setSpan(imgSpan, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
                 if (targetUid != null) {
-                    ssb.setSpan(new ClickableSpan() {
-                        @Override
-                        public void onClick(View widget) {
-                            showHolderDialog(widget.getContext(), targetUid, cleanText);
-                        }
-
-                        @Override
-                        public void updateDrawState(TextPaint ds) {
-                            // Never underline or recolor text
-                        }
-                    }, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    ssb.setSpan(new BadgeClickSpan(targetUid, cleanText, idx), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
             }
         }
 
         if (targetUid != null) {
-            ensureBadgeTouchMethod(tv);
+            installBadgeTapInterceptor(tv);
         }
         return ssb;
     }
 
+    private static void applyFontAndColor(SpannableStringBuilder ssb, int start, int end, StyleRecord st) {
+        if (start >= end || st == null) return;
+        if (!st.nickColor.isEmpty()) {
+            int col = parseColorSafe(st.nickColor, 0);
+            if (col != 0) ssb.setSpan(new ForegroundColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if ("mono".equals(st.nickFont)) {
+            ssb.setSpan(new TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else if ("serif".equals(st.nickFont)) {
+            ssb.setSpan(new TypefaceSpan("serif"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else if ("bold".equals(st.nickFont) || "soft".equals(st.nickFont)) {
+            ssb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    private static final class BadgeClickSpan extends ClickableSpan {
+        final String targetUid;
+        final String displayName;
+        final int tappedIdx;
+
+        BadgeClickSpan(String targetUid, String displayName, int tappedIdx) {
+            this.targetUid = targetUid;
+            this.displayName = displayName;
+            this.tappedIdx = tappedIdx;
+        }
+
+        @Override
+        public void onClick(View widget) {
+            showHolderDialog(widget.getContext(), targetUid, displayName, tappedIdx);
+        }
+
+        @Override
+        public void updateDrawState(TextPaint ds) {
+        }
+    }
+
     private static void trackView(TextView tv) {
+        int cap = HerTokConfig.isWeakPhoneMode() ? 60 : 160;
         for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
             TextView existing = TRACKED_VIEWS.get(i).get();
-            if (existing == null) {
-                TRACKED_VIEWS.remove(i);
-            } else if (existing == tv) {
-                return;
-            }
+            if (existing == null) TRACKED_VIEWS.remove(i);
+            else if (existing == tv) return;
         }
-        if (TRACKED_VIEWS.size() > 160) {
-            TRACKED_VIEWS.remove(0);
-        }
+        if (TRACKED_VIEWS.size() > cap) TRACKED_VIEWS.remove(0);
         TRACKED_VIEWS.add(new WeakReference<>(tv));
     }
 
@@ -795,15 +1059,62 @@ public final class HerTokBadges {
         }
     }
 
-    private static void ensureBadgeTouchMethod(TextView tv) {
+    /**
+     * Installs both MovementMethod and an accurate OnTouchListener guard so clicking directly
+     * on a badge glyph intercepts before TextView.OnClickListener opens a TikTok profile, while
+     * tapping on username text passes through untouched.
+     */
+    private static void installBadgeTapInterceptor(TextView tv) {
         MovementMethod current = tv.getMovementMethod();
         if (!(current instanceof BadgeTouchMovementMethod)) {
             tv.setMovementMethod(new BadgeTouchMovementMethod(current));
             tv.setHighlightColor(Color.TRANSPARENT);
         }
+        if (tv.getTag(TAG_TAP_GUARD) == null) {
+            tv.setTag(TAG_TAP_GUARD, Boolean.TRUE);
+            tv.setOnTouchListener((v, event) -> {
+                if (!(v instanceof TextView)) return false;
+                BadgeClickSpan hit = hitTestBadge((TextView) v, event);
+                if (hit == null) return false;
+                int act = event.getActionMasked();
+                if (act == MotionEvent.ACTION_UP) {
+                    hit.onClick(v);
+                }
+                return true;
+            });
+        }
     }
 
-    /** Proxies LinkMovementMethod ONLY when touching the badge glyph so normal feed/profile taps never break. */
+    private static BadgeClickSpan hitTestBadge(TextView widget, MotionEvent event) {
+        CharSequence cs = widget.getText();
+        if (!(cs instanceof Spanned)) return null;
+        Layout layout = widget.getLayout();
+        if (layout == null) return null;
+        Spanned buffer = (Spanned) cs;
+        int x = (int) event.getX() - widget.getTotalPaddingLeft() + widget.getScrollX();
+        int y = (int) event.getY() - widget.getTotalPaddingTop() + widget.getScrollY();
+        if (y < 0 || y > layout.getHeight() || x < 0) return null;
+
+        int line = layout.getLineForVertical(y);
+        int lineStart = layout.getLineStart(line);
+        int lineEnd = layout.getLineEnd(line);
+        BadgeClickSpan[] spans = buffer.getSpans(lineStart, lineEnd, BadgeClickSpan.class);
+        if (spans == null || spans.length == 0) return null;
+
+        float hitSlop = Math.max(8f, widget.getResources().getDisplayMetrics().density * 6f);
+        for (BadgeClickSpan sp : spans) {
+            int st = buffer.getSpanStart(sp);
+            int en = buffer.getSpanEnd(sp);
+            if (st < 0 || en <= st) continue;
+            float left = layout.getPrimaryHorizontal(st) - hitSlop;
+            float right = left + widget.getTextSize() * 1.15f + hitSlop * 2f;
+            if (x >= left && x <= right) {
+                return sp;
+            }
+        }
+        return null;
+    }
+
     private static final class BadgeTouchMovementMethod extends LinkMovementMethod {
         private final MovementMethod delegate;
 
@@ -813,22 +1124,12 @@ public final class HerTokBadges {
 
         @Override
         public boolean onTouchEvent(TextView widget, Spannable buffer, MotionEvent event) {
-            int action = event.getAction();
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_DOWN) {
-                Layout layout = widget.getLayout();
-                if (layout != null) {
-                    int x = (int) event.getX() - widget.getTotalPaddingLeft() + widget.getScrollX();
-                    int y = (int) event.getY() - widget.getTotalPaddingTop() + widget.getScrollY();
-                    int line = layout.getLineForVertical(y);
-                    int off = layout.getOffsetForHorizontal(line, x);
-                    ClickableSpan[] links = buffer.getSpans(off, off, ClickableSpan.class);
-                    if (links != null && links.length > 0) {
-                        if (action == MotionEvent.ACTION_UP) {
-                            links[0].onClick(widget);
-                        }
-                        return true;
-                    }
+            BadgeClickSpan hit = hitTestBadge(widget, event);
+            if (hit != null) {
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    hit.onClick(widget);
                 }
+                return true;
             }
             if (delegate != null && delegate != this) {
                 return delegate.onTouchEvent(widget, buffer, event);
@@ -837,434 +1138,156 @@ public final class HerTokBadges {
         }
     }
 
-    // ---- Holder Dialog + Admin Passcode / Cloud Push ----
+    // ---- Material You 3 Clickable Badge Modal (Full Details & Origin) ----
 
     public static void showHolderDialog(Context ctx, String uid, String displayName) {
+        showHolderDialog(ctx, uid, displayName, -1);
+    }
+
+    public static void showHolderDialog(Context ctx, String uid, String displayName, int tappedIdx) {
         Activity act = (ctx instanceof Activity) ? (Activity) ctx : HerTokProvider.getTopActivity();
         if (act == null || act.isFinishing()) return;
+        HerTokTheme theme = HerTokTheme.resolve(act);
         GrantRecord rec = getValidGrant(uid);
+        StyleRecord style = getStyleForUid(uid);
         String handle = UID_TO_HANDLE.get(uid);
         if (handle == null && rec != null) handle = rec.handle;
+        if ((handle == null || handle.isEmpty()) && style != null) handle = style.handle;
 
-        StringBuilder msg = new StringBuilder();
-        if (displayName != null && !displayName.isEmpty()) {
-            msg.append(displayName).append("\n");
-        }
-        if (handle != null && !handle.isEmpty()) {
-            msg.append("@").append(handle).append(" · ");
-        }
-        msg.append("UID: ").append(uid).append("\n\n");
-        if (rec != null && rec.mask > 0) {
-            msg.append("Активные значки:\n");
-            for (BadgeItem b : grantToBadgeItems(rec)) {
-                msg.append("• ").append(b.title).append(" — ").append(b.description).append("\n");
-            }
-            if (!rec.label.isEmpty()) {
-                msg.append("\nПодпись: ").append(rec.label);
-            }
-        } else {
-            msg.append("У этого пользователя значки сняты.");
-        }
-
-        AlertDialog.Builder b = new AlertDialog.Builder(act)
-                .setTitle("Значки HerTok")
-                .setMessage(msg.toString().trim())
-                .setPositiveButton("Закрыть", null);
-        if (isAdminUnlocked()) {
-            final String fHandle = handle == null ? "" : handle;
-            b.setNeutralButton("Изменить (Админ)", (d, w) -> showAdminConsoleDialog(act, fHandle.isEmpty() ? uid : fHandle, null));
-        }
-        b.show();
-    }
-
-    public static boolean isAdminUnlocked() {
-        return HerTokConfig.isAdminUnlocked();
-    }
-
-    public static boolean unlockAdmin(String passcode) {
-        if (passcode == null || passcode.trim().isEmpty()) return false;
-        try {
-            byte[] blob = Base64.decode(ENC_ADMIN_BLOB_B64, Base64.DEFAULT);
-            if (blob.length < 32) return false;
-            byte[] salt = new byte[16];
-            byte[] iv = new byte[12];
-            byte[] ct = new byte[blob.length - 28];
-            System.arraycopy(blob, 0, salt, 0, 16);
-            System.arraycopy(blob, 16, iv, 0, 12);
-            System.arraycopy(blob, 28, ct, 0, ct.length);
-
-            SecretKeyFactory skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
-            PBEKeySpec spec = new PBEKeySpec(passcode.trim().toCharArray(), salt, 10000, 256);
-            byte[] keyBytes = skf.generateSecret(spec).getEncoded();
-            SecretKeySpec aesKey = new SecretKeySpec(keyBytes, "AES");
-
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, aesKey, new GCMParameterSpec(128, iv));
-            String plain = new String(cipher.doFinal(ct), StandardCharsets.UTF_8);
-            int sep = plain.indexOf('|');
-            if (sep <= 0) return false;
-            String privB64 = plain.substring(0, sep).trim();
-            String ak = plain.substring(sep + 1).trim();
-            if (privB64.isEmpty() || ak.isEmpty()) return false;
-
-            // Validate private key loads properly
-            PKCS8EncodedKeySpec pkcs8 = new PKCS8EncodedKeySpec(Base64.decode(privB64, Base64.DEFAULT));
-            KeyFactory.getInstance("EC").generatePrivate(pkcs8);
-
-            HerTokConfig.saveAdminSecrets(privB64, ak);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    public static void signAndPushGrantAsync(
-            String uidOrHandle,
-            int mask,
-            String customLabel,
-            String customColorHex,
-            PushCallback callback) {
-        if (!isAdminUnlocked()) {
-            MAIN.post(() -> callback.onResult(false, "Сначала разблокируй режим админа паролем", ""));
-            return;
-        }
-        String input = uidOrHandle == null ? "" : uidOrHandle.trim();
-        if (input.isEmpty()) {
-            MAIN.post(() -> callback.onResult(false, "Укажи @username или числовой UID", ""));
-            return;
-        }
-
-        NET.execute(() -> {
-            HttpURLConnection conn = null;
-            try {
-                String clean = input.startsWith("@") ? input.substring(1).trim() : input;
-                String uid;
-                String handle = "";
-                if (clean.matches("\\d{4,25}")) {
-                    uid = clean;
-                    String knownHandle = UID_TO_HANDLE.get(uid);
-                    if (knownHandle != null) handle = knownHandle;
-                } else {
-                    handle = clean;
-                    uid = resolveHandleToUidBlocking(clean);
-                    if (uid == null || uid.isEmpty()) {
-                        MAIN.post(() -> callback.onResult(false, "Не удалось найти UID для @" + clean + ". Укажи UID цифрами.", ""));
-                        return;
-                    }
-                    observeHandleUid(handle, uid);
-                }
-
-                long ts = System.currentTimeMillis() / 1000L;
-                GrantRecord prev = LIVE_GRANTS.get(uid);
-                if (prev != null && ts <= prev.timestampSec) {
-                    ts = prev.timestampSec + 1L;
-                }
-
-                String lb = customLabel == null ? "" : customLabel.trim().replace("|", " ");
-                String cl = customColorHex == null ? "" : customColorHex.trim().replace("|", "");
-
-                String privB64 = HerTokConfig.getAdminPriv();
-                String ak = HerTokConfig.getAdminAk();
-                String sig = signGrant(privB64, uid, mask, ts, lb, cl);
-
-                JSONObject body = new JSONObject();
-                body.put("m", mask);
-                body.put("t", ts);
-                body.put("ak", ak);
-                body.put("sig", sig);
-                if (!handle.isEmpty()) body.put("h", handle);
-                if (!lb.isEmpty()) body.put("lb", lb);
-                if (!cl.isEmpty()) body.put("cl", cl);
-
-                String base = HerTokConfig.getString(HerTokConfig.KEY_BADGE_SERVER, HerTokConfig.RTDB_BASE);
-                if (base.isEmpty() || base.contains("vercel.app")) base = HerTokConfig.RTDB_BASE;
-                if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-                String urlStr = base + "/grants/" + URLEncoder.encode(uid, "UTF-8") + ".json";
-
-                conn = (HttpURLConnection) new URL(urlStr).openConnection();
-                conn.setRequestMethod("PUT");
-                conn.setDoOutput(true);
-                conn.setConnectTimeout(9000);
-                conn.setReadTimeout(11000);
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] outBytes = body.toString().getBytes(StandardCharsets.UTF_8);
-                try (OutputStream os = conn.getOutputStream()) {
-                    os.write(outBytes);
-                }
-
-                int code = conn.getResponseCode();
-                if (code >= 200 && code < 300) {
-                    GrantRecord updated = new GrantRecord(uid, handle, mask, ts, lb, cl, sig);
-                    LIVE_GRANTS.put(uid, updated);
-                    sLastSyncMs = System.currentTimeMillis();
-                    persistLiveCache();
-                    final String fHandle = handle;
-                    MAIN.post(() -> {
-                        refreshTrackedViews();
-                        String msg = mask == 0
-                                ? ("Сняты значки у " + (fHandle.isEmpty() ? uid : "@" + fHandle))
-                                : ("Выдано (" + formatMaskRussian(mask) + ") -> " + (fHandle.isEmpty() ? uid : "@" + fHandle));
-                        callback.onResult(true, msg, uid);
-                    });
-                } else {
-                    MAIN.post(() -> callback.onResult(false, "Firebase вернул HTTP " + code, uid));
-                }
-            } catch (Throwable t) {
-                MAIN.post(() -> callback.onResult(false, "Ошибка отправки: " + t.getMessage(), ""));
-            } finally {
-                if (conn != null) conn.disconnect();
-            }
-        });
-    }
-
-    private static String resolveHandleToUidBlocking(String cleanHandle) {
-        String cached = HANDLE_TO_UID.get(cleanHandle.toLowerCase(Locale.US));
-        if (cached != null && !cached.isEmpty()) return cached;
-
-        HttpURLConnection conn = null;
-        try {
-            String urlStr = "https://www.tiktok.com/@" + URLEncoder.encode(cleanHandle, "UTF-8");
-            conn = (HttpURLConnection) new URL(urlStr).openConnection();
-            conn.setConnectTimeout(8000);
-            conn.setReadTimeout(10000);
-            conn.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36");
-            conn.setRequestProperty("Accept-Language", "en-US,en;q=0.9");
-            int code = conn.getResponseCode();
-            if (code >= 200 && code < 400) {
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                }
-                String html = sb.toString();
-                String quoted = Pattern.quote(cleanHandle);
-                String[] regexes = {
-                        "\"userInfo\"\\s*:\\s*\\{\\s*\"user\"\\s*:\\s*\\{[^}]*?\"id\"\\s*:\\s*\"(\\d{5,25})\"",
-                        "\"uniqueId\"\\s*:\\s*\"" + quoted + "\"[^}]{0,400}?\"id\"\\s*:\\s*\"(\\d{5,25})\"",
-                        "\"id\"\\s*:\\s*\"(\\d{5,25})\"[^}]{0,400}?\"uniqueId\"\\s*:\\s*\"" + quoted + "\"",
-                        "\"authorId\"\\s*:\\s*\"(\\d{5,25})\"",
-                };
-                for (String rx : regexes) {
-                    Matcher m = Pattern.compile(rx, Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(html);
-                    if (m.find()) return m.group(1);
-                }
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (conn != null) conn.disconnect();
-        }
-        return null;
-    }
-
-    private static void persistLiveCache() {
-        try {
-            JSONObject root = new JSONObject();
-            for (GrantRecord r : LIVE_GRANTS.values()) {
-                JSONObject o = new JSONObject();
-                o.put("m", r.mask);
-                o.put("t", r.timestampSec);
-                o.put("sig", r.sig);
-                if (!r.handle.isEmpty()) o.put("h", r.handle);
-                if (!r.label.isEmpty()) o.put("lb", r.label);
-                if (!r.colorHex.isEmpty()) o.put("cl", r.colorHex);
-                root.put(r.uid, o);
-            }
-            HerTokConfig.setString(HerTokConfig.KEY_BADGES_CACHE, root.toString());
-        } catch (Throwable ignored) {
-        }
-    }
-
-    // ---- In-App Admin Unlock & Manager UI Dialogs ----
-
-    public static void openAdminManagerOrUnlock(Activity act, String prefillTarget, Runnable onChanged) {
-        if (act == null || act.isFinishing()) return;
-        if (isAdminUnlocked()) {
-            showAdminConsoleDialog(act, prefillTarget, onChanged);
-            return;
-        }
-        final EditText passEt = new EditText(act);
-        passEt.setHint("Пароль администратора");
-        passEt.setSingleLine(true);
-
-        LinearLayout wrap = new LinearLayout(act);
-        wrap.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(18 * act.getResources().getDisplayMetrics().density);
-        wrap.setPadding(pad, pad / 2, pad, 0);
-        wrap.addView(passEt);
-
-        new AlertDialog.Builder(act)
-                .setTitle("Вход в админ-панель значков")
-                .setMessage("Введи пароль владельца HerTok. Приватный ключ расшифруется прямо на телефоне один раз.")
-                .setView(wrap)
-                .setPositiveButton("Разблокировать", (d, w) -> {
-                    String p = passEt.getText().toString();
-                    if (unlockAdmin(p)) {
-                        Toast.makeText(act, "Админ-режим активирован!", Toast.LENGTH_SHORT).show();
-                        showAdminConsoleDialog(act, prefillTarget, onChanged);
-                    } else {
-                        Toast.makeText(act, "Неверный пароль", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Отмена", null)
-                .show();
-    }
-
-    public static void showAdminConsoleDialog(Activity act, String prefillTarget, Runnable onChanged) {
-        if (act == null || act.isFinishing()) return;
         float d = act.getResources().getDisplayMetrics().density;
-        int pad = Math.round(16 * d);
+        int pad = Math.round(18 * d);
 
-        ScrollView scroll = new ScrollView(act);
+        ScrollView scroller = new ScrollView(act);
+        scroller.setBackgroundColor(theme.bgCanvas);
+
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad / 2, pad, pad);
-        scroll.addView(root);
+        root.setPadding(pad, pad, pad, pad);
+        scroller.addView(root);
 
-        TextView hint = new TextView(act);
-        hint.setText("Кому выдать значки (@username или числовой UID):");
-        hint.setTextSize(13f);
-        hint.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(hint);
+        // Header strip
+        TextView nameTv = new TextView(act);
+        String title = (displayName != null && !displayName.isEmpty()) ? displayName : ("UID " + uid);
+        nameTv.setText(title);
+        nameTv.setTextSize(19f);
+        nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        nameTv.setTextColor(theme.textPrimary);
+        root.addView(nameTv);
 
-        final EditText targetEt = new EditText(act);
-        targetEt.setHint("@username или UID (например 107955)");
-        targetEt.setSingleLine(true);
-        if (prefillTarget != null && !prefillTarget.isEmpty()) {
-            targetEt.setText(prefillTarget);
+        TextView subTv = new TextView(act);
+        String sub = (handle != null && !handle.isEmpty() ? "@" + handle + " · " : "") + "ID: " + uid;
+        if (style != null && !style.vibe.isEmpty()) {
+            sub += "\nСтатус в HerTok: " + style.vibe;
         }
-        root.addView(targetEt);
+        subTv.setText(sub);
+        subTv.setTextSize(12.5f);
+        subTv.setTextColor(theme.textSecondary);
+        root.addView(subTv);
 
-        AccountSnapshot me = resolveCurrentAccount();
-        if ((me.uid != null && !me.uid.isEmpty()) || (me.handle != null && !me.handle.isEmpty())) {
-            TextView useMe = new TextView(act);
-            String myLabel = !me.handle.isEmpty() ? ("@" + me.handle) : me.uid;
-            useMe.setText("→ Подставить мой аккаунт (" + myLabel + ")");
-            useMe.setTextColor(Color.parseColor("#8F62E8"));
-            useMe.setPadding(0, Math.round(4 * d), 0, Math.round(8 * d));
-            useMe.setOnClickListener(v -> targetEt.setText(!me.uid.isEmpty() ? me.uid : me.handle));
-            root.addView(useMe);
-        }
+        View sp1 = new View(act);
+        sp1.setLayoutParams(new LinearLayout.LayoutParams(1, Math.round(12 * d)));
+        root.addView(sp1);
 
-        List<String> recent = getRecentObservedHandles(6);
-        if (!recent.isEmpty()) {
-            TextView recTitle = new TextView(act);
-            recTitle.setText("Недавно встреченные в ленте (нажми чтобы выбрать):");
-            recTitle.setTextSize(11.5f);
-            recTitle.setPadding(0, Math.round(4 * d), 0, Math.round(4 * d));
-            root.addView(recTitle);
-            for (String item : recent) {
-                TextView row = new TextView(act);
-                row.setText("  • " + item);
-                row.setTextSize(12f);
-                row.setTextColor(Color.parseColor("#6D4AFF"));
-                row.setPadding(0, Math.round(3 * d), 0, Math.round(3 * d));
-                row.setOnClickListener(v -> {
-                    int p1 = item.lastIndexOf('(');
-                    int p2 = item.lastIndexOf(')');
-                    if (p1 > 0 && p2 > p1) {
-                        targetEt.setText(item.substring(p1 + 1, p2));
-                    }
+        if (rec != null && rec.mask > 0L) {
+            List<BadgeItem> items = grantToBadgeItems(rec);
+
+            // Put tapped badge first if user tapped a specific icon
+            if (tappedIdx >= 0) {
+                Collections.sort(items, (a, b) -> {
+                    if (a.index == tappedIdx) return -1;
+                    if (b.index == tappedIdx) return 1;
+                    return Integer.compare(a.index, b.index);
                 });
-                root.addView(row);
             }
-        }
 
-        TextView badgeHdr = new TextView(act);
-        badgeHdr.setText("\nВыбери значки:");
-        badgeHdr.setTextSize(13f);
-        badgeHdr.setTypeface(Typeface.DEFAULT_BOLD);
-        root.addView(badgeHdr);
+            if (!rec.label.isEmpty() || !rec.sourceTag.isEmpty()) {
+                LinearLayout originBox = new LinearLayout(act);
+                originBox.setOrientation(LinearLayout.VERTICAL);
+                originBox.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+                GradientDrawable obg = new GradientDrawable();
+                obg.setCornerRadius(14 * d);
+                obg.setColor(theme.primaryContainer);
+                originBox.setBackground(obg);
 
-        GrantRecord existing = prefillTarget != null ? getValidGrantByTarget(prefillTarget) : null;
-        int initMask = existing != null ? existing.mask : (MASK_VERIFIED | MASK_HERTOK);
-        final CheckBox[] checks = new CheckBox[BADGE_BITS.length];
-        for (int i = 0; i < BADGE_BITS.length; i++) {
-            CheckBox cb = new CheckBox(act);
-            cb.setText(BADGE_TITLES[i] + " — " + BADGE_DESCRIPTIONS[i]);
-            cb.setChecked((initMask & BADGE_BITS[i]) != 0);
-            checks[i] = cb;
-            root.addView(cb);
-        }
+                TextView origTv = new TextView(act);
+                String dateStr = rec.timestampSec > 0L
+                        ? new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(rec.timestampSec * 1000L))
+                        : "";
+                String originText = "Откуда: " + (rec.label.isEmpty() ? rec.sourceTag : rec.label);
+                if (!dateStr.isEmpty()) originText += " · " + dateStr;
+                origTv.setText(originText);
+                origTv.setTextSize(12.5f);
+                origTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                origTv.setTextColor(theme.badgeTint);
+                originBox.addView(origTv);
 
-        final EditText labelEt = new EditText(act);
-        labelEt.setHint("Кастомная подпись (необяз., напр. Founder)");
-        labelEt.setSingleLine(true);
-        if (existing != null && !existing.label.isEmpty()) labelEt.setText(existing.label);
-        root.addView(labelEt);
-
-        final EditText colorEt = new EditText(act);
-        colorEt.setHint("HEX цвет (необяз., напр. #A78BFA)");
-        colorEt.setSingleLine(true);
-        if (existing != null && !existing.colorHex.isEmpty()) colorEt.setText(existing.colorHex);
-        root.addView(colorEt);
-
-        List<GrantRecord> activeList = getAllActiveGrants();
-        if (!activeList.isEmpty()) {
-            TextView listHdr = new TextView(act);
-            listHdr.setText("\nСейчас со значками (" + activeList.size() + ", нажми для выбора):");
-            listHdr.setTextSize(12.5f);
-            listHdr.setTypeface(Typeface.DEFAULT_BOLD);
-            root.addView(listHdr);
-            int shown = 0;
-            for (GrantRecord r : activeList) {
-                if (shown++ >= 12) break;
-                TextView itemTv = new TextView(act);
-                String who = r.handle.isEmpty() ? r.uid : ("@" + r.handle + " (" + r.uid + ")");
-                itemTv.setText("• " + who + "\n   " + formatMaskRussian(r.mask));
-                itemTv.setTextSize(11.5f);
-                itemTv.setPadding(0, Math.round(4 * d), 0, Math.round(4 * d));
-                itemTv.setOnClickListener(v -> {
-                    targetEt.setText(r.uid);
-                    for (int k = 0; k < BADGE_BITS.length; k++) {
-                        checks[k].setChecked((r.mask & BADGE_BITS[k]) != 0);
-                    }
-                    labelEt.setText(r.label);
-                    colorEt.setText(r.colorHex);
-                });
-                root.addView(itemTv);
+                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                olp.bottomMargin = Math.round(10 * d);
+                root.addView(originBox, olp);
             }
+
+            for (BadgeItem item : items) {
+                boolean isHighlighted = (item.index == tappedIdx);
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+
+                GradientDrawable rbg = new GradientDrawable();
+                rbg.setCornerRadius(16 * d);
+                rbg.setColor(isHighlighted ? theme.primaryContainer : theme.surfaceCard);
+                if (isHighlighted) rbg.setStroke(Math.round(2 * d), theme.primaryAccent);
+                else rbg.setStroke(1, theme.strokeSubtle);
+                row.setBackground(rbg);
+
+                ImageView ico = new ImageView(act);
+                int icoSz = Math.round(32 * d);
+                ico.setImageDrawable(new BadgeGlyphDrawable(item.index, item.colorHex, icoSz, 0));
+                row.addView(ico, new LinearLayout.LayoutParams(icoSz, icoSz));
+
+                LinearLayout col = new LinearLayout(act);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.leftMargin = Math.round(12 * d);
+
+                TextView tTv = new TextView(act);
+                tTv.setText(item.title + (isHighlighted ? " · выбран" : ""));
+                tTv.setTextSize(14.5f);
+                tTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tTv.setTextColor(theme.textPrimary);
+                col.addView(tTv);
+
+                TextView dTv = new TextView(act);
+                dTv.setText(item.description);
+                dTv.setTextSize(12f);
+                dTv.setTextColor(theme.textSecondary);
+                col.addView(dTv);
+                row.addView(col, clp);
+
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = Math.round(8 * d);
+                root.addView(row, rlp);
+            }
+        } else {
+            TextView empty = new TextView(act);
+            empty.setText("Активных значков нет.");
+            empty.setTextColor(theme.textSecondary);
+            root.addView(empty);
         }
 
         new AlertDialog.Builder(act)
-                .setTitle("Админка значков HerTok")
-                .setView(scroll)
-                .setPositiveButton("Выдать / Сохранить", (dlog, w) -> {
-                    int mask = 0;
-                    for (int i = 0; i < BADGE_BITS.length; i++) {
-                        if (checks[i].isChecked()) mask |= BADGE_BITS[i];
-                    }
-                    Toast.makeText(act, "Отправка в облако...", Toast.LENGTH_SHORT).show();
-                    signAndPushGrantAsync(
-                            targetEt.getText().toString(),
-                            mask,
-                            labelEt.getText().toString(),
-                            colorEt.getText().toString(),
-                            (ok, msg, uid) -> {
-                                Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
-                                if (ok && onChanged != null) onChanged.run();
-                            });
-                })
-                .setNeutralButton("Снять всё", (dlog, w) -> {
-                    Toast.makeText(act, "Снятие значков...", Toast.LENGTH_SHORT).show();
-                    signAndPushGrantAsync(
-                            targetEt.getText().toString(),
-                            0,
-                            "",
-                            "",
-                            (ok, msg, uid) -> {
-                                Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
-                                if (ok && onChanged != null) onChanged.run();
-                            });
-                })
-                .setNegativeButton("Закрыть", null)
+                .setTitle("Профиль значков HerTok")
+                .setView(scroller)
+                .setPositiveButton("Закрыть", null)
+                .setNeutralButton("Ввести промокод", (dlg, w) -> showRedeemCodeDialog(act, null))
                 .show();
     }
 
-    // ---- ECDSA P-256 Verification & Signing ----
+    // ---- ECDSA P-256 Signature Verification ----
 
-    private static byte[] canonicalBytes(String uid, int mask, long ts, String label, String color) {
+    private static byte[] canonicalBytes(String uid, long mask, long ts, String label, String color) {
         String lb = label == null ? "" : label.trim().replace("|", " ");
         String cl = color == null ? "" : color.trim().replace("|", "");
         String msg = "HTK1|" + uid + "|" + mask + "|" + ts + "|" + lb + "|" + cl;
@@ -1272,7 +1295,7 @@ public final class HerTokBadges {
     }
 
     public static boolean verifyGrantSignature(
-            String uid, int mask, long ts, String label, String color, String sigB64Url) {
+            String uid, long mask, long ts, String label, String color, String sigB64Url) {
         if (uid == null || uid.isEmpty() || sigB64Url == null || sigB64Url.isEmpty()) return false;
         try {
             PublicKey pub = getPublicKey();
@@ -1286,15 +1309,23 @@ public final class HerTokBadges {
         }
     }
 
-    private static String signGrant(String privB64, String uid, int mask, long ts, String label, String color)
-            throws Exception {
-        byte[] privBytes = Base64.decode(privB64, Base64.DEFAULT);
-        PrivateKey priv = KeyFactory.getInstance("EC").generatePrivate(new PKCS8EncodedKeySpec(privBytes));
-        Signature signer = Signature.getInstance("SHA256withECDSA");
-        signer.initSign(priv);
-        signer.update(canonicalBytes(uid, mask, ts, label, color));
-        byte[] derSig = signer.sign();
-        return Base64.encodeToString(derSig, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+    public static boolean verifyVoucherSignature(
+            String cid, long mask, int maxUses, long ts, String label, String color, String sigB64Url) {
+        if (cid == null || cid.isEmpty() || sigB64Url == null || sigB64Url.isEmpty()) return false;
+        try {
+            String lb = label == null ? "" : label.trim().replace("|", " ");
+            String cl = color == null ? "" : color.trim().replace("|", "");
+            byte[] payload = ("HTKV1|" + cid + "|" + mask + "|" + maxUses + "|" + ts + "|" + lb + "|" + cl)
+                    .getBytes(StandardCharsets.UTF_8);
+            PublicKey pub = getPublicKey();
+            byte[] sigBytes = Base64.decode(sigB64Url, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            Signature verifier = Signature.getInstance("SHA256withECDSA");
+            verifier.initVerify(pub);
+            verifier.update(payload);
+            return verifier.verify(sigBytes);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static PublicKey getPublicKey() throws Exception {
@@ -1304,17 +1335,188 @@ public final class HerTokBadges {
         return sPublicKey;
     }
 
-    // ---- Canvas Badge Icon Renderer ----
+    // ---- Promo Code / Invite Link Redeemer (PC-Generated Only) ----
 
-    private static String defaultColorHexForBit(int bit) {
-        switch (bit) {
-            case MASK_OWNER: return "#F59E0B";
-            case MASK_VERIFIED: return "#20D5EC";
-            case MASK_HERTOK: return "#A78BFA";
-            case MASK_FRIEND: return "#FBBF24";
-            case MASK_VIP: return "#EC4899";
-            default: return "#8F62E8";
+    public static String extractRedeemCode(String rawInput) {
+        if (rawInput == null) return "";
+        String trimmed = rawInput.trim();
+        if (trimmed.isEmpty()) return "";
+        try {
+            if (trimmed.contains("://") || trimmed.contains("code=")) {
+                int idx = trimmed.indexOf("code=");
+                if (idx >= 0) {
+                    String after = trimmed.substring(idx + 5);
+                    int amp = after.indexOf('&');
+                    if (amp >= 0) after = after.substring(0, amp);
+                    int hash = after.indexOf('#');
+                    if (hash >= 0) after = after.substring(0, hash);
+                    return Uri.decode(after).trim().toUpperCase(Locale.US);
+                }
+            }
+        } catch (Throwable ignored) {
         }
+        return trimmed.replace(" ", "").toUpperCase(Locale.US);
+    }
+
+    public static void showRedeemCodeDialog(Activity act, Runnable onRedeemed) {
+        showRedeemCodeDialogPrefilled(act, "", onRedeemed);
+    }
+
+    public static void showRedeemCodeDialogPrefilled(Activity act, String prefill, Runnable onRedeemed) {
+        if (act == null || act.isFinishing()) return;
+        float d = act.getResources().getDisplayMetrics().density;
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(18 * d);
+        wrap.setPadding(pad, pad / 2, pad, 0);
+
+        final EditText inputEt = new EditText(act);
+        inputEt.setHint("Код (напр. ABCD_123FHG456) или ссылка");
+        inputEt.setSingleLine(true);
+        if (prefill != null && !prefill.isEmpty()) inputEt.setText(prefill);
+        wrap.addView(inputEt);
+
+        new AlertDialog.Builder(act)
+                .setTitle("Активация кода / ссылки")
+                .setMessage("Вставь выданный с ПК код или ссылку (например на значок Саппортера).")
+                .setView(wrap)
+                .setPositiveButton("Активировать", (dlg, w) -> {
+                    Toast.makeText(act, "Проверка кода...", Toast.LENGTH_SHORT).show();
+                    redeemCodeOrLinkAsync(inputEt.getText().toString(), (ok, msg, uid) -> {
+                        Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
+                        if (ok && onRedeemed != null) onRedeemed.run();
+                    });
+                })
+                .setNegativeButton("Отмена", null)
+                .show();
+    }
+
+    public static void redeemCodeOrLinkAsync(String rawInput, PushCallback callback) {
+        String code = extractRedeemCode(rawInput);
+        if (code.length() < 6 || !code.matches("[A-Z0-9_-]{6,48}")) {
+            MAIN.post(() -> callback.onResult(false, "Неверный формат кода", ""));
+            return;
+        }
+        AccountSnapshot me = resolveCurrentAccount();
+        String myUid = me.uid != null ? me.uid.trim() : "";
+        String myHandle = me.handle != null ? me.handle.trim() : "";
+        if (myUid.isEmpty() || "0".equals(myUid)) {
+            MAIN.post(() -> callback.onResult(false, "Открой свой профиль в TikTok один раз чтобы определился UID", ""));
+            return;
+        }
+
+        NET.execute(() -> {
+            try {
+                String base = getRtdbBase();
+                String rawCode = httpGetText(base + "/codes/" + URLEncoder.encode(code, "UTF-8") + ".json");
+                if (rawCode == null || rawCode.trim().isEmpty() || "null".equals(rawCode.trim())) {
+                    MAIN.post(() -> callback.onResult(false, "Код не найден или уже удалён", myUid));
+                    return;
+                }
+                JSONObject codeObj = new JSONObject(rawCode);
+                String cid = codeObj.optString("cid", "");
+                long mask = codeObj.optLong("m", 0L);
+                int maxUses = codeObj.optInt("max", 0);
+                long ts = codeObj.optLong("t", 0L);
+                String lb = codeObj.optString("lb", "");
+                String cl = codeObj.optString("cl", "");
+                String sig = codeObj.optString("sig", "");
+                if (!verifyVoucherSignature(cid, mask, maxUses, ts, lb, cl, sig)) {
+                    MAIN.post(() -> callback.onResult(false, "Подпись кода недействительна", myUid));
+                    return;
+                }
+
+                String claimsRaw = httpGetText(base + "/vclaims/" + URLEncoder.encode(cid, "UTF-8") + "/s.json");
+                boolean[] taken = new boolean[Math.min(maxUses, 500)];
+                if (claimsRaw != null && !claimsRaw.trim().isEmpty() && !"null".equals(claimsRaw.trim())) {
+                    String tr = claimsRaw.trim();
+                    if (tr.startsWith("{")) {
+                        JSONObject co = new JSONObject(tr);
+                        for (int i = 0; i < taken.length; i++) {
+                            JSONObject slot = co.optJSONObject(String.valueOf(i));
+                            if (slot != null) {
+                                taken[i] = true;
+                                if (myUid.equals(slot.optString("u", ""))) {
+                                    MAIN.post(() -> callback.onResult(false, "Ты уже активировал этот код!", myUid));
+                                    return;
+                                }
+                            }
+                        }
+                    } else if (tr.startsWith("[")) {
+                        JSONArray arr = new JSONArray(tr);
+                        for (int i = 0; i < Math.min(taken.length, arr.length()); i++) {
+                            JSONObject slot = arr.optJSONObject(i);
+                            if (slot != null) {
+                                taken[i] = true;
+                                if (myUid.equals(slot.optString("u", ""))) {
+                                    MAIN.post(() -> callback.onResult(false, "Ты уже активировал этот код!", myUid));
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                int freeSlot = -1;
+                for (int i = 0; i < taken.length; i++) {
+                    if (!taken[i]) {
+                        freeSlot = i;
+                        break;
+                    }
+                }
+                if (freeSlot < 0) {
+                    MAIN.post(() -> callback.onResult(false, "Лимит активаций исчерпан (" + maxUses + "/" + maxUses + ")", myUid));
+                    return;
+                }
+
+                Object secretsRaw = codeObj.opt("s");
+                String slotSecret = "";
+                if (secretsRaw instanceof JSONObject) {
+                    slotSecret = ((JSONObject) secretsRaw).optString(String.valueOf(freeSlot), "");
+                } else if (secretsRaw instanceof JSONArray) {
+                    slotSecret = ((JSONArray) secretsRaw).optString(freeSlot, "");
+                }
+                if (slotSecret.isEmpty()) {
+                    MAIN.post(() -> callback.onResult(false, "Секрет слота повреждён", myUid));
+                    return;
+                }
+
+                String encCid = URLEncoder.encode(cid, "UTF-8");
+                String proofUrl = base + "/vproofs/" + encCid + "/" + freeSlot + ".json";
+                int pCode = httpPutJson(proofUrl, JSONObject.quote(slotSecret));
+                if (pCode < 200 || pCode >= 300) {
+                    MAIN.post(() -> callback.onResult(false, "Слот уже заняли — попробуй ещё раз (HTTP " + pCode + ")", myUid));
+                    return;
+                }
+
+                JSONObject claimPayload = new JSONObject();
+                claimPayload.put("u", myUid);
+                claimPayload.put("t", System.currentTimeMillis() / 1000L);
+                if (!myHandle.isEmpty()) claimPayload.put("h", myHandle);
+                String claimUrl = base + "/vclaims/" + encCid + "/s/" + freeSlot + ".json";
+                int cCode = httpPutJson(claimUrl, claimPayload.toString());
+                if (cCode >= 200 && cCode < 300) {
+                    GrantRecord prev = LIVE_GRANTS.get(myUid);
+                    long mergedMask = prev != null ? (prev.mask | mask) : mask;
+                    LIVE_GRANTS.put(myUid, new GrantRecord(myUid, myHandle, mergedMask, System.currentTimeMillis() / 1000L, lb, cl, sig, "Активирован по коду/ссылке"));
+                    MAIN.post(() -> {
+                        refreshTrackedViews();
+                        syncFromCloudAsync(true, null);
+                        callback.onResult(true, "Активировано! Получены значки: " + formatMaskRussian(mask), myUid);
+                    });
+                } else {
+                    MAIN.post(() -> callback.onResult(false, "Не удалось завершить активацию HTTP " + cCode, myUid));
+                }
+            } catch (Throwable t) {
+                MAIN.post(() -> callback.onResult(false, "Ошибка активации: " + t.getMessage(), myUid));
+            }
+        });
+    }
+
+    // ---- 32 Unique Vector Canvas Badge Icons ----
+
+    public static Drawable createPreviewDrawable(int badgeIdx, String customHex, int sizePx) {
+        return new BadgeGlyphDrawable(badgeIdx, customHex, sizePx, 0);
     }
 
     private static String formatClock(long ms) {
@@ -1325,22 +1527,29 @@ public final class HerTokBadges {
         }
     }
 
-    private static final class BadgeGlyphDrawable extends Drawable {
-        private final int bit;
+    public static final class BadgeGlyphDrawable extends Drawable {
+        private final int idx;
         private final int colorPrimary;
         private final int colorSecondary;
         private final int size;
         private final int leftGap;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillWhite = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokeWhite = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        BadgeGlyphDrawable(int bit, String customHex, int size, int leftGap) {
-            this.bit = bit;
+        BadgeGlyphDrawable(int idx, String customHex, int size, int leftGap) {
+            this.idx = Math.max(0, Math.min(BADGE_COUNT - 1, idx));
             this.size = size;
             this.leftGap = leftGap;
-            int base = parseColorSafe(customHex, Color.parseColor(defaultColorHexForBit(bit)));
+            int base = parseColorSafe(customHex, Color.parseColor(BADGE_COLORS[this.idx]));
             this.colorPrimary = base;
-            this.colorSecondary = shiftLuminance(base, 0.78f);
+            this.colorSecondary = shiftLuminance(base, 0.72f);
+            fillWhite.setStyle(Paint.Style.FILL);
+            fillWhite.setColor(Color.WHITE);
+            strokeWhite.setStyle(Paint.Style.STROKE);
+            strokeWhite.setStrokeCap(Paint.Cap.ROUND);
+            strokeWhite.setStrokeJoin(Paint.Join.ROUND);
+            strokeWhite.setColor(Color.WHITE);
         }
 
         @Override
@@ -1363,78 +1572,284 @@ public final class HerTokBadges {
 
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new LinearGradient(x0, y0, x0 + s, y0 + s, colorPrimary, colorSecondary, Shader.TileMode.CLAMP));
-            iconPaint.setStyle(Paint.Style.STROKE);
-            iconPaint.setStrokeCap(Paint.Cap.ROUND);
-            iconPaint.setStrokeJoin(Paint.Join.ROUND);
-            iconPaint.setColor(Color.WHITE);
-            iconPaint.setStrokeWidth(Math.max(2f, s * 0.13f));
+            strokeWhite.setStrokeWidth(Math.max(1.8f, s * 0.115f));
 
-            if (bit == MASK_OWNER) {
-                canvas.drawCircle(cx, cy, s * 0.46f, paint);
-                Path crown = new Path();
-                crown.moveTo(x0 + s * 0.25f, y0 + s * 0.65f);
-                crown.lineTo(x0 + s * 0.24f, y0 + s * 0.38f);
-                crown.lineTo(cx - s * 0.08f, y0 + s * 0.50f);
-                crown.lineTo(cx, y0 + s * 0.30f);
-                crown.lineTo(cx + s * 0.08f, y0 + s * 0.50f);
-                crown.lineTo(x0 + s * 0.76f, y0 + s * 0.38f);
-                crown.lineTo(x0 + s * 0.75f, y0 + s * 0.65f);
-                crown.close();
-                Paint cp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                cp.setColor(Color.WHITE);
-                canvas.drawPath(crown, cp);
-            } else if (bit == MASK_VERIFIED) {
-                canvas.drawCircle(cx, cy, s * 0.46f, paint);
-                Path chk = new Path();
-                chk.moveTo(x0 + s * 0.29f, cy + s * 0.02f);
-                chk.lineTo(x0 + s * 0.44f, y0 + s * 0.66f);
-                chk.lineTo(x0 + s * 0.72f, y0 + s * 0.34f);
-                canvas.drawPath(chk, iconPaint);
-            } else if (bit == MASK_HERTOK) {
-                RectF r = new RectF(x0 + s * 0.06f, y0 + s * 0.06f, x0 + s * 0.94f, y0 + s * 0.94f);
-                canvas.drawRoundRect(r, s * 0.30f, s * 0.30f, paint);
-                Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
-                txt.setColor(Color.WHITE);
-                txt.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
-                txt.setTextAlign(Paint.Align.CENTER);
-                txt.setTextSize(s * 0.52f);
-                Paint.FontMetrics fm = txt.getFontMetrics();
-                canvas.drawText("H", cx, cy - (fm.ascent + fm.descent) * 0.5f, txt);
-            } else if (bit == MASK_FRIEND) {
-                canvas.drawCircle(cx, cy, s * 0.46f, paint);
-                Path star = new Path();
-                double angle = -Math.PI / 2.0;
-                for (int i = 0; i < 10; i++) {
-                    double rad = (i % 2 == 0) ? (s * 0.30f) : (s * 0.13f);
-                    float px = (float) (cx + Math.cos(angle) * rad);
-                    float py = (float) (cy + Math.sin(angle) * rad);
-                    if (i == 0) star.moveTo(px, py);
-                    else star.lineTo(px, py);
-                    angle += Math.PI / 5.0;
-                }
-                star.close();
-                Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                sp.setColor(Color.WHITE);
-                canvas.drawPath(star, sp);
+            // Base container shape (squircle for brand icons, octagon/circle for others)
+            if (idx == 2 || idx == 6 || idx == 19 || idx == 26) {
+                canvas.drawRoundRect(new RectF(x0 + s * 0.06f, y0 + s * 0.06f, x0 + s * 0.94f, y0 + s * 0.94f), s * 0.28f, s * 0.28f, paint);
             } else {
                 canvas.drawCircle(cx, cy, s * 0.46f, paint);
-                Path gem = new Path();
-                gem.moveTo(x0 + s * 0.30f, y0 + s * 0.34f);
-                gem.lineTo(x0 + s * 0.70f, y0 + s * 0.34f);
-                gem.lineTo(x0 + s * 0.78f, y0 + s * 0.48f);
-                gem.lineTo(cx, y0 + s * 0.74f);
-                gem.lineTo(x0 + s * 0.22f, y0 + s * 0.48f);
-                gem.close();
-                Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                gp.setColor(Color.WHITE);
-                canvas.drawPath(gem, gp);
+            }
+
+            switch (idx) {
+                case 0: // owner crown
+                case 10: { // donor_gold crown
+                    Path crown = new Path();
+                    crown.moveTo(x0 + s * 0.25f, y0 + s * 0.65f);
+                    crown.lineTo(x0 + s * 0.23f, y0 + s * 0.37f);
+                    crown.lineTo(cx - s * 0.09f, y0 + s * 0.50f);
+                    crown.lineTo(cx, y0 + s * 0.29f);
+                    crown.lineTo(cx + s * 0.09f, y0 + s * 0.50f);
+                    crown.lineTo(x0 + s * 0.77f, y0 + s * 0.37f);
+                    crown.lineTo(x0 + s * 0.75f, y0 + s * 0.65f);
+                    crown.close();
+                    canvas.drawPath(crown, fillWhite);
+                    if (idx == 10) canvas.drawCircle(cx, y0 + s * 0.73f, s * 0.06f, fillWhite);
+                    break;
+                }
+                case 1: { // verified check
+                    Path chk = new Path();
+                    chk.moveTo(x0 + s * 0.29f, cy + s * 0.02f);
+                    chk.lineTo(x0 + s * 0.44f, y0 + s * 0.66f);
+                    chk.lineTo(x0 + s * 0.73f, y0 + s * 0.34f);
+                    canvas.drawPath(chk, strokeWhite);
+                    break;
+                }
+                case 2: // hertok H
+                case 8: // OG
+                case 19: { // HerMax M
+                    String glyph = idx == 2 ? "H" : (idx == 8 ? "OG" : "M");
+                    fillWhite.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+                    fillWhite.setTextAlign(Paint.Align.CENTER);
+                    fillWhite.setTextSize(idx == 8 ? s * 0.36f : s * 0.52f);
+                    Paint.FontMetrics fm = fillWhite.getFontMetrics();
+                    canvas.drawText(glyph, cx, cy - (fm.ascent + fm.descent) * 0.5f, fillWhite);
+                    break;
+                }
+                case 3: // friend star
+                case 15: { // spark 4-pt
+                    int pts = idx == 3 ? 10 : 8;
+                    Path star = new Path();
+                    double angle = -Math.PI / 2.0;
+                    for (int i = 0; i < pts; i++) {
+                        double rad = (i % 2 == 0) ? (s * 0.32f) : (s * 0.13f);
+                        float px = (float) (cx + Math.cos(angle) * rad);
+                        float py = (float) (cy + Math.sin(angle) * rad);
+                        if (i == 0) star.moveTo(px, py);
+                        else star.lineTo(px, py);
+                        angle += Math.PI / (pts / 2.0);
+                    }
+                    star.close();
+                    canvas.drawPath(star, fillWhite);
+                    break;
+                }
+                case 4: { // vip diamond
+                    Path gem = new Path();
+                    gem.moveTo(x0 + s * 0.30f, y0 + s * 0.34f);
+                    gem.lineTo(x0 + s * 0.70f, y0 + s * 0.34f);
+                    gem.lineTo(x0 + s * 0.78f, y0 + s * 0.48f);
+                    gem.lineTo(cx, y0 + s * 0.74f);
+                    gem.lineTo(x0 + s * 0.22f, y0 + s * 0.48f);
+                    gem.close();
+                    canvas.drawPath(gem, fillWhite);
+                    break;
+                }
+                case 5: { // supporter heart
+                    Path heart = new Path();
+                    heart.moveTo(cx, y0 + s * 0.72f);
+                    heart.cubicTo(x0 + s * 0.16f, y0 + s * 0.55f, x0 + s * 0.22f, y0 + s * 0.26f, cx, y0 + s * 0.39f);
+                    heart.cubicTo(x0 + s * 0.78f, y0 + s * 0.26f, x0 + s * 0.84f, y0 + s * 0.55f, cx, y0 + s * 0.72f);
+                    heart.close();
+                    canvas.drawPath(heart, fillWhite);
+                    break;
+                }
+                case 6: { // dev </>
+                    Path p = new Path();
+                    p.moveTo(x0 + s * 0.40f, y0 + s * 0.35f);
+                    p.lineTo(x0 + s * 0.24f, cy);
+                    p.lineTo(x0 + s * 0.40f, y0 + s * 0.65f);
+                    p.moveTo(x0 + s * 0.60f, y0 + s * 0.35f);
+                    p.lineTo(x0 + s * 0.76f, cy);
+                    p.lineTo(x0 + s * 0.60f, y0 + s * 0.65f);
+                    canvas.drawPath(p, strokeWhite);
+                    break;
+                }
+                case 7: { // designer palette dots
+                    canvas.drawCircle(cx - s * 0.14f, cy - s * 0.12f, s * 0.09f, fillWhite);
+                    canvas.drawCircle(cx + s * 0.15f, cy - s * 0.10f, s * 0.08f, fillWhite);
+                    canvas.drawCircle(cx, cy + s * 0.15f, s * 0.10f, fillWhite);
+                    break;
+                }
+                case 9: { // beta flask / triangle
+                    Path tri = new Path();
+                    tri.moveTo(cx, y0 + s * 0.26f);
+                    tri.lineTo(x0 + s * 0.72f, y0 + s * 0.68f);
+                    tri.lineTo(x0 + s * 0.28f, y0 + s * 0.68f);
+                    tri.close();
+                    canvas.drawPath(tri, fillWhite);
+                    break;
+                }
+                case 11: { // fire flame
+                    Path fl = new Path();
+                    fl.moveTo(cx, y0 + s * 0.22f);
+                    fl.cubicTo(x0 + s * 0.76f, y0 + s * 0.42f, x0 + s * 0.75f, y0 + s * 0.72f, cx, y0 + s * 0.76f);
+                    fl.cubicTo(x0 + s * 0.25f, y0 + s * 0.72f, x0 + s * 0.28f, y0 + s * 0.45f, cx, y0 + s * 0.22f);
+                    canvas.drawPath(fl, fillWhite);
+                    break;
+                }
+                case 12: { // music note
+                    canvas.drawCircle(cx - s * 0.10f, y0 + s * 0.64f, s * 0.10f, fillWhite);
+                    Path m = new Path();
+                    m.moveTo(cx - s * 0.03f, y0 + s * 0.62f);
+                    m.lineTo(cx - s * 0.03f, y0 + s * 0.28f);
+                    m.lineTo(cx + s * 0.20f, y0 + s * 0.38f);
+                    canvas.drawPath(m, strokeWhite);
+                    break;
+                }
+                case 13: { // kitty ears
+                    Path cat = new Path();
+                    cat.moveTo(x0 + s * 0.27f, y0 + s * 0.65f);
+                    cat.lineTo(x0 + s * 0.27f, y0 + s * 0.30f);
+                    cat.lineTo(cx - s * 0.07f, y0 + s * 0.44f);
+                    cat.lineTo(cx + s * 0.07f, y0 + s * 0.44f);
+                    cat.lineTo(x0 + s * 0.73f, y0 + s * 0.30f);
+                    cat.lineTo(x0 + s * 0.73f, y0 + s * 0.65f);
+                    cat.quadTo(cx, y0 + s * 0.76f, x0 + s * 0.27f, y0 + s * 0.65f);
+                    canvas.drawPath(cat, fillWhite);
+                    break;
+                }
+                case 14: { // moon crescent
+                    Path moon = new Path();
+                    moon.addArc(new RectF(cx - s * 0.24f, cy - s * 0.26f, cx + s * 0.24f, cy + s * 0.26f), 40, 280);
+                    canvas.drawPath(moon, strokeWhite);
+                    break;
+                }
+                case 16: { // rocket
+                    Path r = new Path();
+                    r.moveTo(cx, y0 + s * 0.22f);
+                    r.lineTo(x0 + s * 0.65f, y0 + s * 0.56f);
+                    r.lineTo(cx, y0 + s * 0.74f);
+                    r.lineTo(x0 + s * 0.35f, y0 + s * 0.56f);
+                    r.close();
+                    canvas.drawPath(r, fillWhite);
+                    break;
+                }
+                case 17: { // bug hunter target
+                    canvas.drawCircle(cx, cy, s * 0.24f, strokeWhite);
+                    canvas.drawCircle(cx, cy, s * 0.08f, fillWhite);
+                    break;
+                }
+                case 18: { // moderator shield
+                    Path sh = new Path();
+                    sh.moveTo(cx, y0 + s * 0.24f);
+                    sh.lineTo(x0 + s * 0.72f, y0 + s * 0.34f);
+                    sh.lineTo(x0 + s * 0.66f, y0 + s * 0.60f);
+                    sh.lineTo(cx, y0 + s * 0.76f);
+                    sh.lineTo(x0 + s * 0.34f, y0 + s * 0.60f);
+                    sh.lineTo(x0 + s * 0.28f, y0 + s * 0.34f);
+                    sh.close();
+                    canvas.drawPath(sh, fillWhite);
+                    break;
+                }
+                case 20: { // lightning
+                    Path bt = new Path();
+                    bt.moveTo(cx + s * 0.06f, y0 + s * 0.22f);
+                    bt.lineTo(x0 + s * 0.32f, cy + s * 0.04f);
+                    bt.lineTo(cx + s * 0.02f, cy + s * 0.04f);
+                    bt.lineTo(cx - s * 0.06f, y0 + s * 0.76f);
+                    bt.lineTo(x0 + s * 0.68f, cy - s * 0.04f);
+                    bt.lineTo(cx - s * 0.02f, cy - s * 0.04f);
+                    bt.close();
+                    canvas.drawPath(bt, fillWhite);
+                    break;
+                }
+                case 21: { // ghost
+                    Path gh = new Path();
+                    gh.moveTo(x0 + s * 0.30f, y0 + s * 0.72f);
+                    gh.lineTo(x0 + s * 0.30f, y0 + s * 0.44f);
+                    gh.quadTo(cx, y0 + s * 0.20f, x0 + s * 0.70f, y0 + s * 0.44f);
+                    gh.lineTo(x0 + s * 0.70f, y0 + s * 0.72f);
+                    gh.lineTo(cx, y0 + s * 0.64f);
+                    gh.close();
+                    canvas.drawPath(gh, fillWhite);
+                    break;
+                }
+                case 22: { // infinity
+                    canvas.drawCircle(cx - s * 0.14f, cy, s * 0.13f, strokeWhite);
+                    canvas.drawCircle(cx + s * 0.14f, cy, s * 0.13f, strokeWhite);
+                    break;
+                }
+                case 23: { // angel halo
+                    canvas.drawOval(new RectF(cx - s * 0.24f, cy - s * 0.24f, cx + s * 0.24f, cy - s * 0.04f), strokeWhite);
+                    canvas.drawArc(new RectF(cx - s * 0.22f, cy, cx + s * 0.22f, cy + s * 0.28f), 10, 160, false, strokeWhite);
+                    break;
+                }
+                case 24: { // devil horns
+                    Path d = new Path();
+                    d.moveTo(x0 + s * 0.28f, y0 + s * 0.30f);
+                    d.lineTo(x0 + s * 0.40f, cy + s * 0.10f);
+                    d.lineTo(x0 + s * 0.60f, cy + s * 0.10f);
+                    d.lineTo(x0 + s * 0.72f, y0 + s * 0.30f);
+                    canvas.drawPath(d, strokeWhite);
+                    break;
+                }
+                case 25: { // cherry
+                    canvas.drawCircle(cx - s * 0.14f, y0 + s * 0.64f, s * 0.10f, fillWhite);
+                    canvas.drawCircle(cx + s * 0.14f, y0 + s * 0.64f, s * 0.10f, fillWhite);
+                    Path st = new Path();
+                    st.moveTo(cx - s * 0.12f, y0 + s * 0.56f);
+                    st.lineTo(cx, y0 + s * 0.28f);
+                    st.lineTo(cx + s * 0.12f, y0 + s * 0.56f);
+                    canvas.drawPath(st, strokeWhite);
+                    break;
+                }
+                case 26: { // cyber chip
+                    canvas.drawRect(cx - s * 0.16f, cy - s * 0.16f, cx + s * 0.16f, cy + s * 0.16f, strokeWhite);
+                    canvas.drawCircle(cx, cy, s * 0.06f, fillWhite);
+                    break;
+                }
+                case 27: { // play creator
+                    Path pl = new Path();
+                    pl.moveTo(cx - s * 0.14f, y0 + s * 0.30f);
+                    pl.lineTo(cx + s * 0.24f, cy);
+                    pl.lineTo(cx - s * 0.14f, y0 + s * 0.70f);
+                    pl.close();
+                    canvas.drawPath(pl, fillWhite);
+                    break;
+                }
+                case 28: { // legend trophy
+                    Path tr = new Path();
+                    tr.moveTo(x0 + s * 0.30f, y0 + s * 0.28f);
+                    tr.lineTo(x0 + s * 0.70f, y0 + s * 0.28f);
+                    tr.lineTo(cx + s * 0.08f, y0 + s * 0.58f);
+                    tr.lineTo(cx + s * 0.14f, y0 + s * 0.72f);
+                    tr.lineTo(cx - s * 0.14f, y0 + s * 0.72f);
+                    tr.lineTo(cx - s * 0.08f, y0 + s * 0.58f);
+                    tr.close();
+                    canvas.drawPath(tr, fillWhite);
+                    break;
+                }
+                case 29: { // snowflake
+                    for (int a = 0; a < 3; a++) {
+                        double ang = a * Math.PI / 3.0;
+                        float dx = (float) Math.cos(ang) * s * 0.27f;
+                        float dy = (float) Math.sin(ang) * s * 0.27f;
+                        canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, strokeWhite);
+                    }
+                    break;
+                }
+                case 30: { // clover
+                    float off = s * 0.12f;
+                    canvas.drawCircle(cx - off, cy - off, s * 0.10f, fillWhite);
+                    canvas.drawCircle(cx + off, cy - off, s * 0.10f, fillWhite);
+                    canvas.drawCircle(cx - off, cy + off, s * 0.10f, fillWhite);
+                    canvas.drawCircle(cx + off, cy + off, s * 0.10f, fillWhite);
+                    break;
+                }
+                case 31: // cosmic saturn
+                default: {
+                    canvas.drawCircle(cx, cy, s * 0.17f, fillWhite);
+                    canvas.drawOval(new RectF(cx - s * 0.32f, cy - s * 0.08f, cx + s * 0.32f, cy + s * 0.08f), strokeWhite);
+                    break;
+                }
             }
         }
 
         @Override
         public void setAlpha(int alpha) {
             paint.setAlpha(alpha);
-            iconPaint.setAlpha(alpha);
+            fillWhite.setAlpha(alpha);
+            strokeWhite.setAlpha(alpha);
         }
 
         @Override

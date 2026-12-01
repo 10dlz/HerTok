@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -24,9 +22,9 @@ import java.util.List;
 import java.util.WeakHashMap;
 
 /**
- * Clean-room comments enhancement engine: strips server watermarks from comment photos,
+ * Comments enhancement engine: strips server watermarks from comment photos,
  * allows copying comment text / @handle, and saves comment photos and animated/static
- * stickers via wrapped long-press menu (All Rights Reserved, @dlz10.xyz).
+ * stickers via long-press menu.
  */
 public final class HerTokComments {
     private static final String ORIGIN_SEG = "-image-origin";

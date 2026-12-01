@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -10,11 +8,12 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 
 /**
- * Material You 3 Expressive pill toggle switch rendered natively on Canvas (All Rights Reserved, @dlz10.xyz).
+ * Material You 3 pill toggle switch with optional haptic feedback and weak-phone instant mode.
  */
 public final class HerMaxSwitch extends View {
     public interface OnToggleListener {
@@ -61,15 +60,23 @@ public final class HerMaxSwitch extends View {
         if (this.checked == value) return;
         this.checked = value;
         if (animator != null) animator.cancel();
-        animator = ValueAnimator.ofFloat(progress, value ? 1f : 0f);
-        animator.setDuration(190L);
-        animator.setInterpolator(new DecelerateInterpolator());
-        animator.addUpdateListener(a -> {
-            progress = (float) a.getAnimatedValue();
+        if (!HerMotion.enabled(getContext())) {
+            progress = value ? 1f : 0f;
             invalidate();
-        });
-        animator.start();
+        } else {
+            animator = ValueAnimator.ofFloat(progress, value ? 1f : 0f);
+            animator.setDuration(220L);
+            animator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+            animator.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            animator.start();
+        }
         if (notify && listener != null) {
+            if (HerTokConfig.isHapticsEnabled()) {
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            }
             listener.onToggle(value);
         }
     }
@@ -80,7 +87,7 @@ public final class HerMaxSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(HerMaxShapes.dp(getContext(), 52), HerMaxShapes.dp(getContext(), 30));
+        setMeasuredDimension(HerMaxShapes.dp(getContext(), 50), HerMaxShapes.dp(getContext(), 28));
     }
 
     @Override

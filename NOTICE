@@ -1,43 +1,6 @@
-HerTok Clean — Legal & Attribution Notice
+HerTok — Source-Available Software
 Copyright (c) 2026 @dlz10.xyz (HerTok / HerMax). All Rights Reserved.
-SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
 
-1. PROPRIETARY SOURCE-AVAILABLE CODEBASE
-All first-party source code, scripts, runtime classes, interface stubs,
-documentation, and visual assets in this repository — including:
-  - `builder/`
-  - `runtime/` (including `runtime/src/` and `runtime/stubs/`)
-  - `assets/`
-  - `tests/`
-  - `build_hertok.bat`
-  - `README.md`, `LICENSE`, `VERSION`
-are the exclusive property of @dlz10.xyz and are governed strictly by the
-`LICENSE` file (All Rights Reserved — View & Analyze Only).
-
-No permission is granted to copy, modify, fork, compile, execute, build
-APKs from, or distribute any part of these files.
-
-2. TRADEMARKS & BRAND ASSETS
-"HerTok", "HerMax", "HerGram", "@dlz10.xyz", "@HerMaxs", and all icon
-designs, scalloped shapes, Material You 3 Duotone layouts, and PNG/SVG
-graphics in `assets/` are proprietary marks and works of @dlz10.xyz.
-Unauthorized use, impersonation, or rebranding is strictly prohibited.
-
-3. EXTERNAL BUILD TOOLS (`tools/`)
-The `tools/` directory (when populated locally) contains unmodified
-third-party binaries belonging to their respective upstream copyright
-holders:
-  - `android.jar` — Android Open Source Project (AOSP) / Google LLC
-  - `r8.jar` — R8 / D8 compiler (Google LLC, BSD-3-Clause)
-  - `smali.jar` — smali / baksmali (Google / JesusFreke, BSD-3-Clause)
-  - `uber-apk-signer.jar` — uber-apk-signer (Patrick Favre-Bulle, Apache-2.0)
-
-These third-party binaries remain subject exclusively to their respective
-upstream licenses. Their presence does not grant any right to compile,
-build, patch, run, copy, or redistribute HerTok Clean.
-
-4. THIRD-PARTY TARGET IDENTIFIERS
-Package references and compile-time interface stubs in `runtime/stubs/`
-describe public binary signatures solely for static reference and
-compatibility inspection. All third-party trademarks belong to their
-respective owners.
+Third-party tools placed locally inside `tools/` (`android.jar`, `r8.jar`,
+`smali.jar`, `uber-apk-signer.jar`) belong to their respective authors and
+remain governed by their upstream licenses.

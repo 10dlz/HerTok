@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""CLI entry point for building HerTok cleanly from a base APK."""
+"""CLI entry point for building HerTok APK from a base APK."""
 
 from __future__ import annotations
 
@@ -14,7 +12,7 @@ from .pipeline import BuildPaths, build_hertok_apk
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build clean-room HerTok APK (All Rights Reserved, @dlz10.xyz)")
+    parser = argparse.ArgumentParser(description="Build HerTok APK (@dlz10.xyz)")
     parser.add_argument("input_apk", type=Path, help="Path to base TikTok APK")
     parser.add_argument("-o", "--output", type=Path, default=Path("build/HerTok.apk"), help="Output signed APK path")
     parser.add_argument("--label", default="HerTok", help="Application display label")

@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""Clean-room ResTable reader and HerTok launcher icon / vector asset builder."""
+"""Android ResTable reader and HerTok launcher icon asset builder."""
 
 from __future__ import annotations
 
@@ -139,7 +137,7 @@ def _extract_adaptive_layers(xml_bytes: bytes) -> list[tuple[int, str]]:
 
 
 def build_adaptive_layer_vector(role: str) -> bytes:
-    """Create classic HerTok Material You 3 Duotone vector XML (#4D2F8B / #F3ECFF)."""
+    """Create HerTok Material You 3 Duotone vector XML (#4D2F8B / #F3ECFF)."""
     if role == "background":
         return build_vector_axml(
             108.0,
@@ -149,7 +147,7 @@ def build_adaptive_layer_vector(role: str) -> bytes:
             [("M0,0 h108 v108 h-108 z", 0xFF4D2F8B)],
         )
 
-    scallop_path = (
+    medallion_path = (
         "M54.00,23.20 L55.59,23.67 L57.05,24.97 L58.31,26.76 L59.40,28.60 L60.42,30.06 "
         "L61.53,30.84 L62.88,30.86 L64.56,30.28 L66.52,29.43 L68.59,28.72 L70.54,28.53 "
         "L72.10,29.08 L73.11,30.40 L73.53,32.31 L73.50,34.50 L73.30,36.63 L73.26,38.40 "
@@ -191,8 +189,8 @@ def build_adaptive_layer_vector(role: str) -> bytes:
     )
     paths: list[tuple[str, int]] = []
     if role != "monochrome":
-        paths.append((scallop_path, 0xFFF3ECFF))
+        paths.append((medallion_path, 0xFFF3ECFF))
         paths.append((note_path, 0xFF4D2F8B))
     else:
-        paths.append((scallop_path, 0xFFFFFFFF))
+        paths.append((medallion_path, 0xFFFFFFFF))
     return build_vector_axml(108.0, 108.0, 108.0, 108.0, paths)

@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -11,8 +9,7 @@ import java.lang.reflect.Type;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * TikTok 47.2.41 A/B SettingsManager, Experiment Reader, and PlayerSettingService override table
- * (All Rights Reserved, @dlz10.xyz).
+ * TikTok 47.2.41 A/B SettingsManager, Experiment Reader, and PlayerSettingService override table.
  * Returns null when a key is not explicitly overridden so TikTok's default server logic runs intact.
  */
 public final class HerTokFlags {

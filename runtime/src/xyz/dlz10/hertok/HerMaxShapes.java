@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -20,20 +18,24 @@ import android.graphics.drawable.RippleDrawable;
 import android.util.TypedValue;
 
 /**
- * Geometric Material You 3 Duotone primitives: 10-lobe scalloped medallions,
- * squircle containers, and crisp stroke icons (All Rights Reserved, @dlz10.xyz).
+ * Material You 3 UI primitives, soft squircle containers, and vector Canvas icons.
  */
 public final class HerMaxShapes {
     private HerMaxShapes() {}
 
     public static int dp(Context ctx, float dp) {
-        return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, dp, ctx.getResources().getDisplayMetrics()));
+        return Math.round(dpf(ctx, dp));
     }
 
     public static float dpf(Context ctx, float dp) {
+        float scale = HerTokConfig.getUiZoomScale();
         return TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, dp, ctx.getResources().getDisplayMetrics());
+                TypedValue.COMPLEX_UNIT_DIP, dp * scale, ctx.getResources().getDisplayMetrics());
+    }
+
+    public static int rawDp(Context ctx, float dp) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP, dp, ctx.getResources().getDisplayMetrics()));
     }
 
     public static Drawable squircleCard(int bgColor, int strokeColor, float radiusPx) {
@@ -52,17 +54,13 @@ public final class HerMaxShapes {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), base, null);
     }
 
-    /** 10-lobe Material 3 expressive scalloped medallion drawable. */
-    public static final class ScallopDrawable extends Drawable {
+    /** Soft Material You 3 rounded badge container. */
+    public static final class SoftEmblemDrawable extends Drawable {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final int lobes;
-        private int lastW = -1;
-        private int lastH = -1;
+        private final RectF rect = new RectF();
 
-        public ScallopDrawable(int fillColor, int strokeColor, int lobes) {
-            this.lobes = Math.max(6, lobes);
+        public SoftEmblemDrawable(int fillColor, int strokeColor) {
             fillPaint.setStyle(Paint.Style.FILL);
             fillPaint.setColor(fillColor);
             strokePaint.setStyle(Paint.Style.STROKE);
@@ -77,50 +75,21 @@ public final class HerMaxShapes {
         }
 
         @Override
-        protected void onBoundsChange(Rect bounds) {
-            super.onBoundsChange(bounds);
-            rebuildPath(bounds.width(), bounds.height());
-        }
-
-        private void rebuildPath(int w, int h) {
-            if (w <= 0 || h <= 0) return;
-            if (w == lastW && h == lastH) return;
-            lastW = w;
-            lastH = h;
-            path.reset();
-            float cx = w * 0.5f;
-            float cy = h * 0.5f;
-            float maxR = Math.min(w, h) * 0.48f;
-            float amp = maxR * 0.085f;
-            float baseR = maxR - amp;
-            int steps = 120;
-            for (int i = 0; i < steps; i++) {
-                double ang = (2.0 * Math.PI * i) / steps;
-                double r = baseR + amp * Math.cos(lobes * ang);
-                float x = (float) (cx + r * Math.cos(ang));
-                float y = (float) (cy + r * Math.sin(ang));
-                if (i == 0) path.moveTo(x, y);
-                else path.lineTo(x, y);
-            }
-            path.close();
-        }
-
-        @Override
         public void draw(Canvas canvas) {
             Rect b = getBounds();
-            rebuildPath(b.width(), b.height());
-            canvas.save();
-            canvas.translate(b.left, b.top);
-            canvas.drawPath(path, fillPaint);
+            if (b.width() <= 0 || b.height() <= 0) return;
+            rect.set(b.left + 1f, b.top + 1f, b.right - 1f, b.bottom - 1f);
+            float rad = Math.min(rect.width(), rect.height()) * 0.34f;
+            canvas.drawRoundRect(rect, rad, rad, fillPaint);
             if ((strokePaint.getColor() >>> 24) > 0) {
-                canvas.drawPath(path, strokePaint);
+                canvas.drawRoundRect(rect, rad, rad, strokePaint);
             }
-            canvas.restore();
         }
 
         @Override
         public void setAlpha(int alpha) {
             fillPaint.setAlpha(alpha);
+            strokePaint.setAlpha(alpha);
         }
 
         @Override
@@ -134,7 +103,7 @@ public final class HerMaxShapes {
         }
     }
 
-    /** Crisp programmatic vector glyphs (no external drawable XMLs needed). */
+    /** Crisp vector icons rendered programmatically on Canvas. */
     public static final class GlyphDrawable extends Drawable {
         public static final int ICON_BACK = 1;
         public static final int ICON_COG = 2;
@@ -149,6 +118,14 @@ public final class HerMaxShapes {
         public static final int ICON_FRIENDS = 11;
         public static final int ICON_INBOX = 12;
         public static final int ICON_PROFILE = 13;
+        public static final int ICON_SEARCH = 14;
+        public static final int ICON_FIRE = 15;
+        public static final int ICON_PALETTE = 16;
+        public static final int ICON_EDIT = 17;
+        public static final int ICON_HISTORY = 18;
+        public static final int ICON_BOLT = 19;
+        public static final int ICON_MUSIC = 20;
+        public static final int ICON_EYE = 21;
 
         private final int type;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -179,7 +156,7 @@ public final class HerMaxShapes {
             if (s <= 0) return;
             float cx = b.exactCenterX();
             float cy = b.exactCenterY();
-            p.setStrokeWidth(Math.max(2f, s * 0.085f));
+            p.setStrokeWidth(Math.max(2f, s * 0.088f));
             canvas.save();
             canvas.rotate(angleDeg, cx, cy);
             float u = s * 0.36f;
@@ -240,6 +217,74 @@ public final class HerMaxShapes {
                     canvas.drawCircle(cx, cy, u * 0.82f, p);
                     canvas.drawOval(new RectF(cx - u * 0.4f, cy - u * 0.82f, cx + u * 0.4f, cy + u * 0.82f), p);
                     canvas.drawLine(cx - u * 0.8f, cy, cx + u * 0.8f, cy, p);
+                    break;
+                }
+                case ICON_SEARCH: {
+                    canvas.drawCircle(cx - u * 0.15f, cy - u * 0.15f, u * 0.54f, p);
+                    canvas.drawLine(cx + u * 0.25f, cy + u * 0.25f, cx + u * 0.78f, cy + u * 0.78f, p);
+                    break;
+                }
+                case ICON_FIRE: {
+                    Path fire = new Path();
+                    fire.moveTo(cx, cy - u * 0.88f);
+                    fire.cubicTo(cx + u * 0.7f, cy - u * 0.35f, cx + u * 0.85f, cy + u * 0.3f, cx + u * 0.45f, cy + u * 0.72f);
+                    fire.quadTo(cx, cy + u * 0.96f, cx - u * 0.45f, cy + u * 0.72f);
+                    fire.cubicTo(cx - u * 0.85f, cy + u * 0.3f, cx - u * 0.5f, cy - u * 0.2f, cx, cy - u * 0.88f);
+                    canvas.drawPath(fire, p);
+                    break;
+                }
+                case ICON_PALETTE: {
+                    canvas.drawCircle(cx, cy, u * 0.82f, p);
+                    canvas.drawCircle(cx - u * 0.32f, cy - u * 0.24f, u * 0.11f, p);
+                    canvas.drawCircle(cx + u * 0.28f, cy - u * 0.3f, u * 0.11f, p);
+                    canvas.drawCircle(cx - u * 0.22f, cy + u * 0.32f, u * 0.11f, p);
+                    break;
+                }
+                case ICON_EDIT: {
+                    Path pen = new Path();
+                    pen.moveTo(cx - u * 0.68f, cy + u * 0.68f);
+                    pen.lineTo(cx - u * 0.56f, cy + u * 0.2f);
+                    pen.lineTo(cx + u * 0.35f, cy - u * 0.72f);
+                    pen.lineTo(cx + u * 0.72f, cy - u * 0.35f);
+                    pen.lineTo(cx - u * 0.2f, cy + u * 0.56f);
+                    pen.close();
+                    canvas.drawPath(pen, p);
+                    break;
+                }
+                case ICON_HISTORY: {
+                    canvas.drawArc(new RectF(cx - u * 0.76f, cy - u * 0.76f, cx + u * 0.76f, cy + u * 0.76f), -60, 290, false, p);
+                    canvas.drawLine(cx, cy, cx, cy - u * 0.42f, p);
+                    canvas.drawLine(cx, cy, cx + u * 0.34f, cy + u * 0.16f, p);
+                    break;
+                }
+                case ICON_BOLT: {
+                    Path bolt = new Path();
+                    bolt.moveTo(cx + u * 0.14f, cy - u * 0.84f);
+                    bolt.lineTo(cx - u * 0.52f, cy + u * 0.08f);
+                    bolt.lineTo(cx + u * 0.05f, cy + u * 0.08f);
+                    bolt.lineTo(cx - u * 0.14f, cy + u * 0.84f);
+                    bolt.lineTo(cx + u * 0.52f, cy - u * 0.08f);
+                    bolt.lineTo(cx - u * 0.05f, cy - u * 0.08f);
+                    bolt.close();
+                    canvas.drawPath(bolt, p);
+                    break;
+                }
+                case ICON_MUSIC: {
+                    canvas.drawCircle(cx - u * 0.35f, cy + u * 0.45f, u * 0.26f, p);
+                    Path m = new Path();
+                    m.moveTo(cx - u * 0.1f, cy + u * 0.42f);
+                    m.lineTo(cx - u * 0.1f, cy - u * 0.7f);
+                    m.lineTo(cx + u * 0.58f, cy - u * 0.42f);
+                    canvas.drawPath(m, p);
+                    break;
+                }
+                case ICON_EYE: {
+                    Path eye = new Path();
+                    eye.moveTo(cx - u * 0.86f, cy);
+                    eye.quadTo(cx, cy - u * 0.72f, cx + u * 0.86f, cy);
+                    eye.quadTo(cx, cy + u * 0.72f, cx - u * 0.86f, cy);
+                    canvas.drawPath(eye, p);
+                    canvas.drawCircle(cx, cy, u * 0.24f, p);
                     break;
                 }
                 case ICON_BADGE:

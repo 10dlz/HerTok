@@ -1,8 +1,6 @@
-# Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
+# Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
 
-"""Clean-room selective DEX scanner and Baksmali/Smali hook injector for TikTok 47.2.41."""
+"""Selective DEX scanner and Baksmali/Smali hook injector for TikTok 47.2.41."""
 
 from __future__ import annotations
 
@@ -78,7 +76,7 @@ MODEL_TARGET_CLASSES = {
     "LX/0MUp;": "settings_rows",
     "LX/1Htf;": "settings_group",
     "LX/14IT;": "account_impl",
-    "LX/0Gep;": "wavy_seekbar",
+    "LX/0Gep;": "custom_seekbar",
     "Lcom/ss/android/ugc/aweme/commentv2/commentlist/powercell/BaseCommentCell;": "comment_cell",
     "Lcom/ss/android/ugc/aweme/im/streak/impl/StreakService;": "streak_service",
     "Lcom/ss/android/ugc/aweme/im/typingindicator/timer/TypingStatusSenderTimer;": "ghost_typing",
@@ -350,7 +348,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "card_corners": 0,
         "edge_speedup": 0,
         "player_config": 0,
-        "wavy_seekbar": 0,
+        "custom_seekbar": 0,
         "comment_cell": 0,
         "streaks": 0,
         "ghost_privacy": 0,
@@ -445,9 +443,9 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "account_impl":
             patched, n = patch_account_impl_smali(raw)
             counts["account_info"] += n
-        elif role == "wavy_seekbar":
-            patched, n = patch_wavy_seekbar_smali(raw)
-            counts["wavy_seekbar"] += n
+        elif role == "custom_seekbar":
+            patched, n = patch_custom_seekbar_smali(raw)
+            counts["custom_seekbar"] += n
         elif role == "comment_cell":
             patched, n = patch_comment_cell_smali(raw)
             counts["comment_cell"] += n
@@ -1161,7 +1159,7 @@ def patch_player_config_smali(text: str) -> tuple[str, int]:
     return "\n".join(out_lines) + trailing, hits
 
 
-def patch_wavy_seekbar_smali(text: str) -> tuple[str, int]:
+def patch_custom_seekbar_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out_lines: list[str] = []
     i = 0
@@ -1171,18 +1169,18 @@ def patch_wavy_seekbar_smali(text: str) -> tuple[str, int]:
         out_lines.append(line)
         if line.startswith(".method ") and line.strip().endswith("onDraw(Landroid/graphics/Canvas;)V"):
             body, i = _collect_method_body(lines, i + 1)
-            if not any("->drawWavySeek(" in b for b in body) and _read_register_count(body) <= 15:
+            if not any("->drawSeekOverlay(" in b for b in body) and _read_register_count(body) <= 15:
                 new_body: list[str] = []
                 hooked = False
                 for b in body:
                     if not hooked and "invoke-super {p0, p1}," in b and "->onDraw(Landroid/graphics/Canvas;)V" in b:
                         new_body.extend([
-                            f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->drawWavySeek("
+                            f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->drawSeekOverlay("
                             "Landroid/view/View;Landroid/graphics/Canvas;)Z",
                             "    move-result v0",
-                            "    if-eqz v0, :ht_wavy_off",
+                            "    if-eqz v0, :ht_seek_off",
                             "    return-void",
-                            "    :ht_wavy_off",
+                            "    :ht_seek_off",
                         ])
                         hooked = True
                         hits += 1

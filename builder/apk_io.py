@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""Clean-room APK ZIP reader/writer with 4-byte alignment for STORED entries."""
+"""APK ZIP reader/writer with 4-byte alignment for STORED entries."""
 
 from __future__ import annotations
 

@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""Clean-room AOSP binary XML (AXML / ResXMLTree) parser, DOM editor, and serializer."""
+"""AOSP binary XML (AXML / ResXMLTree) parser, DOM editor, and serializer."""
 
 from __future__ import annotations
 
@@ -43,7 +41,11 @@ ANDROID_ATTR_IDS: dict[str, int] = {
     "exported": 0x01010010,
     "authorities": 0x01010018,
     "initOrder": 0x0101001A,
+    "launchMode": 0x0101001D,
     "configChanges": 0x0101001F,
+    "scheme": 0x01010027,
+    "host": 0x01010028,
+    "pathPrefix": 0x0101002B,
     "height": 0x01010155,
     "width": 0x01010159,
     "drawable": 0x01010199,
@@ -455,7 +457,7 @@ def patch_manifest(
     runtime_pkg: str = "xyz.dlz10.hertok",
     rename_shared_authorities: bool = True,
 ) -> bytes:
-    """Apply clean-room HerTok manifest edits: label, permissions, provider, Studio activity."""
+    """Apply HerTok manifest edits: label, permissions, provider, Studio activity & deep links."""
     doc = parse_axml(raw_xml)
     manifest = doc.root
     if manifest.name != "manifest":
@@ -545,16 +547,42 @@ def patch_manifest(
     provider.set_attr("initOrder", 0x7FFFFFFF)
     app.children.append(provider)
 
-    # 5. Inject HerTokStudioActivity (android:Theme.Material.NoActionBar = 0x01030224)
+    # 5. Inject HerTokStudioActivity (android:Theme.Material.NoActionBar = 0x01030224) + Deep Links
     activity = XmlElement(ns=None, name="activity")
     activity.set_attr("theme", 0x01030224, data_type=TYPE_REFERENCE)
     activity.set_attr("label", f"{app_label} Studio")
     activity.set_attr("name", studio_activity_cls)
-    activity.set_attr("exported", False)
+    activity.set_attr("exported", True)
+    activity.set_attr("launchMode", 1, data_type=TYPE_INT_DEC)
     # configChanges: orientation(0x80) | screenSize(0x400) | smallestScreenSize(0x800) | screenLayout(0x100) | keyboardHidden(0x20) = 0x0DA0
     activity.set_attr("configChanges", 0x0DA0, data_type=TYPE_INT_HEX)
     # windowSoftInputMode: adjustResize(0x10) | stateHidden(0x02) = 0x12
     activity.set_attr("windowSoftInputMode", 0x12, data_type=TYPE_INT_HEX)
+
+    # hertok://redeem?code=... and https://herstore.pages.dev/hertok?code=...
+    deep_filter = XmlElement(ns=None, name="intent-filter")
+    act_view = XmlElement(ns=None, name="action")
+    act_view.set_attr("name", "android.intent.action.VIEW")
+    cat_def = XmlElement(ns=None, name="category")
+    cat_def.set_attr("name", "android.intent.category.DEFAULT")
+    cat_bro = XmlElement(ns=None, name="category")
+    cat_bro.set_attr("name", "android.intent.category.BROWSABLE")
+    deep_filter.children.extend([act_view, cat_def, cat_bro])
+
+    for scheme, host, prefix in (
+        ("hertok", "redeem", None),
+        ("hertok", "studio", None),
+        ("https", "herstore.pages.dev", "/hertok"),
+        ("https", "hermax-dihz.vercel.app", "/hertok"),
+    ):
+        d = XmlElement(ns=None, name="data")
+        d.set_attr("scheme", scheme)
+        d.set_attr("host", host)
+        if prefix:
+            d.set_attr("pathPrefix", prefix)
+        deep_filter.children.append(d)
+
+    activity.children.append(deep_filter)
     app.children.append(activity)
 
     return serialize_axml(doc)

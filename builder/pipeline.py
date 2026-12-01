@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""End-to-end clean-room HerTok APK build pipeline (All Rights Reserved, @dlz10.xyz)."""
+"""End-to-end HerTok APK build pipeline."""
 
 from __future__ import annotations
 
@@ -71,7 +69,7 @@ def detect_min_sdk(apk_path: Path, default: int = 23) -> int:
 
 
 def compile_runtime_dex(paths: BuildPaths, min_api: int = 23) -> bytes:
-    """Compile clean-room runtime/src/*.java with D8 against android.jar + stubs."""
+    """Compile runtime/src/*.java with D8 against android.jar + stubs."""
     stub_files = sorted(str(p) for p in paths.stubs_src_dir.rglob("*.java"))
     rt_files = sorted(str(p) for p in paths.runtime_src_dir.rglob("*.java"))
     if not rt_files:
@@ -161,7 +159,7 @@ def build_hertok_apk(
     max_workers: int = 2,
     skip_dex_hooks: bool = False,
 ) -> BuildResult:
-    """Build and sign the clean-room HerTok APK from a stock TikTok base APK."""
+    """Build and sign the HerTok APK from a stock TikTok base APK."""
     input_apk = input_apk.resolve()
     output_apk = output_apk.resolve()
     if not input_apk.exists():

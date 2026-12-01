@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -67,9 +65,9 @@ public final class HerTokEntryRow {
         row.setBackground(HerMaxShapes.rippleSquircle(
                 theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, HerMaxShapes.dpf(activity, 22)));
 
-        // Left 10-lobe scalloped badge with spark icon
+        // Left shaped emblem badge with spark icon
         FrameLayout badgeWrap = new FrameLayout(activity);
-        badgeWrap.setBackground(new HerMaxShapes.ScallopDrawable(theme.primaryAccent, 0, 10));
+        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.primaryAccent, 0));
         ImageView icon = new ImageView(activity);
         icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_SPARK, theme.onPrimaryAccent));
         int icoPad = HerMaxShapes.dp(activity, 8);

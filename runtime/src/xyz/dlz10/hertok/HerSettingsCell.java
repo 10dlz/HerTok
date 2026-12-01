@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -20,7 +18,7 @@ import java.lang.reflect.Proxy;
 
 /**
  * Native Compose Settings List Integration (LX/0MUp; & LX/1Htf;) for TikTok 47.2.41
- * with crash-safe circuit breaker fallback to HerTokEntryRow (All Rights Reserved, @dlz10.xyz).
+ * with crash-safe circuit breaker fallback to HerTokEntryRow.
  */
 public final class HerSettingsCell {
     private static final String ROWS_CLS = "X.0MUp";

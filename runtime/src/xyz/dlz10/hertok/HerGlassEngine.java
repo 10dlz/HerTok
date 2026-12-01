@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -25,6 +23,7 @@ import android.graphics.Shader;
 import android.graphics.SurfaceTexture;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,15 +42,13 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
- * Clean-room Liquid Glass backdrop, AGSL refraction shaders, PixelCopy SurfaceView frame
- * capture, and non-recursive display-list recording engine (All Rights Reserved, @dlz10.xyz).
- * API 31+ RenderNode/RenderEffect and API 33+ RuntimeShader calls are isolated in nested classes
- * so D8 bytecode verification remains clean down to Android 6 (API 23).
+ * Liquid Glass backdrop, AGSL refraction shaders, Total Glass sheet styling, and frame capture.
  */
 public final class HerGlassEngine {
     public static volatile float sViewTouchX;
@@ -81,7 +78,53 @@ public final class HerGlassEngine {
     private HerGlassEngine() {}
 
     public static boolean isLiveGlassAvailable() {
-        return Build.VERSION.SDK_INT >= 31;
+        return Build.VERSION.SDK_INT >= 31 && !HerTokConfig.isWeakPhoneMode();
+    }
+
+    private static final int TAG_TOTAL_GLASS = 0x7A106601;
+
+    /** Applies frosted glass surfaces to sheets, comment drawers, share menus, and search pills. */
+    public static void applyTotalGlass(Activity activity) {
+        if (activity == null || activity.isFinishing() || !HerTokConfig.isTotalGlass()) return;
+        try {
+            View root = activity.findViewById(android.R.id.content);
+            if (!(root instanceof ViewGroup)) return;
+            HerTokTheme theme = HerTokTheme.resolve(activity);
+            int alphaByte = Math.min(235, Math.max(85, Math.round(HerTokConfig.getGlassAlpha() * 2.55f)));
+            float radiusPx = HerMaxShapes.rawDp(activity, HerTokConfig.getGlassRadiusDp());
+            int glassBase = (theme.surfaceCard & 0x00FFFFFF) | (alphaByte << 24);
+            styleGlassSubtree((ViewGroup) root, glassBase, theme.strokeSubtle, radiusPx, 0);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void styleGlassSubtree(ViewGroup vg, int fillArgb, int strokeArgb, float radPx, int depth) {
+        if (vg == null || depth > 14 || vg.getVisibility() != View.VISIBLE) return;
+        String cls = vg.getClass().getName().toLowerCase(Locale.ROOT);
+        boolean isSheetOrPanel = cls.contains("bottomsheet")
+                || cls.contains("commentpanel")
+                || cls.contains("commentsheet")
+                || cls.contains("commentlist")
+                || cls.contains("sharepanel")
+                || cls.contains("tuxsheet")
+                || cls.contains("dialog");
+        if (isSheetOrPanel && vg.getTag(TAG_TOTAL_GLASS) == null && vg.getWidth() > 200) {
+            vg.setTag(TAG_TOTAL_GLASS, Boolean.TRUE);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(fillArgb);
+            gd.setCornerRadii(new float[]{radPx, radPx, radPx, radPx, 0f, 0f, 0f, 0f});
+            gd.setStroke(2, strokeArgb);
+            vg.setBackground(gd);
+            if (Build.VERSION.SDK_INT >= 31 && !HerTokConfig.isWeakPhoneMode()) {
+                vg.setClipToOutline(true);
+            }
+        }
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View c = vg.getChildAt(i);
+            if (c instanceof ViewGroup && c.getVisibility() == View.VISIBLE) {
+                styleGlassSubtree((ViewGroup) c, fillArgb, strokeArgb, radPx, depth + 1);
+            }
+        }
     }
 
     public static boolean isRecording() {

@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -18,7 +16,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Strips tracking query strings and resolves TikTok short links on copy (All Rights Reserved, @dlz10.xyz).
+ * Strips tracking query strings and resolves TikTok short links on copy.
  */
 public final class HerTokShareCleaner {
     private static final Pattern SHORT_LINK_RE = Pattern.compile(

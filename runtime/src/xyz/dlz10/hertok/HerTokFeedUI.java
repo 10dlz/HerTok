@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -38,9 +36,9 @@ import java.util.TimeZone;
 import java.util.WeakHashMap;
 
 /**
- * Clean-room Feed UI enhancements: non-destructive post publication dates in TikTok's native
- * postTimeView slot (with country flag badge & details dialog), Zen right-rail visibility, and
- * cover-guarded 8dp rounded grid card outlines (All Rights Reserved, @dlz10.xyz).
+ * Feed UI enhancements: post publication dates in TikTok's postTimeView slot
+ * (with country flag badge, details & X-Ray action menu), Zen right-rail visibility,
+ * and cover-guarded rounded grid card outlines.
  */
 public final class HerTokFeedUI {
     public static final int SLOT_DIGG = 1;
@@ -434,6 +432,20 @@ public final class HerTokFeedUI {
             new AlertDialog.Builder(ctx)
                     .setTitle("Дата публикации")
                     .setMessage(msg.toString())
+                    .setNeutralButton("Меню / X-Ray", (d, w) -> {
+                        android.content.Context base = ctx;
+                        while (base instanceof android.content.ContextWrapper && !(base instanceof android.app.Activity)) {
+                            base = ((android.content.ContextWrapper) base).getBaseContext();
+                        }
+                        if (!info.aid.isEmpty()) {
+                            HerTokDownloader.markAidActive(info.aid);
+                        }
+                        if (base instanceof android.app.Activity) {
+                            HerFeedGestures.showVideoActionSheet((android.app.Activity) base);
+                        } else {
+                            HerFeedGestures.showXRayDialog(ctx, HerTokDownloader.findByAid(info.aid));
+                        }
+                    })
                     .setPositiveButton("OK", null)
                     .show();
         } catch (Throwable ignored) {

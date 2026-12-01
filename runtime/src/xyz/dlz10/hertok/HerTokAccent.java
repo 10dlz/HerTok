@@ -1,7 +1,5 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
@@ -14,9 +12,7 @@ import android.view.Window;
 import java.lang.reflect.Field;
 
 /**
- * Material You 3 app-wide Accent engine: remaps TikTok crimson/pink constants (#FE2C55 / #EA284E)
- * cleanly to the active HerTokTheme primaryAccent while preserving alpha, and harmonizes Activity
- * system bars (All Rights Reserved, @dlz10.xyz).
+ * Dynamic accent color mapping across icons, switches, dialogs, and system bars.
  */
 public final class HerTokAccent {
     private static final int TIKTOK_PINK = 0xFFFE2C55;

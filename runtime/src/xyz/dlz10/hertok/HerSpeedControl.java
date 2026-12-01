@@ -1,7 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -9,9 +7,8 @@ import android.os.SystemClock;
 import java.lang.reflect.Method;
 
 /**
- * Clean-room playback speed controller supporting custom hold-to-speed multipliers
- * (1.5x..4.0x via EdgeSpeedupAssem), default feed speed, and percentage seeking
- * (All Rights Reserved, @dlz10.xyz).
+ * Playback speed controller supporting custom hold-to-speed multipliers
+ * (1.5x..4.0x via EdgeSpeedupAssem), default feed speed, and percentage seeking.
  */
 public final class HerSpeedControl {
     private static volatile String sLastAppliedAid = "";

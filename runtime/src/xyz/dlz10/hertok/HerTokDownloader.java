@@ -1,13 +1,13 @@
 /*
  * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
- * SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
- * Source-available for viewing and analysis only; see LICENSE.
  */
 package xyz.dlz10.hertok;
 
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -15,18 +15,30 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.view.PixelCopy;
+import android.view.Surface;
+import android.view.SurfaceView;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Toast;
 import com.ss.android.ugc.aweme.base.model.UrlModel;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
+import com.ss.android.ugc.aweme.feed.model.AwemeStatistics;
+import com.ss.android.ugc.aweme.feed.model.PhotoModeImageInfo;
+import com.ss.android.ugc.aweme.feed.model.PhotoModeImageUrlModel;
 import com.ss.android.ugc.aweme.feed.model.Video;
 import com.ss.android.ugc.aweme.feed.model.VideoUrlModel;
 import com.ss.android.ugc.aweme.music.model.Music;
 import com.ss.android.ugc.aweme.profile.model.User;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
@@ -38,8 +50,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Watermark-free media stream tracker and MediaStore saver (hertok_* -> Movies/HerTok, Pictures/HerTok, Music/HerTok).
- * (All Rights Reserved, @dlz10.xyz)
+ * Watermark-free video, MP3 audio, batch photo-mode downloader, clean frame capture, and X-Ray metadata index.
  */
 public final class HerTokDownloader {
     public static final String FILE_PREFIX = "hertok_";
@@ -48,17 +59,52 @@ public final class HerTokDownloader {
     public static final class CapturedMedia {
         public final String aid;
         public final String author;
+        public final String handle;
         public final String title;
         public final String videoUrl;
         public final String audioUrl;
+        public final String coverUrl;
+        public final List<String> photoUrls;
+        public final int durationSec;
+        public final int width;
+        public final int height;
+        public final long likes;
+        public final long comments;
+        public final long createdSec;
+        public final String regionIso;
         public final long capturedAtMs;
 
-        CapturedMedia(String aid, String author, String title, String videoUrl, String audioUrl) {
+        CapturedMedia(
+                String aid,
+                String author,
+                String handle,
+                String title,
+                String videoUrl,
+                String audioUrl,
+                String coverUrl,
+                List<String> photoUrls,
+                int durationSec,
+                int width,
+                int height,
+                long likes,
+                long comments,
+                long createdSec,
+                String regionIso) {
             this.aid = aid;
             this.author = author;
+            this.handle = handle == null ? "" : handle;
             this.title = title;
             this.videoUrl = videoUrl;
             this.audioUrl = audioUrl;
+            this.coverUrl = coverUrl == null ? "" : coverUrl;
+            this.photoUrls = photoUrls == null ? Collections.emptyList() : Collections.unmodifiableList(photoUrls);
+            this.durationSec = durationSec;
+            this.width = width;
+            this.height = height;
+            this.likes = likes;
+            this.comments = comments;
+            this.createdSec = createdSec;
+            this.regionIso = regionIso == null ? "" : regionIso;
             this.capturedAtMs = System.currentTimeMillis();
         }
     }
@@ -67,7 +113,7 @@ public final class HerTokDownloader {
         void onResult(boolean ok, String message);
     }
 
-    private static final int MAX_CACHE = 32;
+    private static final int MAX_CACHE = 40;
     private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
@@ -89,23 +135,72 @@ public final class HerTokDownloader {
             String aid = safeStr(aweme.getAid());
             if (aid.isEmpty()) aid = String.valueOf(System.currentTimeMillis());
             String author = "user";
+            String handle = "";
             User u = aweme.getAuthor();
             if (u != null) {
-                String handle = safeStr(u.getUniqueId());
-                if (handle.isEmpty()) handle = safeStr(u.getNickname());
+                handle = safeStr(HerTokBadges.stripMarkers(u.getUniqueId()));
+                String nick = safeStr(HerTokBadges.stripMarkers(u.getNickname()));
                 if (!handle.isEmpty()) author = sanitizeSlug(handle);
+                else if (!nick.isEmpty()) author = sanitizeSlug(nick);
             }
             String desc = safeStr(aweme.getDesc());
-            HerSponsorSkip.indexCaption(aid, desc);
-            String vUrl = extractBestVideoUrl(aweme.getVideo());
+            HerSegmentSkip.indexCaption(aid, desc);
+            Video vid = aweme.getVideo();
+            String vUrl = extractBestVideoUrl(vid);
             String aUrl = extractMusicUrl(aweme.getMusic());
-            if (!vUrl.isEmpty() || !aUrl.isEmpty()) {
-                CapturedMedia item = new CapturedMedia(aid, author, desc, vUrl, aUrl);
+            String cover = vid != null ? firstUrl(vid.getCover()) : "";
+            int durSec = 0;
+            int w = 0;
+            int h = 0;
+            if (vid != null) {
+                int rawDur = vid.getDuration();
+                durSec = rawDur > 1000 ? Math.round(rawDur / 1000f) : rawDur;
+                w = vid.getWidth();
+                h = vid.getHeight();
+            }
+            long likes = 0L;
+            long cmts = 0L;
+            try {
+                AwemeStatistics st = aweme.getStatistics();
+                if (st != null) {
+                    likes = st.getDiggCount();
+                    cmts = st.getCommentCount();
+                }
+            } catch (Throwable ignored) {
+            }
+            long ct = aweme.getCreateTime();
+            if (ct > 100000000000L) ct /= 1000L;
+
+            List<String> photos = extractPhotoUrls(aweme.getPhotoModeImageInfo());
+            String region = "";
+            try {
+                Method m = aweme.getClass().getMethod("getRegion");
+                Object reg = m.invoke(aweme);
+                if (reg instanceof String) region = ((String) reg).trim();
+            } catch (Throwable ignored) {
+            }
+
+            if (!vUrl.isEmpty() || !aUrl.isEmpty() || !photos.isEmpty()) {
+                CapturedMedia item = new CapturedMedia(
+                        aid, author, handle, desc, vUrl, aUrl, cover, photos, durSec, w, h, likes, cmts, ct, region);
                 RECENT_MEDIA.put(aid, item);
                 sLatest = item;
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    public static void markAidActive(String aid) {
+        if (aid == null || aid.isEmpty()) return;
+        CapturedMedia m = RECENT_MEDIA.get(aid);
+        if (m != null) {
+            sLatest = m;
+            HerTokHistory.recordWatched(m);
+        }
+    }
+
+    public static CapturedMedia findByAid(String aid) {
+        return aid == null ? null : RECENT_MEDIA.get(aid);
     }
 
     public static void observeVideoStream(Video video, VideoUrlModel urlModel) {
@@ -116,15 +211,48 @@ public final class HerTokDownloader {
             if (vUrl.isEmpty()) return;
             String key = "vid_" + Integer.toHexString(System.identityHashCode(video));
             CapturedMedia prev = sLatest;
-            String aid = (prev != null && vUrl.equals(prev.videoUrl)) ? prev.aid : key;
-            String author = (prev != null && vUrl.equals(prev.videoUrl)) ? prev.author : "feed";
-            String title = (prev != null && vUrl.equals(prev.videoUrl)) ? prev.title : "Видео из ленты";
-            String audio = (prev != null) ? prev.audioUrl : "";
-            CapturedMedia item = new CapturedMedia(aid, author, title, vUrl, audio);
+            boolean same = prev != null && vUrl.equals(prev.videoUrl);
+            if (same) return;
+            int rawDur = video.getDuration();
+            int durSec = rawDur > 1000 ? Math.round(rawDur / 1000f) : rawDur;
+            CapturedMedia item = new CapturedMedia(
+                    prev != null ? prev.aid : key,
+                    prev != null ? prev.author : "feed",
+                    prev != null ? prev.handle : "",
+                    prev != null ? prev.title : "Видео из ленты",
+                    vUrl,
+                    prev != null ? prev.audioUrl : "",
+                    firstUrl(video.getCover()),
+                    prev != null ? prev.photoUrls : Collections.emptyList(),
+                    durSec > 0 ? durSec : (prev != null ? prev.durationSec : 0),
+                    video.getWidth(),
+                    video.getHeight(),
+                    prev != null ? prev.likes : 0L,
+                    prev != null ? prev.comments : 0L,
+                    prev != null ? prev.createdSec : 0L,
+                    prev != null ? prev.regionIso : "");
             RECENT_MEDIA.put(key, item);
             sLatest = item;
         } catch (Throwable ignored) {
         }
+    }
+
+    private static List<String> extractPhotoUrls(PhotoModeImageInfo info) {
+        List<String> out = new ArrayList<>();
+        if (info == null) return out;
+        try {
+            List<PhotoModeImageUrlModel> imgs = info.getImageList();
+            if (imgs == null) return out;
+            for (PhotoModeImageUrlModel m : imgs) {
+                if (m == null) continue;
+                String u = firstUrl(m.displayImageNoWatermark);
+                if (u.isEmpty()) u = firstUrl(m.userWatermarkImage);
+                if (u.isEmpty()) u = firstUrl(m.ownerWatermarkImage);
+                if (!u.isEmpty()) out.add(u);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
     }
 
     public static List<CapturedMedia> getRecentMedia() {
@@ -163,97 +291,186 @@ public final class HerTokDownloader {
     }
 
     public static void downloadMediaAsync(
-            Context ctx,
-            String urlStr,
-            boolean isAudio,
-            String slug,
-            DownloadCallback callback) {
+            Context ctx, String urlStr, boolean isAudio, String slug, DownloadCallback callback) {
         enqueueDownload(ctx, urlStr, isAudio, false, slug, callback);
     }
 
-    public static void downloadImageAsync(
-            Context ctx,
-            String urlStr,
-            String slug,
-            DownloadCallback callback) {
+    public static void downloadImageAsync(Context ctx, String urlStr, String slug, DownloadCallback callback) {
         enqueueDownload(ctx, urlStr, false, true, slug, callback);
     }
 
+    public static void downloadAllPhotosAsync(Context ctx, CapturedMedia media, DownloadCallback callback) {
+        if (ctx == null || media == null || media.photoUrls.isEmpty()) {
+            notifyResult(ctx, callback, false, "В этом посте нет фото-слайдшоу");
+            return;
+        }
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        IO_EXEC.execute(() -> {
+            int okCnt = 0;
+            int total = media.photoUrls.size();
+            for (int i = 0; i < total; i++) {
+                String u = media.photoUrls.get(i);
+                try {
+                    String slug = (media.author.isEmpty() ? "slide" : media.author) + "_p" + (i + 1);
+                    if (downloadSingleSync(app, u, false, true, slug) != null) okCnt++;
+                } catch (Throwable ignored) {
+                }
+            }
+            notifyResult(app, callback, okCnt > 0, "Сохранено фото: " + okCnt + "/" + total + " в Pictures/HerTok");
+        });
+    }
+
+    public static void captureCleanFrameAsync(Activity act, DownloadCallback callback) {
+        if (act == null || act.isFinishing()) return;
+        View root = act.findViewById(android.R.id.content);
+        if (!(root instanceof ViewGroup)) return;
+        View render = findVideoSurface((ViewGroup) root, 0);
+        if (render instanceof TextureView) {
+            Bitmap bmp = ((TextureView) render).getBitmap();
+            if (bmp != null) {
+                saveBitmapAsync(act, bmp, callback);
+                return;
+            }
+        } else if (render instanceof SurfaceView && Build.VERSION.SDK_INT >= 24) {
+            Api24Frame.capture((SurfaceView) render, bmp -> {
+                if (bmp != null) {
+                    saveBitmapAsync(act, bmp, callback);
+                } else {
+                    fallbackCoverScreenshot(act, callback);
+                }
+            });
+            return;
+        }
+        fallbackCoverScreenshot(act, callback);
+    }
+
+    private static void fallbackCoverScreenshot(Context ctx, DownloadCallback callback) {
+        CapturedMedia m = sLatest;
+        if (m != null && !m.coverUrl.isEmpty()) {
+            downloadImageAsync(ctx, m.coverUrl, (m.author.isEmpty() ? "frame" : m.author) + "_cover", callback);
+        } else {
+            notifyResult(ctx, callback, false, "Видеокадр не найден — открой ролик");
+        }
+    }
+
+    private static void saveBitmapAsync(Context ctx, Bitmap bmp, DownloadCallback cb) {
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        IO_EXEC.execute(() -> {
+            try {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, bos);
+                bmp.recycle();
+                String slug = FILE_PREFIX + "frame_" + (System.currentTimeMillis() % 100000L) + ".png";
+                String saved = writeToPublicMedia(app, new ByteArrayInputStream(bos.toByteArray()), slug, "image/png", false, true);
+                notifyResult(app, cb, true, "Кадр сохранён: " + saved);
+            } catch (Throwable t) {
+                notifyResult(app, cb, false, "Ошибка кадра: " + t.getMessage());
+            }
+        });
+    }
+
+    private static View findVideoSurface(ViewGroup vg, int depth) {
+        if (vg == null || depth > 20 || vg.getVisibility() != View.VISIBLE) return null;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View c = vg.getChildAt(i);
+            if ((c instanceof TextureView || c instanceof SurfaceView)
+                    && c.getVisibility() == View.VISIBLE && c.getWidth() > 200 && c.getHeight() > 200) {
+                return c;
+            }
+            if (c instanceof ViewGroup) {
+                View found = findVideoSurface((ViewGroup) c, depth + 1);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private interface BitmapCb {
+        void onDone(Bitmap bmp);
+    }
+
+    private static final class Api24Frame {
+        static void capture(SurfaceView sv, BitmapCb cb) {
+            try {
+                Surface s = sv.getHolder().getSurface();
+                if (s == null || !s.isValid() || sv.getWidth() <= 0 || sv.getHeight() <= 0) {
+                    cb.onDone(null);
+                    return;
+                }
+                Bitmap bmp = Bitmap.createBitmap(sv.getWidth(), sv.getHeight(), Bitmap.Config.ARGB_8888);
+                PixelCopy.request(sv, bmp, res -> cb.onDone(res == PixelCopy.SUCCESS ? bmp : null), MAIN);
+            } catch (Throwable ignored) {
+                cb.onDone(null);
+            }
+        }
+    }
+
     private static void enqueueDownload(
-            Context ctx,
-            String urlStr,
-            boolean isAudio,
-            boolean isImage,
-            String slug,
-            DownloadCallback callback) {
+            Context ctx, String urlStr, boolean isAudio, boolean isImage, String slug, DownloadCallback callback) {
         if (ctx == null || urlStr == null || urlStr.isEmpty()) {
             notifyResult(ctx, callback, false, "Поток медиа ещё не захвачен");
             return;
         }
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
         IO_EXEC.execute(() -> {
-            HttpURLConnection conn = null;
             try {
-                URL url = new URL(urlStr);
-                conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) HerTok/2.0");
-                int code = conn.getResponseCode();
-                if (code < 200 || code >= 400) {
-                    notifyResult(app, callback, false, "HTTP " + code);
-                    return;
-                }
-
-                String ctype = conn.getContentType();
-                String ext;
-                String mime;
-                if (isAudio) {
-                    ext = ".mp3";
-                    mime = "audio/mpeg";
-                } else if (isImage) {
-                    String low = ((ctype != null ? ctype : "") + " " + urlStr).toLowerCase();
-                    if (low.contains("webp")) {
-                        ext = ".webp";
-                        mime = "image/webp";
-                    } else if (low.contains("gif")) {
-                        ext = ".gif";
-                        mime = "image/gif";
-                    } else if (low.contains("png")) {
-                        ext = ".png";
-                        mime = "image/png";
-                    } else {
-                        ext = ".jpg";
-                        mime = "image/jpeg";
-                    }
-                } else {
-                    ext = ".mp4";
-                    mime = "video/mp4";
-                }
-                String cleanSlug = sanitizeSlug(slug);
-                if (cleanSlug.isEmpty()) cleanSlug = String.valueOf(System.currentTimeMillis() / 1000L);
-                String fileName = FILE_PREFIX + cleanSlug + "_" + (System.currentTimeMillis() % 100000L) + ext;
-
-                try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
-                    String savedDesc = writeToPublicMedia(app, in, fileName, mime, isAudio, isImage);
+                String savedDesc = downloadSingleSync(app, urlStr, isAudio, isImage, slug);
+                if (savedDesc != null) {
                     notifyResult(app, callback, true, "Сохранено: " + savedDesc);
+                } else {
+                    notifyResult(app, callback, false, "Не удалось скачать медиа");
                 }
             } catch (Throwable t) {
                 notifyResult(app, callback, false, "Ошибка: " + t.getMessage());
-            } finally {
-                if (conn != null) conn.disconnect();
             }
         });
     }
 
+    private static String downloadSingleSync(
+            Context app, String urlStr, boolean isAudio, boolean isImage, String slug) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(urlStr);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) HerTok/2.1");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 400) {
+                throw new RuntimeException("HTTP " + code);
+            }
+
+            String ctype = conn.getContentType();
+            String ext;
+            String mime;
+            if (isAudio) {
+                ext = ".mp3";
+                mime = "audio/mpeg";
+            } else if (isImage) {
+                String low = ((ctype != null ? ctype : "") + " " + urlStr).toLowerCase();
+                if (low.contains("webp")) { ext = ".webp"; mime = "image/webp"; }
+                else if (low.contains("gif")) { ext = ".gif"; mime = "image/gif"; }
+                else if (low.contains("png")) { ext = ".png"; mime = "image/png"; }
+                else { ext = ".jpg"; mime = "image/jpeg"; }
+            } else {
+                ext = ".mp4";
+                mime = "video/mp4";
+            }
+            String cleanSlug = sanitizeSlug(slug);
+            if (cleanSlug.isEmpty()) cleanSlug = String.valueOf(System.currentTimeMillis() / 1000L);
+            String fileName = FILE_PREFIX + cleanSlug + "_" + (System.currentTimeMillis() % 100000L) + ext;
+
+            try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
+                return writeToPublicMedia(app, in, fileName, mime, isAudio, isImage);
+            }
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     private static String writeToPublicMedia(
-            Context ctx,
-            InputStream in,
-            String fileName,
-            String mime,
-            boolean isAudio,
-            boolean isImage) throws Exception {
+            Context ctx, InputStream in, String fileName, String mime, boolean isAudio, boolean isImage) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = ctx.getContentResolver();
             Uri collection;
@@ -298,7 +515,7 @@ public final class HerTokDownloader {
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
             copyStream(in, fos);
         }
-        MediaScannerConnection.scanFile(ctx, new String[] {outFile.getAbsolutePath()}, new String[] {mime}, null);
+        MediaScannerConnection.scanFile(ctx, new String[]{outFile.getAbsolutePath()}, new String[]{mime}, null);
         return outFile.getAbsolutePath();
     }
 

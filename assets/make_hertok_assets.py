@@ -1,8 +1,6 @@
 # Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-HerTok-AllRightsReserved-ReadOnly
-# Source-available for viewing and analysis only; see LICENSE.
 
-"""HerTok icon & adaptive asset generator matching HerMax Material You 3 Duotone branding (#4D2F8B / #F3ECFF)."""
+"""HerTok launcher icon generator (#4D2F8B / #F3ECFF)."""
 
 from __future__ import annotations
 
@@ -14,10 +12,10 @@ from PIL import Image, ImageDraw
 OUT_DIR = Path(__file__).resolve().parent
 
 BG_VIOLET = (0x4D, 0x2F, 0x8B, 255)
-SCALLOP_LAVENDER = (0xF3, 0xEC, 0xFF, 255)
+EMBLEM_LAVENDER = (0xF3, 0xEC, 0xFF, 255)
 
-# Exact 10-lobe scalloped badge & centered music note polygon points in 108x108 viewport
-SCALLOP_PTS_108 = [
+# HerTok emblem & centered music note polygon points in 108x108 viewport
+MEDALLION_PTS_108 = [
     (54.00, 23.20), (55.59, 23.67), (57.05, 24.97), (58.31, 26.76), (59.40, 28.60), (60.42, 30.06),
     (61.53, 30.84), (62.88, 30.86), (64.56, 30.28), (66.52, 29.43), (68.59, 28.72), (70.54, 28.53),
     (72.10, 29.08), (73.11, 30.40), (73.53, 32.31), (73.50, 34.50), (73.30, 36.63), (73.26, 38.40),
@@ -70,19 +68,18 @@ def _scale_pts(pts: list[tuple[float, float]], size: float, zoom: float = 1.0) -
 
 
 def render_icon(size: int = 512, adaptive_fg: bool = False) -> Image.Image:
-    """Render 4x supersampled classic HerTok violet scalloped note icon (#4D2F8B + #F3ECFF)."""
+    """Render 4x supersampled HerTok violet note icon (#4D2F8B + #F3ECFF)."""
     ss = size * 4
     img = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
     if not adaptive_fg:
-        # Rounded squircle icon fill matching ic_launcher-512 / HerTok banner
         draw.rounded_rectangle((0, 0, ss - 1, ss - 1), radius=ss * 0.22, fill=BG_VIOLET)
         zoom = 1.18
     else:
         zoom = 1.0
 
-    draw.polygon(_scale_pts(SCALLOP_PTS_108, ss, zoom), fill=SCALLOP_LAVENDER)
+    draw.polygon(_scale_pts(MEDALLION_PTS_108, ss, zoom), fill=EMBLEM_LAVENDER)
     draw.polygon(_scale_pts(NOTE_BOWL_PTS_108, ss, zoom), fill=BG_VIOLET)
     draw.polygon(_scale_pts(NOTE_STEM_PTS_108, ss, zoom), fill=BG_VIOLET)
     return img.resize((size, size), Image.Resampling.LANCZOS)
