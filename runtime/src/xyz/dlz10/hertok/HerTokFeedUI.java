@@ -3,19 +3,20 @@
  */
 package xyz.dlz10.hertok;
 
+import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.graphics.Color;
 import android.graphics.Outline;
-import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
@@ -23,22 +24,20 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
-import java.util.Arrays;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
-import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Feed UI enhancements: post publication dates in TikTok's postTimeView slot
- * (with country flag badge, details & X-Ray action menu), Zen right-rail visibility,
- * and cover-guarded rounded grid card outlines.
+ * Улучшения ленты HerTok:
+ * - Событийная привязка даты публикации и флага страны прямо к карточке видео (с открытием меню X-Ray).
+ * - Выборочное скрытие правой панели кнопок (Zen-режим и отдельные слоты).
+ * - Скругление превью-карточек сетки (8dp).
  */
 public final class HerTokFeedUI {
     public static final int SLOT_DIGG = 1;
@@ -47,79 +46,44 @@ public final class HerTokFeedUI {
     public static final int SLOT_SHARE = 4;
 
     private static final int NATIVE_DATE_VIEW_ID = 0x7f0a93a5;
-    private static final int CELL_AID_TAG = 0x7e0d0334;
-    private static final int CELL_INFO_TAG = 0x7e0d0335;
-    private static final float COVER_RADIUS_DP = 8f;
+    private static final int TAG_DATE_BINDER = 0x48544442;
+    private static final int TAG_RAIL_SLOT = 0x4854524C;
+    private static final int TAG_FALLBACK_PILL = 0x48544650;
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final WeakHashMap<View, Integer> ATTACHED_RAIL = new WeakHashMap<>();
-    private static final Map<String, Method> REFLECT_METHODS = new HashMap<>();
-    private static final Set<String> REFLECT_ABSENT = new HashSet<>();
-    private static final Set<String> ISO_COUNTRIES = new HashSet<>(Arrays.asList(Locale.getISOCountries()));
+    private static final Map<String, Method> METHOD_CACHE = new ConcurrentHashMap<>();
+    private static final Set<String> KNOWN_ISO = new HashSet<>();
+    private static final LinkedHashMap<String, PostMeta> META_LRU = new LinkedHashMap<>(48, 0.75f, true);
+    private static final LinkedHashMap<String, WeakReference<View>> CELL_BY_AID = new LinkedHashMap<>(32, 0.75f, true);
 
-    private static volatile int sCoverViewId = 0;
+    private static volatile int sCoverResId = 0;
 
-    // Non-destructive DateOverlay state
-    private static WeakReference<View> sSourceCell = new WeakReference<>(null);
-    private static WeakReference<View> sWatchedRoot = new WeakReference<>(null);
-    private static WeakReference<TextView> sDateLabel = new WeakReference<>(null);
-    private static WeakReference<ViewTreeObserver> sTreeRef = new WeakReference<>(null);
-    private static ViewTreeObserver.OnPreDrawListener sPreDraw;
-    private static WeakReference<ViewGroup> sFallbackParent = new WeakReference<>(null);
-    private static WeakReference<TextView> sFallbackView = new WeakReference<>(null);
-    private static int sFallbackBottomPad;
-
-    private static String sSelectedAid = "";
-    private static String sCurrentDateText;
-    private static DateDetails sSelectedDetails;
-    private static CharSequence sOrigText;
-    private static float sOrigAlpha;
-    private static int sOrigVis;
-    private static boolean sOrigClickable;
-    private static boolean sApplied;
-    private static boolean sClickHooked;
-    private static long sLastSearchAt;
-    private static long sLastChosenAt;
-    private static long sPanelCheckedAt;
-    private static boolean sPanelWasOpen;
-    private static WeakReference<View> sPanelRoot = new WeakReference<>(null);
-
-    private static final LinkedHashMap<String, WeakReference<View>> AUTHOR_ROWS = new LinkedHashMap<>();
-    private static final LinkedHashMap<WeakReference<View>, String> CANDIDATE_ROWS = new LinkedHashMap<>();
-
-    private HerTokFeedUI() {}
-
-    private static final class DateDetails {
-        final long epochSec;
-        final String aid;
-        final String author;
-        final String handle;
-        final String countryIso;
-
-        DateDetails(long epochSec, String aid, String author, String handle, String countryIso) {
-            this.epochSec = epochSec;
-            this.aid = aid == null ? "" : aid;
-            this.author = author == null ? "" : author;
-            this.handle = handle == null ? "" : handle;
-            this.countryIso = countryIso == null ? "" : countryIso;
-        }
-
-        static DateDetails fromPost(Object post) {
-            if (post == null) return null;
-            long sec = reflectNumber(reflectGet(post, "getCreateTime"));
-            if (sec > 100000000000L) sec /= 1000L;
-            if (sec < 1000000000L) return null;
-            Object author = reflectGet(post, "getAuthor");
-            return new DateDetails(
-                    sec,
-                    reflectString(reflectGet(post, "getAid")),
-                    reflectString(reflectGet(author, "getNickname")),
-                    reflectString(reflectGet(author, "getUniqueId")),
-                    extractRegionIso(post));
+    static {
+        for (String iso : Locale.getISOCountries()) {
+            KNOWN_ISO.add(iso.toUpperCase(Locale.ROOT));
         }
     }
 
-    /** Legacy helper kept compatible: never mutates caption spans. */
+    private HerTokFeedUI() {}
+
+    private static final class PostMeta {
+        final String aid;
+        final long epochSec;
+        final String author;
+        final String handle;
+        final String regionIso;
+        final String shortLabel;
+
+        PostMeta(String aid, long epochSec, String author, String handle, String regionIso, String shortLabel) {
+            this.aid = aid;
+            this.epochSec = epochSec;
+            this.author = author;
+            this.handle = handle;
+            this.regionIso = regionIso;
+            this.shortLabel = shortLabel;
+        }
+    }
+
     public static String formatDescWithDate(Aweme aweme) {
         if (aweme == null) return null;
         try {
@@ -132,25 +96,22 @@ public final class HerTokFeedUI {
     public static void bindAuthorDate(Object holder) {
         if (holder == null) return;
         try {
-            Object params = resolveItemParams(holder);
-            Object post = reflectGet(params, "getAweme");
-            final String aid = reflectString(reflectGet(post, "getAid"));
-            Object content = reflectGet(holder, "getContentView");
-            if (aid.isEmpty() || !(content instanceof View)) return;
-            final View view = (View) content;
-            final String label = formatFlaggedDate(post, reflectNumber(reflectGet(post, "getCreateTime")));
-            final DateDetails details = DateDetails.fromPost(post);
+            Object itemParams = resolveAssemPayload(holder);
+            Object post = callZero(itemParams, "getAweme");
+            Object rootView = callZero(holder, "getContentView");
+            if (!(rootView instanceof View) || post == null) return;
+            PostMeta meta = buildAndCacheMeta(post);
+            if (meta == null) return;
+
+            final View cell = (View) rootView;
             MAIN.post(() -> {
-                view.setTag(CELL_AID_TAG, aid);
-                view.setTag(CELL_INFO_TAG, details);
-                AUTHOR_ROWS.put(aid, new WeakReference<>(view));
-                while (AUTHOR_ROWS.size() > 32) {
-                    AUTHOR_ROWS.remove(AUTHOR_ROWS.keySet().iterator().next());
+                synchronized (CELL_BY_AID) {
+                    CELL_BY_AID.put(meta.aid, new WeakReference<>(cell));
+                    if (CELL_BY_AID.size() > 36) {
+                        CELL_BY_AID.remove(CELL_BY_AID.keySet().iterator().next());
+                    }
                 }
-                registerDateCandidate(view, label);
-                if (aid.equals(sSelectedAid) && view.isShown()) {
-                    bindDateView(view, label);
-                }
+                attachMetaToCell(cell, meta);
             });
         } catch (Throwable ignored) {
         }
@@ -159,291 +120,151 @@ public final class HerTokFeedUI {
     public static void bindPostDate(Object holder, Object post) {
         if (holder == null || post == null) return;
         try {
-            Object content = reflectGet(holder, "getContentView");
-            if (!(content instanceof View)) return;
-            final View fallbackCell = (View) content;
-            final String aid = reflectString(reflectGet(post, "getAid"));
-            final String label = formatFlaggedDate(post, reflectNumber(reflectGet(post, "getCreateTime")));
-            final DateDetails details = DateDetails.fromPost(post);
+            PostMeta meta = buildAndCacheMeta(post);
+            Object fallbackView = callZero(holder, "getContentView");
             MAIN.post(() -> {
-                sSelectedAid = aid;
-                sSelectedDetails = details;
-                WeakReference<View> saved = AUTHOR_ROWS.get(aid);
-                View authorRow = saved == null ? null : saved.get();
-                boolean useAuthor = authorRow != null
-                        && aid.equals(authorRow.getTag(CELL_AID_TAG))
-                        && authorRow.isAttachedToWindow()
-                        && authorRow.isShown();
-                bindDateView(useAuthor ? authorRow : fallbackCell, label);
+                View target = null;
+                if (meta != null) {
+                    synchronized (CELL_BY_AID) {
+                        WeakReference<View> ref = CELL_BY_AID.get(meta.aid);
+                        if (ref != null) {
+                            View candidate = ref.get();
+                            if (candidate != null && candidate.isAttachedToWindow()) target = candidate;
+                        }
+                    }
+                }
+                if (target == null && fallbackView instanceof View) {
+                    target = (View) fallbackView;
+                }
+                if (target != null && meta != null) {
+                    attachMetaToCell(target, meta);
+                }
             });
         } catch (Throwable ignored) {
         }
     }
 
-    private static void registerDateCandidate(View view, String text) {
-        if (view == null || text == null) return;
-        Iterator<WeakReference<View>> it = CANDIDATE_ROWS.keySet().iterator();
-        while (it.hasNext()) {
-            View old = it.next().get();
-            if (old == null || old == view) it.remove();
-        }
-        CANDIDATE_ROWS.put(new WeakReference<>(view), text);
-        while (CANDIDATE_ROWS.size() > 32) {
-            CANDIDATE_ROWS.remove(CANDIDATE_ROWS.keySet().iterator().next());
-        }
-        Rect rect = new Rect();
-        if (view.isShown() && view.getGlobalVisibleRect(rect)) {
-            bindDateView(view, text);
-        } else if (sSourceCell.get() == null) {
-            sSourceCell = new WeakReference<>(view);
-            sCurrentDateText = text;
-            attachRootObserver(view.getRootView());
+    private static void attachMetaToCell(View cell, PostMeta meta) {
+        if (cell == null || meta == null) return;
+        cell.setTag(TAG_DATE_BINDER, meta);
+        syncDateVisuals(cell, meta);
+
+        // Attach once per cell so layout passes refresh the label without any global PreDraw loop
+        if (cell.getTag(TAG_FALLBACK_PILL) == null) {
+            cell.setTag(TAG_FALLBACK_PILL, Boolean.TRUE);
+            cell.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                Object tag = v.getTag(TAG_DATE_BINDER);
+                if (tag instanceof PostMeta) {
+                    syncDateVisuals(v, (PostMeta) tag);
+                }
+            });
         }
     }
 
-    private static void bindDateView(View cell, String text) {
-        detachDateObserver();
-        sSourceCell = new WeakReference<>(cell);
-        sCurrentDateText = text;
-        sLastSearchAt = 0L;
-        if (cell == null || text == null) return;
-        cell.post(() -> {
-            if (sSourceCell.get() == cell) {
-                attachRootObserver(cell.getRootView());
-            }
-        });
-    }
-
-    private static void attachRootObserver(View root) {
-        View cell = sSourceCell.get();
-        if (cell == null || sCurrentDateText == null || root == null || cell.getRootView() != root) return;
-        ViewTreeObserver vto = root.getViewTreeObserver();
-        if (vto != null && vto.isAlive() && (vto != sTreeRef.get() || sPreDraw == null)) {
-            ViewTreeObserver old = sTreeRef.get();
-            if (old != null && old.isAlive() && sPreDraw != null) {
-                old.removeOnPreDrawListener(sPreDraw);
-            }
-            sWatchedRoot = new WeakReference<>(root);
-            sTreeRef = new WeakReference<>(vto);
-            sPreDraw = () -> {
-                refreshDateOverlay();
-                return true;
-            };
-            vto.addOnPreDrawListener(sPreDraw);
-        }
-        TextView found = findNativeDateLabel(cell);
-        TextView current = sDateLabel.get();
-        if (found != current) {
-            if (current != null) restoreLabel(current);
-            sDateLabel = new WeakReference<>(null);
-            sLastSearchAt = 0L;
-        }
-        refreshDateOverlay();
-    }
-
-    private static void chooseBestCandidate() {
-        long now = SystemClock.uptimeMillis();
-        if (now - sLastChosenAt < 250L) return;
-        sLastChosenAt = now;
-        View root = sWatchedRoot.get();
-        if (root == null) return;
-        Rect rect = new Rect();
-        View best = null;
-        String bestText = null;
-        int maxArea = 0;
-        for (Map.Entry<WeakReference<View>, String> e : CANDIDATE_ROWS.entrySet()) {
-            View v = e.getKey().get();
-            if (v == null || v.getRootView() != root || !v.isShown() || !v.isAttachedToWindow()) continue;
-            if (!v.getGlobalVisibleRect(rect)) continue;
-            int area = rect.width() * rect.height();
-            if (area > maxArea) {
-                maxArea = area;
-                best = v;
-                bestText = e.getValue();
-            }
-        }
-        if (best != null && best != sSourceCell.get()) {
-            TextView old = sDateLabel.get();
-            if (old != null) restoreLabel(old);
-            removeFallbackLabel();
-            sDateLabel = new WeakReference<>(null);
-            sSourceCell = new WeakReference<>(best);
-            sCurrentDateText = bestText;
-            sLastSearchAt = 0L;
-        }
-    }
-
-    private static void refreshDateOverlay() {
+    private static void syncDateVisuals(View cell, PostMeta meta) {
+        TextView nativeSlot = locateNativeDateTextView(cell);
         if (!HerTokConfig.isShowDates()) {
-            TextView old = sDateLabel.get();
-            if (old != null) restoreLabel(old);
-            if (sFallbackView.get() != null) {
-                removeFallbackLabel();
-                sDateLabel = new WeakReference<>(null);
+            if (nativeSlot != null && nativeSlot.getVisibility() == View.VISIBLE) {
+                CharSequence cur = nativeSlot.getText();
+                if (cur != null && meta.shortLabel.equals(cur.toString())) {
+                    nativeSlot.setVisibility(View.GONE);
+                }
             }
             return;
         }
-        chooseBestCandidate();
-        View cell = sSourceCell.get();
-        if (cell == null || sCurrentDateText == null) return;
-        TextView row = sDateLabel.get();
-        if (row != null && (!row.isAttachedToWindow() || row.getRootView() != cell.getRootView())) {
-            restoreLabel(row);
-            sDateLabel = new WeakReference<>(null);
-            row = null;
-            sLastSearchAt = 0L;
-        }
-        if (row == null) {
-            long now = SystemClock.uptimeMillis();
-            if (now - sLastSearchAt < 250L) return;
-            sLastSearchAt = now;
-            row = findNativeDateLabel(cell);
-            if (row == null) row = createFallbackLabel(cell);
-            if (row == null) return;
-            sDateLabel = new WeakReference<>(row);
-            sOrigText = row.getText();
-            sOrigAlpha = row.getAlpha();
-            sOrigVis = row.getVisibility();
-            sOrigClickable = row.isClickable();
-        }
-        Object p = row.getParent();
-        View anchor = p instanceof View ? (View) p : cell;
-        boolean show = anchor.isShown() && anchor.isAttachedToWindow() && !isCommentsPanelOpen(cell.getRootView());
-        CharSequence existing = row.getText();
-        if (sApplied && existing != null && !sCurrentDateText.contentEquals(existing)) {
-            sOrigText = existing;
-        }
-        if (existing == null || !sCurrentDateText.contentEquals(existing)) {
-            row.setText(sCurrentDateText);
-        }
-        if (Math.abs(row.getAlpha() - 0.65f) > 0.01f) {
-            row.setAlpha(0.65f);
-        }
-        int nextVis = show ? View.VISIBLE : View.GONE;
-        if (row.getVisibility() != nextVis) {
-            row.setVisibility(nextVis);
-        }
-        sApplied = true;
-        if (!sClickHooked) {
-            final TextView tapTarget = row;
-            tapTarget.setOnClickListener(v -> showFullDateDialog(v, sSourceCell.get()));
-            sClickHooked = true;
+
+        boolean commentsShown = isCommentSheetVisible(cell.getRootView());
+        if (nativeSlot != null) {
+            if (commentsShown) {
+                if (nativeSlot.getVisibility() != View.GONE) nativeSlot.setVisibility(View.GONE);
+                return;
+            }
+            CharSequence cur = nativeSlot.getText();
+            if (cur == null || !meta.shortLabel.equals(cur.toString())) {
+                nativeSlot.setText(meta.shortLabel);
+            }
+            if (nativeSlot.getVisibility() != View.VISIBLE) nativeSlot.setVisibility(View.VISIBLE);
+            if (Math.abs(nativeSlot.getAlpha() - 0.72f) > 0.02f) nativeSlot.setAlpha(0.72f);
+            nativeSlot.setOnClickListener(v -> showPostDetailsDialog(v.getContext(), meta));
+        } else if (cell instanceof FrameLayout && !commentsShown) {
+            mountCornerPill((FrameLayout) cell, meta);
         }
     }
 
-    private static TextView findNativeDateLabel(View start) {
-        View cur = start;
-        for (int depth = 0; cur != null && depth < 20; depth++) {
-            View found = cur.findViewById(NATIVE_DATE_VIEW_ID);
-            if (found instanceof TextView) return (TextView) found;
+    private static void mountCornerPill(FrameLayout cell, PostMeta meta) {
+        TextView pill = null;
+        for (int i = 0; i < cell.getChildCount(); i++) {
+            View ch = cell.getChildAt(i);
+            if (ch instanceof TextView && Boolean.TRUE.equals(ch.getTag(TAG_FALLBACK_PILL))) {
+                pill = (TextView) ch;
+                break;
+            }
+        }
+        if (pill == null) {
+            float d = cell.getResources().getDisplayMetrics().density;
+            pill = new TextView(cell.getContext());
+            pill.setTag(TAG_FALLBACK_PILL, Boolean.TRUE);
+            pill.setTextColor(0xEEFFFFFF);
+            pill.setTextSize(11.5f);
+            pill.setPadding(Math.round(8 * d), Math.round(3 * d), Math.round(8 * d), Math.round(3 * d));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0x66000000);
+            bg.setCornerRadius(10 * d);
+            pill.setBackground(bg);
+
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
+            lp.leftMargin = Math.round(12 * d);
+            lp.bottomMargin = Math.round(62 * d);
+            cell.addView(pill, lp);
+        }
+        if (!meta.shortLabel.equals(pill.getText().toString())) {
+            pill.setText(meta.shortLabel);
+        }
+        pill.setOnClickListener(v -> showPostDetailsDialog(v.getContext(), meta));
+    }
+
+    private static TextView locateNativeDateTextView(View cell) {
+        View cur = cell;
+        for (int step = 0; cur != null && step < 14; step++) {
+            View hit = cur.findViewById(NATIVE_DATE_VIEW_ID);
+            if (hit instanceof TextView) return (TextView) hit;
             Object parent = cur.getParent();
             if (!(parent instanceof View)) break;
-            String cls = parent.getClass().getName();
-            if (cls.contains("RecyclerView") || cls.contains("ViewPager")) break;
+            String pName = parent.getClass().getName();
+            if (pName.contains("ViewPager") || pName.contains("RecyclerView")) break;
             cur = (View) parent;
         }
         return null;
     }
 
-    private static TextView createFallbackLabel(View cell) {
-        if (!(cell instanceof FrameLayout) || cell.getTag(CELL_AID_TAG) == null) return null;
-        if (sFallbackView.get() != null && sFallbackParent.get() == cell) return sFallbackView.get();
-        removeFallbackLabel();
-        FrameLayout group = (FrameLayout) cell;
-        sFallbackBottomPad = group.getPaddingBottom();
-        int height = (int) Math.ceil(16f * group.getResources().getDisplayMetrics().density);
-        group.setPadding(group.getPaddingLeft(), group.getPaddingTop(), group.getPaddingRight(), sFallbackBottomPad + height);
-        TextView tv = new TextView(group.getContext());
-        tv.setTextSize(11f);
-        tv.setTextColor(0xFFFFFFFF);
-        tv.setShadowLayer(2f, 0f, 1f, 0x99000000);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, height);
-        lp.gravity = Gravity.BOTTOM | Gravity.START;
-        lp.leftMargin = group.getPaddingLeft();
-        lp.bottomMargin = sFallbackBottomPad;
-        group.addView(tv, lp);
-        sFallbackView = new WeakReference<>(tv);
-        sFallbackParent = new WeakReference<>(group);
-        return tv;
-    }
-
-    private static void removeFallbackLabel() {
-        ViewGroup group = sFallbackParent.get();
-        TextView tv = sFallbackView.get();
-        if (group != null && tv != null) {
-            group.removeView(tv);
-            group.setPadding(group.getPaddingLeft(), group.getPaddingTop(), group.getPaddingRight(), sFallbackBottomPad);
-        }
-        sFallbackView = new WeakReference<>(null);
-        sFallbackParent = new WeakReference<>(null);
-    }
-
-    private static void restoreLabel(TextView row) {
-        if (sClickHooked) {
-            row.setOnClickListener(null);
-            row.setClickable(sOrigClickable);
-            sClickHooked = false;
-        }
-        if (!sApplied) return;
-        if (sCurrentDateText != null && row.getText() != null && sCurrentDateText.contentEquals(row.getText())) {
-            row.setText(sOrigText);
-        }
-        row.setAlpha(sOrigAlpha);
-        row.setVisibility(sOrigVis);
-        sApplied = false;
-    }
-
-    private static void detachDateObserver() {
-        removeFallbackLabel();
-        TextView row = sDateLabel.get();
-        if (row != null) restoreLabel(row);
-        ViewTreeObserver vto = sTreeRef.get();
-        if (vto != null && sPreDraw != null && vto.isAlive()) {
-            vto.removeOnPreDrawListener(sPreDraw);
-        }
-        sTreeRef = new WeakReference<>(null);
-        sPreDraw = null;
-        sDateLabel = new WeakReference<>(null);
-        sWatchedRoot = new WeakReference<>(null);
-    }
-
-    private static void showFullDateDialog(View anchor, View cell) {
+    private static void showPostDetailsDialog(Context ctx, PostMeta meta) {
+        if (ctx == null || meta == null) return;
         try {
-            Object tag = cell != null ? cell.getTag(CELL_INFO_TAG) : null;
-            DateDetails info = tag instanceof DateDetails ? (DateDetails) tag : sSelectedDetails;
-            if (info == null || anchor == null) return;
-            Context ctx = anchor.getContext();
-            Locale loc = Locale.getDefault();
-            SimpleDateFormat fmt = new SimpleDateFormat("d MMMM yyyy · HH:mm:ss z", loc);
+            SimpleDateFormat fmt = new SimpleDateFormat("d MMMM yyyy · HH:mm:ss z", Locale.getDefault());
             fmt.setTimeZone(TimeZone.getDefault());
             StringBuilder msg = new StringBuilder();
-            msg.append(fmt.format(new Date(info.epochSec * 1000L)));
-            if (!info.author.isEmpty()) {
-                msg.append("\n").append(info.author);
-                if (!info.handle.isEmpty()) msg.append(" (@").append(info.handle).append(")");
+            msg.append(fmt.format(new Date(meta.epochSec * 1000L)));
+            if (!meta.author.isEmpty()) {
+                msg.append("\n").append(meta.author);
+                if (!meta.handle.isEmpty()) msg.append(" (@").append(meta.handle).append(")");
             }
-            if (!info.countryIso.isEmpty()) {
-                msg.append("\n").append(HerTokConfig.flagEmoji(info.countryIso)).append(" ")
-                        .append(HerTokConfig.localizedCountryName(info.countryIso, info.countryIso));
+            if (!meta.regionIso.isEmpty()) {
+                msg.append("\n").append(HerTokConfig.flagEmoji(meta.regionIso)).append(" ")
+                        .append(HerTokConfig.localizedCountryName(meta.regionIso, meta.regionIso));
             }
-            if (!info.aid.isEmpty()) {
-                msg.append("\nID: ").append(info.aid);
-            }
+            if (!meta.aid.isEmpty()) msg.append("\nID: ").append(meta.aid);
+
             new AlertDialog.Builder(ctx)
                     .setTitle("Дата публикации")
                     .setMessage(msg.toString())
                     .setNeutralButton("Меню / X-Ray", (d, w) -> {
-                        android.content.Context base = ctx;
-                        while (base instanceof android.content.ContextWrapper && !(base instanceof android.app.Activity)) {
-                            base = ((android.content.ContextWrapper) base).getBaseContext();
-                        }
-                        if (!info.aid.isEmpty()) {
-                            HerTokDownloader.markAidActive(info.aid);
-                        }
-                        if (base instanceof android.app.Activity) {
-                            HerFeedGestures.showVideoActionSheet((android.app.Activity) base);
+                        if (!meta.aid.isEmpty()) HerTokDownloader.markAidActive(meta.aid);
+                        Activity act = unwrapActivity(ctx);
+                        if (act != null) {
+                            HerFeedGestures.showVideoActionSheet(act);
                         } else {
-                            HerFeedGestures.showXRayDialog(ctx, HerTokDownloader.findByAid(info.aid));
+                            HerFeedGestures.showXRayDialog(ctx, HerTokDownloader.findByAid(meta.aid));
                         }
                     })
                     .setPositiveButton("OK", null)
@@ -452,179 +273,155 @@ public final class HerTokFeedUI {
         }
     }
 
-    private static boolean isCommentsPanelOpen(View root) {
-        long now = SystemClock.uptimeMillis();
-        if (sPanelRoot.get() == root && now - sPanelCheckedAt < 250L) {
-            return sPanelWasOpen;
+    private static PostMeta buildAndCacheMeta(Object post) {
+        String aid = safeStr(callZero(post, "getAid"));
+        long sec = safeNum(callZero(post, "getCreateTime"));
+        if (sec > 100_000_000_000L) sec /= 1000L;
+        if (aid.isEmpty() || sec < 1_000_000_000L) return null;
+
+        synchronized (META_LRU) {
+            PostMeta cached = META_LRU.get(aid);
+            if (cached != null) return cached;
         }
-        sPanelCheckedAt = now;
-        sPanelRoot = new WeakReference<>(root);
-        sPanelWasOpen = scanCommentsOpen(root, 0);
-        return sPanelWasOpen;
+
+        Object author = callZero(post, "getAuthor");
+        String nick = safeStr(callZero(author, "getNickname"));
+        String handle = safeStr(callZero(author, "getUniqueId"));
+        String iso = readPostCountry(post);
+
+        SimpleDateFormat fmt = new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault());
+        fmt.setTimeZone(TimeZone.getDefault());
+        String label = fmt.format(new Date(sec * 1000L));
+        if (!iso.isEmpty()) label = label + " " + HerTokConfig.flagEmoji(iso);
+
+        PostMeta meta = new PostMeta(aid, sec, nick, handle, iso, label);
+        synchronized (META_LRU) {
+            META_LRU.put(aid, meta);
+            if (META_LRU.size() > 64) META_LRU.remove(META_LRU.keySet().iterator().next());
+        }
+        return meta;
     }
 
-    private static boolean scanCommentsOpen(View v, int depth) {
-        if (v == null || !v.isShown() || depth > 32) return false;
-        if (Boolean.TRUE.equals(v.getTag(0x5454434D))) return true;
+    private static String readPostCountry(Object post) {
+        String iso = safeStr(callZero(post, "getRegion"));
+        if (iso.isEmpty()) iso = safeStr(readField(post, "region"));
+        iso = iso.trim().toUpperCase(Locale.ROOT);
+        return KNOWN_ISO.contains(iso) ? iso : "";
+    }
+
+    private static boolean isCommentSheetVisible(View root) {
+        if (root == null) return false;
+        return hasVisibleClassFragment(root, 0);
+    }
+
+    private static boolean hasVisibleClassFragment(View v, int depth) {
+        if (v == null || !v.isShown() || depth > 20) return false;
         String cls = v.getClass().getName().toLowerCase(Locale.ROOT);
-        if (cls.contains("commentlist") || cls.contains("commentpanel") || cls.contains("commentsheet")) {
+        if (cls.contains("commentpanel") || cls.contains("commentsheet") || cls.contains("commentlist")) {
             return v.isAttachedToWindow() && v.getHeight() > 80;
         }
         if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) {
-                if (scanCommentsOpen(g.getChildAt(i), depth + 1)) return true;
+                if (hasVisibleClassFragment(g.getChildAt(i), depth + 1)) return true;
             }
         }
         return false;
     }
 
-    private static String extractRegionIso(Object post) {
-        String code = reflectString(reflectGet(post, "getRegion")).toUpperCase(Locale.ROOT);
-        return ISO_COUNTRIES.contains(code) ? code : "";
-    }
+    // ---- Feed Right Rail Visibility ----
 
-    private static String formatFlaggedDate(Object post, long seconds) {
-        String base = formatRelativeOrDate(seconds);
-        if (base == null) return null;
-        String iso = extractRegionIso(post);
-        if (iso.isEmpty()) return base;
-        return HerTokConfig.flagEmoji(iso) + " " + base;
-    }
-
-    private static String formatRelativeOrDate(long seconds) {
-        long now = System.currentTimeMillis() / 1000L;
-        if (seconds > 100000000000L) seconds /= 1000L;
-        if (seconds < 1000000000L || seconds > now + 86400L) return null;
-        long ago = Math.max(0L, now - seconds);
-        String lang = Locale.getDefault().getLanguage();
-        boolean ru = "ru".equals(lang) || "be".equals(lang) || "uk".equals(lang);
-        if (ago < 3600L) {
-            int mins = (int) Math.max(1L, ago / 60L);
-            return ru ? (mins + " мин назад") : (mins + "m ago");
-        }
-        if (ago < 86400L) {
-            int hrs = (int) (ago / 3600L);
-            return ru ? (hrs + " ч назад") : (hrs + "h ago");
-        }
-        if (ago < 7L * 86400L) {
-            int days = (int) (ago / 86400L);
-            return ru ? (days + " дн назад") : (days + "d ago");
-        }
-        return new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(seconds * 1000L));
-    }
-
-    private static Object resolveItemParams(Object component) {
-        Object f1 = reflectField(component, "LLJJJJLIIL");
-        Object payload = reflectField(f1, "LL");
-        if (payload != null) return payload;
-        try {
-            Class<?> assem = Class.forName("com.bytedance.assem.arch.reused.ReusedAssem");
-            return Class.forName("X.0cP2").getMethod("LIZ", assem).invoke(null, component);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    // ---- Feed Right Rail Visibility (Zen Mode & Custom Slots) ----
-
-    public static void bindRailView(Object assemOrView, int slotKind) {
-        if (assemOrView == null) return;
-        View view = extractView(assemOrView);
+    public static void bindRailView(Object target, int slotKind) {
+        View view = target instanceof View ? (View) target : (callZero(target, "jc") instanceof View ? (View) callZero(target, "jc") : null);
         if (view == null) return;
-
-        boolean attached;
-        synchronized (ATTACHED_RAIL) {
-            attached = ATTACHED_RAIL.containsKey(view);
-            ATTACHED_RAIL.put(view, slotKind);
-        }
-        if (!attached) {
+        boolean firstAttach = view.getTag(TAG_RAIL_SLOT) == null;
+        view.setTag(TAG_RAIL_SLOT, slotKind);
+        if (firstAttach) {
             view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                Integer slot;
-                synchronized (ATTACHED_RAIL) {
-                    slot = ATTACHED_RAIL.get(v);
-                }
-                if (slot != null && shouldHideSlot(slot) && v.getVisibility() != View.GONE) {
+                Object tag = v.getTag(TAG_RAIL_SLOT);
+                if (tag instanceof Integer && shouldHideSlot((Integer) tag) && v.getVisibility() != View.GONE) {
                     v.setVisibility(View.GONE);
                 }
             });
         }
-        if (shouldHideSlot(slotKind)) {
-            view.setVisibility(View.GONE);
-        }
+        if (shouldHideSlot(slotKind)) view.setVisibility(View.GONE);
     }
 
-    private static boolean shouldHideSlot(int slotKind) {
+    private static boolean shouldHideSlot(int slot) {
         if (HerTokConfig.isZenFeed()) return true;
-        if (slotKind == SLOT_DIGG) return HerTokConfig.isHideDigg();
-        if (slotKind == SLOT_COMMENT) return HerTokConfig.isHideCommentBtn();
-        if (slotKind == SLOT_FAVORITE) return HerTokConfig.isHideFavBtn();
-        if (slotKind == SLOT_SHARE) return HerTokConfig.isHideShareBtn();
+        if (slot == SLOT_DIGG) return HerTokConfig.isHideDigg();
+        if (slot == SLOT_COMMENT) return HerTokConfig.isHideCommentBtn();
+        if (slot == SLOT_FAVORITE) return HerTokConfig.isHideFavBtn();
+        if (slot == SLOT_SHARE) return HerTokConfig.isHideShareBtn();
         return false;
     }
 
-    private static View extractView(Object obj) {
-        if (obj instanceof View) return (View) obj;
-        Object v = reflectGet(obj, "jc");
-        return v instanceof View ? (View) v : null;
-    }
+    // ---- Grid Card Rounded Corners ----
 
-    // ---- Cover-Guarded Grid Card Corners (8dp) ----
-
-    private static final ViewOutlineProvider COVER_OUTLINE = new ViewOutlineProvider() {
+    private static final ViewOutlineProvider ROUNDED_CARD_PROVIDER = new ViewOutlineProvider() {
         @Override
         public void getOutline(View view, Outline outline) {
             int w = view.getWidth();
             int h = view.getHeight();
-            float r = 0f;
-            try {
-                if (HerTokConfig.isCardCorners() && holdsCover(view) && w > 0 && h > 0) {
-                    r = COVER_RADIUS_DP * view.getResources().getDisplayMetrics().density;
-                }
-            } catch (Throwable ignored) {
+            if (w <= 0 || h <= 0) {
+                outline.setRect(0, 0, Math.max(0, w), Math.max(0, h));
+                return;
             }
-            outline.setRoundRect(0, 0, w, h, r);
+            boolean round = HerTokConfig.isCardCorners() && containsCoverChild(view);
+            float rad = round ? 8f * view.getResources().getDisplayMetrics().density : 0f;
+            outline.setRoundRect(0, 0, w, h, rad);
         }
     };
 
-    private static boolean holdsCover(View cell) {
-        if (sCoverViewId == 0) {
-            int found = cell.getResources().getIdentifier("cover", "id", cell.getContext().getPackageName());
-            sCoverViewId = found != 0 ? found : -1;
+    private static boolean containsCoverChild(View cell) {
+        if (sCoverResId == 0) {
+            int id = cell.getResources().getIdentifier("cover", "id", cell.getContext().getPackageName());
+            sCoverResId = id != 0 ? id : -1;
         }
-        return sCoverViewId > 0 && cell.findViewById(sCoverViewId) != null;
+        return sCoverResId > 0 && cell.findViewById(sCoverResId) != null;
     }
 
     public static void applyCardCorners(View view) {
-        if (view == null || view.getOutlineProvider() == COVER_OUTLINE) return;
+        if (view == null || view.getOutlineProvider() == ROUNDED_CARD_PROVIDER) return;
         try {
-            view.setOutlineProvider(COVER_OUTLINE);
+            view.setOutlineProvider(ROUNDED_CARD_PROVIDER);
             view.setClipToOutline(true);
             view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.invalidateOutline());
         } catch (Throwable ignored) {
         }
     }
 
-    // ---- Cached Reflection Helpers ----
+    // ---- Helpers ----
 
-    private static Object reflectGet(Object obj, String methodName) {
-        if (obj == null) return null;
-        String key = obj.getClass().getName() + "#" + methodName;
+    private static Object resolveAssemPayload(Object holder) {
+        Object f1 = readField(holder, "LLJJJJLIIL");
+        Object payload = readField(f1, "LL");
+        if (payload != null) return payload;
         try {
-            Method m;
-            synchronized (REFLECT_METHODS) {
-                if (REFLECT_ABSENT.contains(key)) return null;
-                m = REFLECT_METHODS.get(key);
-                if (m == null) {
-                    try {
-                        m = obj.getClass().getMethod(methodName);
-                        m.setAccessible(true);
-                        if (REFLECT_METHODS.size() < 256) REFLECT_METHODS.put(key, m);
-                    } catch (NoSuchMethodException e) {
-                        if (REFLECT_ABSENT.size() < 256) REFLECT_ABSENT.add(key);
-                        return null;
-                    }
-                }
+            Class<?> assemCls = Class.forName("com.bytedance.assem.arch.reused.ReusedAssem");
+            return Class.forName("X.0cP2").getMethod("LIZ", assemCls).invoke(null, holder);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Activity unwrapActivity(Context ctx) {
+        while (ctx instanceof ContextWrapper) {
+            if (ctx instanceof Activity) return (Activity) ctx;
+            ctx = ((ContextWrapper) ctx).getBaseContext();
+        }
+        return null;
+    }
+
+    private static Object callZero(Object obj, String name) {
+        if (obj == null) return null;
+        String key = obj.getClass().getName() + "#" + name;
+        try {
+            Method m = METHOD_CACHE.get(key);
+            if (m == null) {
+                m = obj.getClass().getMethod(name);
+                m.setAccessible(true);
+                METHOD_CACHE.put(key, m);
             }
             return m.invoke(obj);
         } catch (Throwable ignored) {
@@ -632,22 +429,26 @@ public final class HerTokFeedUI {
         }
     }
 
-    private static Object reflectField(Object obj, String fieldName) {
+    private static Object readField(Object obj, String name) {
         if (obj == null) return null;
         try {
-            Field f = obj.getClass().getField(fieldName);
+            Field f = obj.getClass().getDeclaredField(name);
             f.setAccessible(true);
             return f.get(obj);
         } catch (Throwable ignored) {
-            return null;
+            try {
+                return obj.getClass().getField(name).get(obj);
+            } catch (Throwable ignored2) {
+                return null;
+            }
         }
     }
 
-    private static long reflectNumber(Object o) {
-        return o instanceof Number ? ((Number) o).longValue() : 0L;
+    private static String safeStr(Object v) {
+        return v == null ? "" : String.valueOf(v);
     }
 
-    private static String reflectString(Object o) {
-        return o instanceof String ? (String) o : "";
+    private static long safeNum(Object v) {
+        return v instanceof Number ? ((Number) v).longValue() : 0L;
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -177,163 +177,38 @@ public final class HerTokConfig {
         }
     }
 
-    private static final String[][] RAW_COUNTRIES = {
-        {"nl", "20408", "KPN", "Netherlands"},
-        {"us", "310410", "AT&T", "United States"},
-        {"gb", "23430", "EE", "United Kingdom"},
-        {"de", "26201", "Telekom", "Germany"},
-        {"fr", "20801", "Orange", "France"},
-        {"es", "21401", "Movistar", "Spain"},
-        {"it", "22201", "TIM", "Italy"},
-        {"se", "24001", "Telia", "Sweden"},
-        {"pl", "26003", "Orange", "Poland"},
-        {"ua", "25503", "Kyivstar", "Ukraine"},
-        {"kz", "40101", "Beeline", "Kazakhstan"},
-        {"ru", "25001", "MTS", "Russia"},
-        {"tr", "28601", "Turkcell", "Turkey"},
-        {"br", "72406", "Vivo", "Brazil"},
-        {"mx", "33403", "Telcel", "Mexico"},
-        {"ca", "302220", "Telus", "Canada"},
-        {"au", "50501", "Telstra", "Australia"},
-        {"jp", "44010", "NTT Docomo", "Japan"},
-        {"kr", "45005", "SK Telecom", "South Korea"},
-        {"in", "40410", "Airtel", "India"},
-        {"id", "51010", "Telkomsel", "Indonesia"},
-        {"vn", "45201", "Viettel", "Vietnam"},
-        {"th", "52001", "AIS", "Thailand"},
-        {"ph", "51502", "Globe", "Philippines"},
-        {"by", "25701", "A1", "Belarus"},
-        {"md", "25901", "Orange", "Moldova"},
-        {"ge", "28201", "Geocell", "Georgia"},
-        {"am", "28301", "Beeline", "Armenia"},
-        {"az", "40001", "Azercell", "Azerbaijan"},
-        {"uz", "43404", "Beeline", "Uzbekistan"},
-        {"kg", "43701", "Beeline", "Kyrgyzstan"},
-        {"tj", "43601", "Babilon", "Tajikistan"},
-        {"lt", "24601", "Telia", "Lithuania"},
-        {"lv", "24701", "LMT", "Latvia"},
-        {"ee", "24801", "Telia", "Estonia"},
-        {"fi", "24491", "Elisa", "Finland"},
-        {"no", "24201", "Telenor", "Norway"},
-        {"dk", "23801", "TDC", "Denmark"},
-        {"ie", "27201", "Vodafone", "Ireland"},
-        {"pt", "26801", "Vodafone", "Portugal"},
-        {"gr", "20201", "Cosmote", "Greece"},
-        {"cz", "23001", "T-Mobile", "Czechia"},
-        {"sk", "23101", "Orange", "Slovakia"},
-        {"hu", "21630", "Telekom", "Hungary"},
-        {"ro", "22601", "Vodafone", "Romania"},
-        {"bg", "28401", "A1", "Bulgaria"},
-        {"rs", "22003", "Telekom", "Serbia"},
-        {"hr", "21901", "T-Mobile", "Croatia"},
-        {"at", "23201", "A1", "Austria"},
-        {"ch", "22801", "Swisscom", "Switzerland"},
-        {"be", "20601", "Proximus", "Belgium"},
-        {"il", "42501", "Partner", "Israel"},
-        {"ae", "42402", "Etisalat", "United Arab Emirates"},
-        {"sa", "42001", "STC", "Saudi Arabia"},
-        {"eg", "60201", "Orange", "Egypt"},
-        {"za", "65510", "Vodacom", "South Africa"},
-        {"ng", "62130", "MTN", "Nigeria"},
-        {"ar", "72234", "Personal", "Argentina"},
-        {"cl", "73001", "Entel", "Chile"},
-        {"co", "73201", "Claro", "Colombia"},
-        {"pe", "71606", "Movistar", "Peru"},
-        {"nz", "53001", "Vodafone", "New Zealand"},
-        {"my", "50212", "Maxis", "Malaysia"},
-        {"sg", "52501", "Singtel", "Singapore"},
-        {"pk", "41001", "Mobilink", "Pakistan"},
-        {"bd", "47001", "Grameenphone", "Bangladesh"},
-        {"cn", "46000", "China Mobile", "China"},
-        {"tw", "46692", "Chunghwa", "Taiwan"},
-        {"hk", "45400", "CSL", "Hong Kong"},
-        {"mo", "45501", "CTM", "Macau"},
-        {"mn", "42899", "Mobicom", "Mongolia"},
-        {"lk", "41302", "Dialog", "Sri Lanka"},
-        {"np", "42901", "Nepal Telecom", "Nepal"},
-        {"mm", "41401", "MPT", "Myanmar"},
-        {"kh", "45601", "Cellcard", "Cambodia"},
-        {"la", "45701", "LTC", "Laos"},
-        {"af", "41201", "AWCC", "Afghanistan"},
-        {"ir", "43211", "MCI", "Iran"},
-        {"iq", "41820", "Zain", "Iraq"},
-        {"jo", "41601", "Zain", "Jordan"},
-        {"lb", "41501", "Alfa", "Lebanon"},
-        {"sy", "41701", "Syriatel", "Syria"},
-        {"kw", "41902", "Zain", "Kuwait"},
-        {"qa", "42701", "Ooredoo", "Qatar"},
-        {"bh", "42601", "Batelco", "Bahrain"},
-        {"om", "42202", "Omantel", "Oman"},
-        {"ye", "42101", "SabaFon", "Yemen"},
-        {"cy", "28001", "Cytamobile", "Cyprus"},
-        {"mt", "27801", "Vodafone", "Malta"},
-        {"is", "27401", "Siminn", "Iceland"},
-        {"lu", "27001", "POST", "Luxembourg"},
-        {"si", "29341", "Telekom", "Slovenia"},
-        {"ba", "21890", "BH Telecom", "Bosnia and Herzegovina"},
-        {"me", "29701", "One", "Montenegro"},
-        {"mk", "29401", "Telekom", "North Macedonia"},
-        {"al", "27601", "One", "Albania"},
-        {"ma", "60400", "Orange", "Morocco"},
-        {"dz", "60301", "Mobilis", "Algeria"},
-        {"tn", "60502", "Tunisie Telecom", "Tunisia"},
-        {"ly", "60600", "Libyana", "Libya"},
-        {"sd", "63401", "Zain", "Sudan"},
-        {"et", "63601", "Ethio Telecom", "Ethiopia"},
-        {"ke", "63902", "Safaricom", "Kenya"},
-        {"tz", "64004", "Vodacom", "Tanzania"},
-        {"ug", "64101", "Airtel", "Uganda"},
-        {"rw", "63510", "MTN", "Rwanda"},
-        {"gh", "62001", "MTN", "Ghana"},
-        {"ci", "61203", "Orange", "Cote d'Ivoire"},
-        {"sn", "60801", "Orange", "Senegal"},
-        {"cm", "62401", "MTN", "Cameroon"},
-        {"ao", "63102", "Unitel", "Angola"},
-        {"zm", "64501", "Airtel", "Zambia"},
-        {"zw", "64804", "Econet", "Zimbabwe"},
-        {"mz", "64304", "Vodacom", "Mozambique"},
-        {"mg", "64604", "Telma", "Madagascar"},
-        {"cd", "63001", "Vodacom", "DR Congo"},
-        {"ve", "73404", "Movistar", "Venezuela"},
-        {"ec", "74000", "Movistar", "Ecuador"},
-        {"bo", "73602", "Entel", "Bolivia"},
-        {"py", "74402", "Claro", "Paraguay"},
-        {"uy", "74801", "Antel", "Uruguay"},
-        {"cr", "71201", "Kolbi", "Costa Rica"},
-        {"pa", "71401", "+Movil", "Panama"},
-        {"gt", "70401", "Claro", "Guatemala"},
-        {"hn", "70802", "Tigo", "Honduras"},
-        {"sv", "70601", "Claro", "El Salvador"},
-        {"ni", "71021", "Claro", "Nicaragua"},
-        {"do", "37002", "Claro", "Dominican Republic"},
-        {"cu", "36801", "Cubacel", "Cuba"},
-        {"jm", "338050", "Digicel", "Jamaica"},
-        {"pr", "330110", "Claro", "Puerto Rico"},
-        {"tt", "37412", "bmobile", "Trinidad and Tobago"},
-        {"fj", "54201", "Vodafone", "Fiji"},
-        {"pg", "53703", "Digicel", "Papua New Guinea"},
-        {"tm", "43801", "MTS", "Turkmenistan"},
-        {"mv", "47201", "Dhiraagu", "Maldives"},
-        {"bt", "40211", "B-Mobile", "Bhutan"},
-        {"bn", "52811", "DST", "Brunei"},
-        {"gl", "29001", "Tusass", "Greenland"},
-        {"ad", "21303", "Andorra Telecom", "Andorra"},
-        {"mc", "21201", "Monaco Telecom", "Monaco"},
-        {"li", "29501", "Swisscom", "Liechtenstein"},
-        {"sm", "29201", "TIM", "San Marino"},
-        {"aq", "00103", "Penguin Mobile", "Antarctica"},
-        {"xx", "00101", "TestNet", "Test Region"},
-        {"xa", "00102", "Poseidon", "Atlantis"},
-        {"xp", "99999", "Corsair", "Free Waters"},
-    };
+    // Компактный перечень поддерживаемых стран и кодов операторов (MCC+MNC)
+    private static final String CARRIER_CATALOG =
+            "nl:20408:KPN|us:310410:AT&T|gb:23430:EE|de:26201:Telekom|"
+            + "ru:25001:MTS|by:25701:A1|kz:40101:Beeline|ua:25503:Kyivstar|"
+            + "uz:43404:Beeline|ge:28201:Magti|am:28301:Team|az:40001:Azercell|"
+            + "md:25901:Orange|kg:43701:Beeline|tj:43601:Tcell|tm:43801:TM-Cell|"
+            + "fr:20801:Orange|es:21401:Movistar|it:22201:TIM|pl:26003:Orange|"
+            + "tr:28601:Turkcell|se:24001:Telia|no:24201:Telenor|fi:24491:Elisa|"
+            + "dk:23801:TDC|ch:22801:Swisscom|at:23201:A1|be:20601:Proximus|"
+            + "cz:23001:T-Mobile|sk:23101:Orange|hu:21630:Telekom|ro:22601:Vodafone|"
+            + "bg:28401:A1|gr:20201:Cosmote|pt:26801:Vodafone|rs:22003:Telekom|"
+            + "lt:24601:Telia|lv:24701:LMT|ee:24801:Telia|ie:27201:Vodafone|"
+            + "ca:302220:Telus|mx:33403:Telcel|br:72406:Vivo|ar:72234:Personal|"
+            + "cl:73001:Entel|co:73201:Claro|au:50501:Telstra|nz:53001:One NZ|"
+            + "jp:44010:Docomo|kr:45005:SKT|cn:46000:CMCC|tw:46692:Chunghwa|"
+            + "hk:45400:CSL|sg:52501:Singtel|my:50212:Maxis|th:52001:AIS|"
+            + "vn:45201:Viettel|id:51010:Telkomsel|ph:51502:Globe|in:40410:Airtel|"
+            + "ae:42402:Etisalat|sa:42001:STC|il:42501:Partner|eg:60201:Orange|"
+            + "za:65510:Vodacom";
 
     public static final List<RegionPreset> REGION_PRESETS;
     static {
-        List<RegionPreset> list = new ArrayList<>(RAW_COUNTRIES.length);
-        for (String[] row : RAW_COUNTRIES) {
-            list.add(new RegionPreset(row[0], row[1], row[2], row[3]));
+        List<RegionPreset> presets = new ArrayList<>();
+        for (String entry : CARRIER_CATALOG.split("\\|")) {
+            String[] parts = entry.split(":");
+            if (parts.length == 3) {
+                String iso = parts[0];
+                String englishName = new Locale("", iso.toUpperCase(Locale.ROOT)).getDisplayCountry(Locale.ENGLISH);
+                presets.add(new RegionPreset(iso, parts[1], parts[2], englishName));
+            }
         }
-        REGION_PRESETS = Collections.unmodifiableList(list);
+        REGION_PRESETS = Collections.unmodifiableList(presets);
     }
 
     private static volatile SharedPreferences sPrefs;
@@ -885,39 +760,27 @@ public final class HerTokConfig {
     }
 
     public static String localizedCountryName(String iso, String fallbackLabel) {
-        if (iso == null) return fallbackLabel == null ? "" : fallbackLabel;
-        String lower = iso.toLowerCase(Locale.ROOT);
-        if ("xx".equals(lower)) return "Страна невыученных уроков";
-        if ("xa".equals(lower)) return "Атлантида";
-        if ("xp".equals(lower)) return "Пиратская республика";
-        if ("aq".equals(lower)) return "Антарктида";
+        if (iso == null || iso.trim().isEmpty()) return fallbackLabel == null ? "" : fallbackLabel;
+        String upper = iso.trim().toUpperCase(Locale.ROOT);
         try {
-            String display = new Locale("", lower.toUpperCase(Locale.ROOT)).getDisplayCountry(Locale.getDefault());
-            if (display != null && !display.isEmpty() && !display.equalsIgnoreCase(lower)) {
+            String display = new Locale("", upper).getDisplayCountry(Locale.getDefault());
+            if (display != null && !display.isEmpty() && !display.equalsIgnoreCase(upper)) {
                 return display;
             }
         } catch (Throwable ignored) {
         }
-        return fallbackLabel == null ? lower.toUpperCase(Locale.ROOT) : fallbackLabel;
+        return fallbackLabel == null ? upper : fallbackLabel;
     }
 
     public static String flagEmoji(String iso) {
         if (iso == null) return "\uD83C\uDF0D";
-        String lower = iso.toLowerCase(Locale.ROOT);
-        if ("xx".equals(lower)) return "\uD83D\uDCDD";
-        if ("xa".equals(lower)) return "\uD83D\uDD31";
-        if ("xp".equals(lower)) return "\uD83C\uDFF4\u200D\u2620\uFE0F";
-        String upper = lower.toUpperCase(Locale.ROOT);
-        if (upper.length() == 2) {
-            char a = upper.charAt(0);
-            char b = upper.charAt(1);
-            if (a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z') {
-                int c1 = 0x1F1E6 + (a - 'A');
-                int c2 = 0x1F1E6 + (b - 'A');
-                return new String(Character.toChars(c1)) + new String(Character.toChars(c2));
-            }
-        }
-        return "\uD83C\uDF0D";
+        String upper = iso.trim().toUpperCase(Locale.ROOT);
+        if (upper.length() != 2) return "\uD83C\uDF0D";
+        char a = upper.charAt(0);
+        char b = upper.charAt(1);
+        if (a < 'A' || a > 'Z' || b < 'A' || b > 'Z') return "\uD83C\uDF0D";
+        return new String(Character.toChars(0x1F1E6 + (a - 'A')))
+                + new String(Character.toChars(0x1F1E6 + (b - 'A')));
     }
 
     public static String getString(String key, String fallback) {

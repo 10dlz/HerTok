@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 @dlz10.xyz (HerTok). All Rights Reserved.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
  */
 package xyz.dlz10.hertok;
 
@@ -9,7 +9,6 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -17,114 +16,122 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 
 /**
- * Custom avatar frames (none, ring, wave, squircle, hex) rendered cleanly for both Studio preview
- * and in-app profile/nav portraits.
+ * Процедурный рендерер декоративных рамок вокруг аватарок пользователей HerTok.
+ * Поддерживает стили: Кольцо (glint ring), Сквиркл (double-bevel squircle),
+ * Кристалл (45-градусная двойная рамка) и Волна (орбитальные градиентные лепестки).
  */
 public final class HerProfileDecor {
     private HerProfileDecor() {}
 
-    public static int resolveFrameColor(String frameColorKey, HerTokTheme theme) {
-        if (frameColorKey == null || frameColorKey.isEmpty() || "theme".equals(frameColorKey)) {
+    public static int resolveFrameColor(String colorToken, HerTokTheme theme) {
+        if (colorToken == null || colorToken.isEmpty() || "theme".equals(colorToken)) {
             return theme.primaryAccent;
         }
-        if ("mint".equals(frameColorKey)) return 0xFF34D399;
-        if ("gold".equals(frameColorKey)) return 0xFFFBBF24;
-        if ("coral".equals(frameColorKey)) return 0xFFFF6B8B;
-        if ("cyan".equals(frameColorKey)) return 0xFF22D3EE;
-        if ("violet".equals(frameColorKey)) return 0xFFA78BFA;
-        try {
-            String s = frameColorKey.startsWith("#") ? frameColorKey : ("#" + frameColorKey);
-            return Color.parseColor(s);
-        } catch (Throwable ignored) {
-            return theme.primaryAccent;
+        switch (colorToken) {
+            case "mint": return 0xFF34D399;
+            case "gold": return 0xFFFBBF24;
+            case "coral": return 0xFFFF6B8B;
+            case "cyan": return 0xFF22D3EE;
+            case "violet": return 0xFFA78BFA;
+            default:
+                try {
+                    String hex = colorToken.startsWith("#") ? colorToken : ("#" + colorToken);
+                    return Color.parseColor(hex);
+                } catch (Throwable ignored) {
+                    return theme.primaryAccent;
+                }
         }
     }
 
-    public static Drawable buildAvatarFrameDrawable(Context ctx, String frameShape, String frameColorKey) {
+    public static Drawable buildAvatarFrameDrawable(Context ctx, String shape, String colorKey) {
         HerTokTheme theme = HerTokTheme.resolve(ctx);
-        int c = resolveFrameColor(frameColorKey, theme);
-        return new FrameDrawable(frameShape, c, theme.secondarySoft);
+        int mainColor = resolveFrameColor(colorKey, theme);
+        return new FrameDrawable(shape, mainColor, theme.secondarySoft);
     }
 
     public static final class FrameDrawable extends Drawable {
-        private final String shape;
-        private final int c1;
-        private final int c2;
-        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Path path = new Path();
-        private final RectF rect = new RectF();
+        private final String shapeKey;
+        private final int primaryColor;
+        private final int secondaryColor;
+        private final Paint pen = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF ovalBounds = new RectF();
 
-        public FrameDrawable(String shape, int primaryColor, int secondaryColor) {
-            this.shape = shape == null ? "none" : shape;
-            this.c1 = primaryColor;
-            this.c2 = secondaryColor;
-            stroke.setStyle(Paint.Style.STROKE);
-            stroke.setStrokeJoin(Paint.Join.ROUND);
-            stroke.setStrokeCap(Paint.Cap.ROUND);
+        public FrameDrawable(String shapeKey, int primaryColor, int secondaryColor) {
+            this.shapeKey = shapeKey == null ? "none" : shapeKey;
+            this.primaryColor = primaryColor;
+            this.secondaryColor = secondaryColor;
+            this.pen.setStyle(Paint.Style.STROKE);
+            this.pen.setStrokeCap(Paint.Cap.ROUND);
+            this.pen.setStrokeJoin(Paint.Join.ROUND);
         }
 
         @Override
         public void draw(Canvas canvas) {
-            if ("none".equals(shape)) return;
-            Rect b = getBounds();
-            float w = b.width();
-            float h = b.height();
-            if (w <= 0f || h <= 0f) return;
-            float strokeW = Math.max(2.5f, Math.min(w, h) * 0.068f);
-            stroke.setStrokeWidth(strokeW);
-            stroke.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom, c1, c2, Shader.TileMode.CLAMP));
+            if ("none".equals(shapeKey)) return;
+            Rect bounds = getBounds();
+            float side = Math.min(bounds.width(), bounds.height());
+            if (side <= 2f) return;
 
-            float cx = b.exactCenterX();
-            float cy = b.exactCenterY();
-            float r = Math.min(w, h) * 0.5f - strokeW * 0.6f;
+            float strokeWidth = Math.max(2.6f, side * 0.068f);
+            float cx = bounds.exactCenterX();
+            float cy = bounds.exactCenterY();
+            float half = side * 0.5f - strokeWidth * 0.65f;
+            ovalBounds.set(cx - half, cy - half, cx + half, cy + half);
 
-            if ("ring".equals(shape)) {
-                canvas.drawCircle(cx, cy, r, stroke);
-            } else if ("squircle".equals(shape)) {
-                rect.set(cx - r, cy - r, cx + r, cy + r);
-                canvas.drawRoundRect(rect, r * 0.56f, r * 0.56f, stroke);
-            } else if ("hex".equals(shape)) {
-                path.reset();
-                for (int i = 0; i < 6; i++) {
-                    double a = Math.PI / 6.0 + (i * Math.PI / 3.0);
-                    float x = (float) (cx + r * Math.cos(a));
-                    float y = (float) (cy + r * Math.sin(a));
-                    if (i == 0) path.moveTo(x, y);
-                    else path.lineTo(x, y);
+            pen.setStrokeWidth(strokeWidth);
+            pen.setShader(new LinearGradient(
+                    ovalBounds.left, ovalBounds.top, ovalBounds.right, ovalBounds.bottom,
+                    primaryColor, secondaryColor, Shader.TileMode.CLAMP));
+
+            if ("ring".equals(shapeKey)) {
+                canvas.drawOval(ovalBounds, pen);
+                pen.setShader(null);
+                pen.setColor(0x99FFFFFF);
+                pen.setStrokeWidth(strokeWidth * 0.36f);
+                RectF glint = new RectF(ovalBounds);
+                glint.inset(strokeWidth * 0.72f, strokeWidth * 0.72f);
+                canvas.drawArc(glint, -60f, 95f, false, pen);
+            } else if ("squircle".equals(shapeKey)) {
+                float r = half * 0.52f;
+                canvas.drawRoundRect(ovalBounds, r, r, pen);
+                pen.setShader(null);
+                pen.setColor((primaryColor & 0x00FFFFFF) | 0x55000000);
+                pen.setStrokeWidth(Math.max(1.2f, strokeWidth * 0.35f));
+                RectF inner = new RectF(ovalBounds);
+                inner.inset(strokeWidth * 0.85f, strokeWidth * 0.85f);
+                canvas.drawRoundRect(inner, Math.max(2f, r * 0.8f), Math.max(2f, r * 0.8f), pen);
+            } else if ("hex".equals(shapeKey)) {
+                // Octagram / Crystal bevel built from two orthogonal rotated rounded boxes
+                float bevel = half * 0.82f;
+                RectF box = new RectF(cx - bevel, cy - bevel, cx + bevel, cy + bevel);
+                float r = bevel * 0.28f;
+                canvas.drawRoundRect(box, r, r, pen);
+                int save = canvas.save();
+                canvas.rotate(45f, cx, cy);
+                pen.setAlpha(185);
+                canvas.drawRoundRect(box, r, r, pen);
+                pen.setAlpha(255);
+                canvas.restoreToCount(save);
+            } else if ("wave".equals(shapeKey)) {
+                // Six orbital sweeping arc petals cleanly spaced around circumference
+                final int petals = 6;
+                float sweep = 36f;
+                float step = 360f / petals;
+                for (int i = 0; i < petals; i++) {
+                    float startAngle = i * step - sweep * 0.5f;
+                    canvas.drawArc(ovalBounds, startAngle, sweep, false, pen);
                 }
-                path.close();
-                canvas.drawPath(path, stroke);
-            } else if ("wave".equals(shape)) {
-                path.reset();
-                int steps = 72;
-                float amp = r * 0.075f;
-                float br = r - amp;
-                for (int i = 0; i < steps; i++) {
-                    double a = (2.0 * Math.PI * i) / steps;
-                    double rad = br + amp * Math.sin(10.0 * a);
-                    float x = (float) (cx + rad * Math.cos(a));
-                    float y = (float) (cy + rad * Math.sin(a));
-                    if (i == 0) path.moveTo(x, y);
-                    else path.lineTo(x, y);
-                }
-                path.close();
-                canvas.drawPath(path, stroke);
+                pen.setShader(null);
+                pen.setColor((primaryColor & 0x00FFFFFF) | 0x77000000);
+                pen.setStrokeWidth(Math.max(1.4f, strokeWidth * 0.4f));
+                RectF track = new RectF(ovalBounds);
+                track.inset(strokeWidth * 0.8f, strokeWidth * 0.8f);
+                canvas.drawOval(track, pen);
             }
         }
 
-        @Override
-        public void setAlpha(int alpha) {
-            stroke.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            stroke.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
+        @Override public void setAlpha(int alpha) { pen.setAlpha(alpha); }
+        @Override public void setColorFilter(ColorFilter cf) { pen.setColorFilter(cf); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }
