@@ -895,7 +895,7 @@ public final class HerTokStudioActivity extends Activity {
 
         LinearLayout badgesCard = makeGroupCard("Значки и активация", "Промокоды, ссылки и каталог 32 значков");
         addAction(badgesCard, collector, "Профиль", "Активировать промокод или ссылку",
-                "Введи код вида ABCD_123FHG456 или ссылку от @dlz10",
+                "Введи код вида ABCD_123FHG456 или ссылку от @HerDlz",
                 "промокод ссылка значок саппортер", v ->
                         HerTokBadges.showRedeemCodeDialogPrefilled(this, "", this::restyleKeepingScroll));
         addDivider(badgesCard);
@@ -1743,7 +1743,7 @@ public final class HerTokStudioActivity extends Activity {
         box.addView(badgeCode);
 
         TextView desc = new TextView(this);
-        desc.setText(item.description + "\n\nВыдаётся через код активации или ссылку от @dlz10.");
+        desc.setText(item.description + "\n\nВыдаётся через код активации или ссылку от @HerDlz.");
         desc.setTextSize(13.5f);
         desc.setTextColor(theme.textSecondary);
         desc.setGravity(Gravity.CENTER);
