@@ -15,7 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Injects an accessible HerTok Studio launch banner into TikTok's Settings screen (All Rights Reserved, @dlz10.xyz).
+ * Плавающая карточка-вход в HerTok Studio внутри экрана настроек TikTok (`SettingContainerActivity`).
  */
 public final class HerTokEntryRow {
     private static final String TAG_ENTRY_BANNER = "hertok_studio_entry_banner";
@@ -109,7 +109,12 @@ public final class HerTokEntryRow {
         pill.setBackground(HerMaxShapes.squircleCard(theme.primaryAccent, 0, HerMaxShapes.dpf(activity, 14)));
         row.addView(pill);
 
-        row.setOnClickListener(v -> openStudio(activity));
+        HerMotion.touch(row);
+        row.setOnClickListener(v -> {
+            HerMotion.hapticTick(v);
+            openStudio(activity);
+        });
+        HerMotion.rise(row);
         return row;
     }
 

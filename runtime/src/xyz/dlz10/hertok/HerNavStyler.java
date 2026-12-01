@@ -109,47 +109,60 @@ public final class HerNavStyler {
     }
 
     private static boolean matchesBottomBarLayout(ViewGroup group, View root) {
+        if (group.getChildCount() < 3 || group.getChildCount() > 6) return false;
         int gw = group.getWidth();
         int gh = group.getHeight();
         int rw = root.getWidth();
         int rh = root.getHeight();
         if (gw < rw * 0.85f || gh <= 0 || gh > rh * 0.16f) return false;
 
-        int[] gPos = new int[2];
-        int[] rPos = new int[2];
-        group.getLocationOnScreen(gPos);
-        root.getLocationOnScreen(rPos);
-        if (gPos[1] - rPos[1] < rh * 0.78f) return false;
+        int[] barPos = new int[2];
+        int[] winPos = new int[2];
+        group.getLocationInWindow(barPos);
+        root.getLocationInWindow(winPos);
+        if ((barPos[1] - winPos[1]) < rh * 0.78f) return false;
 
-        int clickableTabs = 0;
-        int labeled = 0;
-        int selected = 0;
-        int refW = -1;
-        for (int i = 0; i < group.getChildCount(); i++) {
-            View ch = group.getChildAt(i);
-            if (ch.getVisibility() != View.VISIBLE) continue;
-            if (!(ch instanceof ViewGroup) || !ch.isClickable()) return false;
-            if (refW < 0) refW = ch.getWidth();
-            else if (Math.abs(ch.getWidth() - refW) > 6) return false;
-            clickableTabs++;
-            if (findTabLabel((ViewGroup) ch) != null) labeled++;
-            if (ch.isSelected()) selected++;
+        boolean hasBottomClassName = group.getClass().getName().toLowerCase(Locale.ROOT).contains("bottomtab");
+        int minW = Integer.MAX_VALUE;
+        int maxW = 0;
+        int activeCount = 0;
+        int titleHits = 0;
+        int visibleCount = 0;
+
+        for (int idx = 0; idx < group.getChildCount(); idx++) {
+            View item = group.getChildAt(idx);
+            if (item.getVisibility() != View.VISIBLE) continue;
+            if (!(item instanceof ViewGroup) || !item.isClickable()) return false;
+            visibleCount++;
+            int iw = item.getWidth();
+            if (iw < minW) minW = iw;
+            if (iw > maxW) maxW = iw;
+            if (item.isSelected()) activeCount++;
+            String lbl = findTabLabel((ViewGroup) item);
+            if (lbl != null) {
+                titleHits++;
+            }
         }
-        return clickableTabs >= 3 && clickableTabs <= 6 && labeled >= 2 && selected == 1;
+        boolean uniformWidths = (maxW - minW) <= 10;
+        return visibleCount >= 3 && activeCount == 1 && (hasBottomClassName || (uniformWidths && titleHits >= 2));
     }
 
-    private static String findTabLabel(ViewGroup tab) {
-        for (int i = 0; i < tab.getChildCount(); i++) {
-            View c = tab.getChildAt(i);
-            if (c instanceof TextView) {
-                CharSequence cs = ((TextView) c).getText();
-                if (cs != null) {
-                    String s = cs.toString().trim();
-                    if (!s.isEmpty() && !isUnreadCount(s)) return s;
+    private static String findTabLabel(ViewGroup container) {
+        ArrayList<ViewGroup> queue = new ArrayList<>();
+        queue.add(container);
+        while (!queue.isEmpty()) {
+            ViewGroup node = queue.remove(0);
+            for (int i = 0; i < node.getChildCount(); i++) {
+                View v = node.getChildAt(i);
+                if (v instanceof TextView) {
+                    CharSequence txt = ((TextView) v).getText();
+                    if (txt != null) {
+                        String trimmed = txt.toString().trim();
+                        if (!trimmed.isEmpty() && !isUnreadCount(trimmed)) return trimmed;
+                    }
+                } else if (v instanceof ViewGroup) {
+                    queue.add((ViewGroup) v);
                 }
-            } else if (c instanceof ViewGroup) {
-                String nested = findTabLabel((ViewGroup) c);
-                if (nested != null) return nested;
             }
         }
         return null;

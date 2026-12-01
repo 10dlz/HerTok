@@ -18,7 +18,6 @@ import zipfile
 
 HERTOK_HOOKS_DESC = "Lxyz/dlz10/hertok/HerTokHooks;"
 HERTOK_FLAGS_DESC = "Lxyz/dlz10/hertok/HerTokFlags;"
-HERTOK_SETTINGS_CELL_DESC = "Lxyz/dlz10/hertok/HerSettingsCell;"
 
 TELEPHONY_DESC = "Landroid/telephony/TelephonyManager;"
 SUBSCRIPTION_DESC = "Landroid/telephony/SubscriptionManager;"
@@ -73,8 +72,6 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/video/simplayer/PlayerConfigImpl;": "player_config",
     "LX/0nY8;": "player_settings",
     "LX/0qS5;": "player_view_config",
-    "LX/0MUp;": "settings_rows",
-    "LX/1Htf;": "settings_group",
     "LX/14IT;": "account_impl",
     "LX/0Gep;": "custom_seekbar",
     "Lcom/ss/android/ugc/aweme/commentv2/commentlist/powercell/BaseCommentCell;": "comment_cell",
@@ -354,7 +351,6 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "ghost_privacy": 0,
         "accent": 0,
         "google_auth": 0,
-        "settings_row": 0,
         "glass_video": 0,
         "account_info": 0,
         "badges": 0,
@@ -434,12 +430,6 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "player_view_config":
             patched, n = patch_player_view_config_smali(raw)
             counts["glass_video"] += n
-        elif role == "settings_rows":
-            patched, n = patch_settings_rows_smali(raw)
-            counts["settings_row"] += n
-        elif role == "settings_group":
-            patched, n = patch_settings_group_smali(raw)
-            counts["settings_row"] += n
         elif role == "account_impl":
             patched, n = patch_account_impl_smali(raw)
             counts["account_info"] += n
@@ -1658,65 +1648,6 @@ def patch_texture_updated_smali(text: str) -> tuple[str, int]:
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out_lines) + trailing, hits
-
-
-def patch_settings_rows_smali(text: str) -> tuple[str, int]:
-    row_method = ".method public static final LIZ(LX/0MUl;ZZLX/0Lx7;I)V"
-    copy_method = ".method public static final hertok(LX/0MUl;ZZLX/0Lx7;I)V"
-    if copy_method in text:
-        return text, 1
-    start = text.find(row_method)
-    end = text.find(".end method", start) if start >= 0 else -1
-    if end < 0:
-        return text, 0
-    body = text[start : end + len(".end method")]
-    copy = body.replace(row_method, copy_method, 1)
-    copy, titled = re.subn(
-        r"    const v0, 0x[0-9a-f]+\n(?:[ \t]*\n|[ \t]*\.line \d+\n)*"
-        r"    invoke-static \{v0, v6\}, LX/0L52;->LIZIZ\(ILX/0Lx7;\)Ljava/lang/String;",
-        f"    invoke-static {{}}, {HERTOK_SETTINGS_CELL_DESC}->title()Ljava/lang/String;",
-        copy,
-    )
-    copy, pictured = re.subn(
-        r"sget-object v0, LX/0LMt;->n:LX/0LPz;",
-        "sget-object v0, LX/0LMt;->o:LX/0LPz;",
-        copy,
-    )
-    copy, again = re.subn(
-        r"    new-instance v0, Lkotlin/jvm/internal/AwS1S0121000_8;\n.*?"
-        r"invoke-direct/range \{v6 \.\. v11\}, Lkotlin/jvm/internal/AwS1S0121000_8;-><init>\(LX/0MUl;ZZII\)V",
-        f"    invoke-static {{v5, v4, v3, v2}}, {HERTOK_SETTINGS_CELL_DESC}->again(Ljava/lang/Object;ZZI)Ljava/lang/Object;\n\n"
-        "    move-result-object v0\n\n"
-        "    check-cast v0, Lkotlin/jvm/functions/Function2;",
-        copy,
-        flags=re.S,
-    )
-    if titled == 1 and pictured == 1 and again == 1:
-        patched = text[: end + len(".end method")] + "\n\n" + copy + text[end + len(".end method") :]
-        return patched, 1
-    return text, 0
-
-
-def patch_settings_group_smali(text: str) -> tuple[str, int]:
-    first_row = (
-        "    invoke-static/range {v9 .. v14}, LX/1HtZ;->LIZIZ("
-        "ZZLcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/group/top/cell/ManagePostsVM;"
-        "LX/0Lx7;II)V\n"
-    )
-    draw_call = f"{HERTOK_SETTINGS_CELL_DESC}->draw(ZLjava/lang/Object;)Z"
-    if draw_call in text:
-        return text, 1
-    if text.count(first_row) == 1:
-        patched = text.replace(
-            first_row,
-            f"    move v1, v9\n\n"
-            f"    invoke-static {{v9, v6}}, {draw_call}\n\n"
-            f"    move-result v9\n\n"
-            + first_row
-            + "\n    move v9, v1\n",
-        )
-        return patched, 1
-    return text, 0
 
 
 def patch_rail_assem_smali(text: str, hook_method: str) -> tuple[str, int]:
