@@ -79,25 +79,23 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Cryptographically-verified 32-badge cloud system, promo/deep-link redeemer,
+ * Cryptographically-verified 24-badge cloud system, promo/deep-link redeemer,
  * clickable inline badge inspector, and community profile styles (/styles) for HerTok.
  */
 public final class HerTokBadges {
-    public static final int BADGE_COUNT = 32;
+    public static final int BADGE_COUNT = 24;
     public static final long MASK_SUPPORTER = 1L << 5;
 
     public static final String[] BADGE_CODES = {
-        "owner", "verified", "hertok", "friend", "vip", "supporter", "dev", "designer",
-        "og", "beta", "donor_gold", "fire", "music", "kitty", "moon", "spark",
-        "rocket", "bug_hunter", "moderator", "hermax", "lightning", "ghost", "infinity", "angel",
-        "devil", "cherry", "cyber", "creator_media", "legend", "snowflake", "clover", "cosmic"
+        "owner", "verified", "hertok", "friend", "vip", "supporter", "dev", "hermax",
+        "moderator", "fire", "kitty", "heart", "music", "star", "ghost", "legend",
+        "poop", "clown", "skull", "toxic", "bot", "boom", "devil", "lightning"
     };
 
     public static final String[] BADGE_TITLES = {
-        "Создатель", "Верификация", "HerTok", "Друг", "VIP", "Саппортер", "Разработчик", "Дизайнер",
-        "OG / Первопроходец", "Бета-тестер", "Меценат", "Огонёк", "Меломан", "Китик", "Ночной", "Искра",
-        "Ракета", "Охотник за багами", "Модератор", "HerMax", "Молния", "Призрак", "Вечность", "Ангел",
-        "Демон", "Вишня", "Кибер", "Автор контента", "Легенда", "Снежинка", "Удача", "Космос"
+        "Создатель", "Верификация", "HerTok", "Друг", "VIP", "Саппортер", "Разработчик", "HerMax",
+        "Модератор", "Огонёк", "Китик", "Любимчик", "Меломан", "Звезда", "Призрак", "Легенда",
+        "Какашка", "Клоун", "Череп", "Токсик", "Бот", "Бомба", "Демон", "Молния"
     };
 
     public static final String[] BADGE_DESCRIPTIONS = {
@@ -108,38 +106,29 @@ public final class HerTokBadges {
         "Особый VIP-статус в экосистеме",
         "Поддержал развитие HerTok донатом",
         "Участвовал в разработке и улучшении кода",
-        "Создавал темы, цвета и оформление",
-        "Один из самых первых пользователей HerTok",
-        "Тестировал ранние сборки и искал недочёты",
-        "Крупный вклад и поддержка проекта",
-        "Мастер длинных серий и активности в ЛС",
-        "Особый музыкальный вайб и подборки",
-        "Симпатия и любимец комьюнити",
-        "Ночной зритель и ценитель AMOLED-темы",
-        "За яркие идеи и вдохновение",
-        "Помог продвинуть и раскрутить HerTok",
-        "Нашёл и помог исправить важные баги",
-        "Следит за порядком в сообществе",
         "Участник экосистемы HerMax / HerGram",
-        "Молниеносная активность и реакция",
+        "Следит за порядком в сообществе",
+        "Мастер длинных серий и активности в ЛС",
+        "Любимец и милашка комьюнити",
+        "Особая симпатия и тёплый вайб",
+        "Делится треками и любит музыку",
+        "Яркая звезда сообщества",
         "Мастер приватности и режима призрака",
-        "Бессрочный символ верности проекту",
-        "Всегда помогает другим пользователям",
-        "Харизма, характер и дерзкий стиль",
-        "Нежная эстетика и стиль",
-        "Цифровой энтузиаст и гик-культура",
-        "Создаёт крутой контент и клипы",
         "Легендарный статус за заслуги",
-        "Редкий сезонный / зимний знак",
-        "Счастливый обладатель редкого кода",
-        "Редкий космический статус HerTok"
+        "Шутливый и мемный трофей",
+        "Король юмора и приколов в комментах",
+        "Смертельно смешной или мрачный вайб",
+        "Дерзкий, едкий и токсичный характер",
+        "Железный разум, ИИ или бот-душа",
+        "Взрывной контент и сумасшедшая энергия",
+        "Харизма, рожки и дерзкий характер",
+        "Молниеносная активность и реакция"
     };
 
     public static final String[] BADGE_COLORS = {
-        "#FFD54F", "#00A8E8", "#7C4DFF", "#FFD07B", "#F48FB1", "#F2B8B5", "#CBE96B", "#FFAB91",
-        "#E6D3B3", "#80CBC4", "#6B3FA0", "#FF8A65", "#6EE7B7", "#FBCFE8", "#A5B4FC", "#DDD6FE",
-        "#93C5FD", "#A7F3D0", "#38BDF8", "#C4B5FD", "#FDE047", "#CBD5E1", "#5EEAD4", "#FEF08A",
-        "#FCA5A5", "#881337", "#67E8F9", "#F9A8D4", "#E8B04A", "#BAE6FD", "#86EFAC", "#C084FC"
+        "#FFE08A", "#0095F6", "#4D2F8B", "#FFE2B8", "#EADDFF", "#FFD8E4", "#B8F1C4", "#4D2F8B",
+        "#C2E7FF", "#FFDBD1", "#D0BCFF", "#FFD8E4", "#B8F3D8", "#EADDFF", "#DDE3EE", "#FFE08A",
+        "#EFE0D2", "#FFD8E4", "#DDE3EE", "#D4F7A8", "#D6E2FF", "#FFE0C2", "#FFDAD6", "#FFF0A6"
     };
 
     // Public ECDSA P-256 verification key ONLY (issuance happens exclusively on owner PC)

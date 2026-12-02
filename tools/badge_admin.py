@@ -22,7 +22,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 SECRET_FILE = pathlib.Path(__file__).with_name("badge_admin_secret.json")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-# 32 unique HerTok badges (64-bit integer masks kept <= 2^52 for JSON compatibility)
+# 24 unique HerTok badges (64-bit integer masks kept <= 2^52 for JSON compatibility)
 BADGE_CATALOG = (
     (1 << 0, "owner", "Создатель"),
     (1 << 1, "verified", "Верификация"),
@@ -31,69 +31,53 @@ BADGE_CATALOG = (
     (1 << 4, "vip", "VIP"),
     (1 << 5, "supporter", "Саппортер"),
     (1 << 6, "dev", "Разработчик"),
-    (1 << 7, "designer", "Дизайнер"),
-    (1 << 8, "og", "OG / Первопроходец"),
-    (1 << 9, "beta", "Бета-тестер"),
-    (1 << 10, "donor_gold", "Меценат"),
-    (1 << 11, "fire", "Огонёк"),
+    (1 << 7, "hermax", "HerMax"),
+    (1 << 8, "moderator", "Модератор"),
+    (1 << 9, "fire", "Огонёк"),
+    (1 << 10, "kitty", "Китик"),
+    (1 << 11, "heart", "Любимчик"),
     (1 << 12, "music", "Меломан"),
-    (1 << 13, "kitty", "Китик"),
-    (1 << 14, "moon", "Ночной"),
-    (1 << 15, "spark", "Искра"),
-    (1 << 16, "rocket", "Ракета"),
-    (1 << 17, "bug_hunter", "Охотник за багами"),
-    (1 << 18, "moderator", "Модератор"),
-    (1 << 19, "hermax", "HerMax"),
-    (1 << 20, "lightning", "Молния"),
-    (1 << 21, "ghost", "Призрак"),
-    (1 << 22, "infinity", "Вечность"),
-    (1 << 23, "angel", "Ангел"),
-    (1 << 24, "devil", "Демон"),
-    (1 << 25, "cherry", "Вишня"),
-    (1 << 26, "cyber", "Кибер"),
-    (1 << 27, "creator_media", "Автор контента"),
-    (1 << 28, "legend", "Легенда"),
-    (1 << 29, "snowflake", "Снежинка"),
-    (1 << 30, "clover", "Удача"),
-    (1 << 31, "cosmic", "Космос"),
+    (1 << 13, "star", "Звезда"),
+    (1 << 14, "ghost", "Призрак"),
+    (1 << 15, "legend", "Легенда"),
+    (1 << 16, "poop", "Какашка"),
+    (1 << 17, "clown", "Клоун"),
+    (1 << 18, "skull", "Череп"),
+    (1 << 19, "toxic", "Токсик"),
+    (1 << 20, "bot", "Бот"),
+    (1 << 21, "boom", "Бомба"),
+    (1 << 22, "devil", "Демон"),
+    (1 << 23, "lightning", "Молния"),
 )
 
 NAME_TO_MASK = {
     "owner": 1 << 0, "creator": 1 << 0, "crown": 1 << 0,
     "verified": 1 << 1, "check": 1 << 1,
     "hertok": 1 << 2, "h": 1 << 2,
-    "friend": 1 << 3, "star": 1 << 3,
+    "friend": 1 << 3,
     "vip": 1 << 4, "gem": 1 << 4,
-    "supporter": 1 << 5, "support": 1 << 5, "donator": 1 << 5, "donate": 1 << 5, "donor": 1 << 5, "heart": 1 << 5,
+    "supporter": 1 << 5, "support": 1 << 5, "donator": 1 << 5, "donate": 1 << 5, "donor": 1 << 5,
     "dev": 1 << 6, "developer": 1 << 6, "coder": 1 << 6,
-    "designer": 1 << 7, "design": 1 << 7, "art": 1 << 7,
-    "og": 1 << 8, "old": 1 << 8,
-    "beta": 1 << 9, "tester": 1 << 9,
-    "donor_gold": 1 << 10, "gold": 1 << 10, "patron": 1 << 10,
-    "fire": 1 << 11, "streak": 1 << 11, "flame": 1 << 11,
+    "hermax": 1 << 7, "hergram": 1 << 7,
+    "moderator": 1 << 8, "mod": 1 << 8, "shield": 1 << 8,
+    "fire": 1 << 9, "streak": 1 << 9, "flame": 1 << 9,
+    "kitty": 1 << 10, "cat": 1 << 10, "neko": 1 << 10, "paw": 1 << 10,
+    "heart": 1 << 11, "love": 1 << 11,
     "music": 1 << 12, "dj": 1 << 12, "note": 1 << 12,
-    "kitty": 1 << 13, "cat": 1 << 13, "neko": 1 << 13,
-    "moon": 1 << 14, "night": 1 << 14,
-    "spark": 1 << 15, "sparkle": 1 << 15,
-    "rocket": 1 << 16, "boost": 1 << 16,
-    "bug_hunter": 1 << 17, "bug": 1 << 17,
-    "moderator": 1 << 18, "mod": 1 << 18, "shield": 1 << 18,
-    "hermax": 1 << 19, "hergram": 1 << 19,
-    "lightning": 1 << 20, "bolt": 1 << 20, "flash": 1 << 20,
-    "ghost": 1 << 21, "phantom": 1 << 21,
-    "infinity": 1 << 22, "inf": 1 << 22,
-    "angel": 1 << 23, "halo": 1 << 23,
-    "devil": 1 << 24, "demon": 1 << 24,
-    "cherry": 1 << 25, "sakura": 1 << 25,
-    "cyber": 1 << 26, "chip": 1 << 26,
-    "creator_media": 1 << 27, "media": 1 << 27, "video": 1 << 27,
-    "legend": 1 << 28, "trophy": 1 << 28,
-    "snowflake": 1 << 29, "snow": 1 << 29, "ice": 1 << 29,
-    "clover": 1 << 30, "luck": 1 << 30,
-    "cosmic": 1 << 31, "space": 1 << 31, "saturn": 1 << 31,
+    "star": 1 << 13, "spark": 1 << 13,
+    "ghost": 1 << 14, "phantom": 1 << 14,
+    "legend": 1 << 15, "trophy": 1 << 15,
+    "poop": 1 << 16, "shit": 1 << 16, "kakashka": 1 << 16,
+    "clown": 1 << 17, "kloun": 1 << 17,
+    "skull": 1 << 18, "dead": 1 << 18, "cherep": 1 << 18,
+    "toxic": 1 << 19, "biohazard": 1 << 19,
+    "bot": 1 << 20, "robot": 1 << 20, "ai": 1 << 20,
+    "boom": 1 << 21, "bomb": 1 << 21, "bomba": 1 << 21,
+    "devil": 1 << 22, "demon": 1 << 22,
+    "lightning": 1 << 23, "bolt": 1 << 23, "flash": 1 << 23,
 }
 
-# For legacy usage where numeric bit was typed directly: #idx selects badge index 1..32
+# For legacy usage where numeric bit was typed directly: #idx selects badge index 1..24
 IDX_TO_MASK = {i + 1: bit for i, (bit, _code, _title) in enumerate(BADGE_CATALOG)}
 MASK_SUPPORTER = 1 << 5
 
@@ -222,7 +206,7 @@ def parse_mask(spec: str) -> int:
             if idx in IDX_TO_MASK:
                 mask |= IDX_TO_MASK[idx]
             else:
-                raise ValueError(f"Номер значка вне диапазона 1..32: {part}")
+                raise ValueError(f"Номер значка вне диапазона 1..24: {part}")
         elif part.isdigit():
             mask |= int(part)
         elif part in NAME_TO_MASK:
@@ -267,7 +251,7 @@ def fetch_all_grants(secret: dict) -> dict:
 
 
 def print_catalog() -> None:
-    print("Доступные значки (32 шт. — можно вводить коды, #номер или сумму чисел):")
+    print("Доступные значки (24 шт. — можно вводить коды, #номер или сумму чисел):")
     for idx in range(0, len(BADGE_CATALOG), 2):
         left = BADGE_CATALOG[idx]
         l_str = f"  #{idx+1:2d} [{left[1]:13s}] {left[2]:20s}"

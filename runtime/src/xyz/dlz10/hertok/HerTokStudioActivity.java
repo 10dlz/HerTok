@@ -401,7 +401,7 @@ public final class HerTokStudioActivity extends Activity {
                 "Профиль и значки",
                 badgeCnt > 0
                         ? (formatCountRu(badgeCnt, "значок", "значка", "значков") + " · Рамка, шрифт и стиль")
-                        : "Рамка аватара, цвет ника и 32 значка");
+                        : "Рамка аватара, цвет ника и 24 значка");
         addGroupDivider(lookGroup);
 
         addHubRow(lookGroup, 1, SEC_THEME, HerMaxShapes.GlyphDrawable.ICON_PALETTE,
@@ -995,7 +995,7 @@ public final class HerTokStudioActivity extends Activity {
                         }));
         cards.add(styleCard);
 
-        LinearLayout badgesCard = makeGroupCard("Значки и активация", "Промокоды, ссылки и каталог 32 значков");
+        LinearLayout badgesCard = makeGroupCard("Значки и активация", "Промокоды, ссылки и каталог 24 значков");
         addAction(badgesCard, collector, "Профиль", "Активировать промокод или ссылку",
                 "Введи код вида ABCD_123FHG456 или ссылку от @HerDlz",
                 "промокод ссылка значок саппортер", v ->
@@ -1006,7 +1006,7 @@ public final class HerTokStudioActivity extends Activity {
         catalogBox.setOrientation(LinearLayout.VERTICAL);
         catalogBox.setPadding(0, dp(8), 0, dp(2));
         TextView toggleCatalog = makeActionChip(
-                (badgeCatalogExpanded ? "Свернуть каталог значков" : "Открыть каталог всех 32 значков"),
+                (badgeCatalogExpanded ? "Свернуть каталог значков" : "Открыть каталог всех 24 значков"),
                 false, v -> {
                     badgeCatalogExpanded = !badgeCatalogExpanded;
                     restyleKeepingScroll();
