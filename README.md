@@ -3,7 +3,7 @@
 Кастомный клиент TikTok в стиле **Material You 3 & Liquid Glass** от `@dlz10.xyz`.
 
 * **Сайт / HerStore:** [herstore.pages.dev](https://herstore.pages.dev/#app=hertok)
-* **Telegram:** [@HerDlz10](https://t.me/HerDlz10) · [@HerMaxs](https://t.me/HerMaxs)
+* **Telegram:** [@HerDlz](https://t.me/HerDlz) · [@HerMaxs](https://t.me/HerMaxs)
 
 ---
 

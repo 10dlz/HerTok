@@ -6,13 +6,19 @@ package xyz.dlz10.hertok;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Base64;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -124,6 +130,21 @@ public final class HerTokConfig {
     public static final String KEY_GOOGLE_AUTH_FALLBACK = "auth_google_browser";
     public static final String KEY_THEME_PRESET = "ui_theme_preset";
     public static final String KEY_THEME_MODE = "ui_theme_mode";
+    public static final String KEY_TONAL_CONTRAST = "ui_tonal_contrast";
+    public static final String KEY_PRESET_SLOTS = "studio_preset_slots";
+
+    // v2.2.0 Smart Player, Zones, Limiter, Wellbeing & Smart Downloads
+    public static final String KEY_TOUCH_ZONES = "play_touch_zones";
+    public static final String KEY_DTAP_SEEK_SEC = "play_dtap_seek_sec";
+    public static final String KEY_EDGE_SAFE_ZONE = "play_safe_edges";
+    public static final String KEY_AUDIO_LIMITER = "play_audio_limiter";
+    public static final String KEY_AUDIO_LIMIT_PCT = "play_audio_limit_pct";
+    public static final String KEY_AUDIO_FADE_IN = "play_audio_fade_in";
+    public static final String KEY_BREAK_REMINDER_MIN = "wb_break_min";
+    public static final String KEY_DL_SUBFOLDERS = "dl_smart_subfolders";
+    public static final String KEY_DL_TO_DOWNLOADS = "dl_in_downloads";
+    public static final String KEY_DL_NAME_TEMPLATE = "dl_name_tpl";
+    public static final String KEY_DL_COPY_META = "dl_copy_meta";
 
     // Region Spoofing
     public static final String KEY_REGION_ENABLED = "reg_enabled";
@@ -325,6 +346,19 @@ public final class HerTokConfig {
     private static volatile String sRegionCarrier = DEFAULT_REGION_CARRIER;
     private static volatile String sThemePreset = "pixel";
     private static volatile String sThemeMode = "dark";
+    private static volatile String sTonalContrast = "standard";
+    private static volatile String sPresetSlotsJson = "{}";
+    private static volatile boolean sTouchZones = false;
+    private static volatile int sDtapSeekSec = 10;
+    private static volatile boolean sEdgeSafeZone = true;
+    private static volatile boolean sAudioLimiter = false;
+    private static volatile int sAudioLimitPct = 65;
+    private static volatile boolean sAudioFadeIn = false;
+    private static volatile int sBreakReminderMin = 0;
+    private static volatile boolean sDlSubfolders = true;
+    private static volatile boolean sDlToDownloads = false;
+    private static volatile String sDlNameTemplate = "author_id";
+    private static volatile boolean sDlCopyMeta = false;
     private static volatile boolean sBadgesEnabled = true;
     private static volatile String sProfNickFont = "normal";
     private static volatile String sProfNickColor = "";
@@ -507,6 +541,23 @@ public final class HerTokConfig {
 
         sThemePreset = p.getString(KEY_THEME_PRESET, "pixel");
         sThemeMode = p.getString(KEY_THEME_MODE, "dark");
+        sTonalContrast = nonNull(p.getString(KEY_TONAL_CONTRAST, "standard"));
+        if (sTonalContrast.isEmpty()) sTonalContrast = "standard";
+        sPresetSlotsJson = nonNull(p.getString(KEY_PRESET_SLOTS, "{}"));
+        if (sPresetSlotsJson.isEmpty()) sPresetSlotsJson = "{}";
+
+        sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, false);
+        sDtapSeekSec = Math.max(3, Math.min(30, p.getInt(KEY_DTAP_SEEK_SEC, 10)));
+        sEdgeSafeZone = p.getBoolean(KEY_EDGE_SAFE_ZONE, true);
+        sAudioLimiter = p.getBoolean(KEY_AUDIO_LIMITER, false);
+        sAudioLimitPct = Math.max(25, Math.min(100, p.getInt(KEY_AUDIO_LIMIT_PCT, 65)));
+        sAudioFadeIn = p.getBoolean(KEY_AUDIO_FADE_IN, false);
+        sBreakReminderMin = Math.max(0, Math.min(180, p.getInt(KEY_BREAK_REMINDER_MIN, 0)));
+        sDlSubfolders = p.getBoolean(KEY_DL_SUBFOLDERS, true);
+        sDlToDownloads = p.getBoolean(KEY_DL_TO_DOWNLOADS, false);
+        sDlNameTemplate = nonNull(p.getString(KEY_DL_NAME_TEMPLATE, "author_id"));
+        if (sDlNameTemplate.isEmpty()) sDlNameTemplate = "author_id";
+        sDlCopyMeta = p.getBoolean(KEY_DL_COPY_META, false);
         if (!p.getBoolean("ui_v22_defaults_migrated", false)) {
             sEdgeSwipes = false;
             sFloatingTool = false;
@@ -677,6 +728,13 @@ public final class HerTokConfig {
         else if (KEY_GOOGLE_AUTH_FALLBACK.equals(key)) sGoogleAuthFallback = value;
         else if (KEY_REGION_ENABLED.equals(key)) sRegionEnabled = value;
         else if (KEY_BADGES_ENABLED.equals(key)) sBadgesEnabled = value;
+        else if (KEY_TOUCH_ZONES.equals(key)) sTouchZones = value;
+        else if (KEY_EDGE_SAFE_ZONE.equals(key)) sEdgeSafeZone = value;
+        else if (KEY_AUDIO_LIMITER.equals(key)) sAudioLimiter = value;
+        else if (KEY_AUDIO_FADE_IN.equals(key)) sAudioFadeIn = value;
+        else if (KEY_DL_SUBFOLDERS.equals(key)) sDlSubfolders = value;
+        else if (KEY_DL_TO_DOWNLOADS.equals(key)) sDlToDownloads = value;
+        else if (KEY_DL_COPY_META.equals(key)) sDlCopyMeta = value;
 
         if (changed && requiresRestart(key)) sPendingRestart = true;
         notifyListeners();
@@ -699,6 +757,9 @@ public final class HerTokConfig {
         else if (KEY_CUSTOM_SURFACE_RGB.equals(key)) sCustomSurfaceRgb = value;
         else if (KEY_CUSTOM_SEEK_RGB.equals(key)) sCustomSeekRgb = value;
         else if (KEY_CUSTOM_TEXT_ACCENT_RGB.equals(key)) sCustomTextAccentRgb = value;
+        else if (KEY_DTAP_SEEK_SEC.equals(key)) sDtapSeekSec = Math.max(3, Math.min(30, value));
+        else if (KEY_AUDIO_LIMIT_PCT.equals(key)) sAudioLimitPct = Math.max(25, Math.min(100, value));
+        else if (KEY_BREAK_REMINDER_MIN.equals(key)) sBreakReminderMin = Math.max(0, Math.min(180, value));
         notifyListeners();
     }
 
@@ -727,9 +788,12 @@ public final class HerTokConfig {
         else if (KEY_REGION_CARRIER.equals(key)) sRegionCarrier = safe;
         else if (KEY_THEME_PRESET.equals(key)) sThemePreset = safe;
         else if (KEY_THEME_MODE.equals(key)) sThemeMode = safe;
+        else if (KEY_TONAL_CONTRAST.equals(key)) sTonalContrast = safe.isEmpty() ? "standard" : safe;
+        else if (KEY_PRESET_SLOTS.equals(key)) sPresetSlotsJson = safe.isEmpty() ? "{}" : safe;
+        else if (KEY_DL_NAME_TEMPLATE.equals(key)) sDlNameTemplate = safe.isEmpty() ? "author_id" : safe;
         else if (KEY_DOCK_ORDER.equals(key)) sDockOrder = safe.isEmpty() ? "home,friends,create,inbox,profile" : safe;
         else if (KEY_HIDDEN_VIEWS.equals(key)) sHiddenViewsJson = safe.isEmpty() ? "[]" : safe;
-        else if (KEY_STREAK_MSG.equals(key)) sStreakMsg = safe.trim().isEmpty() ? "\uD83D\uDD25" : safe.trim();
+        else if (KEY_STREAK_MSG.equals(key)) sStreakMsg = safe.trim().isEmpty() ? "+" : safe.trim();
         else if (KEY_STREAK_3DAY_TARGETS.equals(key)) sStreak3DayTargets = safe.isEmpty() ? "[]" : safe;
         else if (KEY_PROF_NICK_FONT.equals(key)) sProfNickFont = safe.isEmpty() ? "normal" : safe;
         else if (KEY_PROF_NICK_COLOR.equals(key)) sProfNickColor = safe;
@@ -944,6 +1008,19 @@ public final class HerTokConfig {
     public static String getRegionCarrier() { ensureInit(); return sRegionCarrier; }
     public static String getThemePreset() { ensureInit(); return sThemePreset; }
     public static String getThemeMode() { ensureInit(); return sThemeMode; }
+    public static String getTonalContrast() { ensureInit(); return sTonalContrast; }
+    public static String getPresetSlotsJson() { ensureInit(); return sPresetSlotsJson; }
+    public static boolean isTouchZones() { ensureInit(); return sTouchZones; }
+    public static int getDtapSeekSec() { ensureInit(); return sDtapSeekSec; }
+    public static boolean isEdgeSafeZone() { ensureInit(); return sEdgeSafeZone; }
+    public static boolean isAudioLimiter() { ensureInit(); return sAudioLimiter; }
+    public static int getAudioLimitPct() { ensureInit(); return sAudioLimitPct; }
+    public static boolean isAudioFadeIn() { ensureInit(); return sAudioFadeIn; }
+    public static int getBreakReminderMinutes() { ensureInit(); return sBreakReminderMin; }
+    public static boolean isDlSubfolders() { ensureInit(); return sDlSubfolders; }
+    public static boolean isDlToDownloads() { ensureInit(); return sDlToDownloads; }
+    public static String getDlNameTemplate() { ensureInit(); return sDlNameTemplate; }
+    public static boolean isDlCopyMeta() { ensureInit(); return sDlCopyMeta; }
     public static boolean isBadgesEnabled() { ensureInit(); return sBadgesEnabled; }
     public static String getProfNickFont() { ensureInit(); return sProfNickFont; }
     public static String getProfNickColor() { ensureInit(); return sProfNickColor; }
@@ -1086,6 +1163,18 @@ public final class HerTokConfig {
             data.put(KEY_GOOGLE_AUTH_FALLBACK, sGoogleAuthFallback);
             data.put(KEY_THEME_PRESET, sThemePreset);
             data.put(KEY_THEME_MODE, sThemeMode);
+            data.put(KEY_TONAL_CONTRAST, sTonalContrast);
+            data.put(KEY_TOUCH_ZONES, sTouchZones);
+            data.put(KEY_DTAP_SEEK_SEC, sDtapSeekSec);
+            data.put(KEY_EDGE_SAFE_ZONE, sEdgeSafeZone);
+            data.put(KEY_AUDIO_LIMITER, sAudioLimiter);
+            data.put(KEY_AUDIO_LIMIT_PCT, sAudioLimitPct);
+            data.put(KEY_AUDIO_FADE_IN, sAudioFadeIn);
+            data.put(KEY_BREAK_REMINDER_MIN, sBreakReminderMin);
+            data.put(KEY_DL_SUBFOLDERS, sDlSubfolders);
+            data.put(KEY_DL_TO_DOWNLOADS, sDlToDownloads);
+            data.put(KEY_DL_NAME_TEMPLATE, sDlNameTemplate);
+            data.put(KEY_DL_COPY_META, sDlCopyMeta);
             data.put(KEY_REGION_ENABLED, sRegionEnabled);
             data.put(KEY_REGION_ISO, sRegionIso);
             data.put(KEY_REGION_OPERATOR, sRegionOperator);
@@ -1143,6 +1232,139 @@ public final class HerTokConfig {
         sPendingRestart = true;
         notifyListeners();
         return applied;
+    }
+
+    /** Encodes current configuration as compact hertok://preset?data=... link. */
+    public static String encodePresetUri(String presetName) {
+        try {
+            JSONObject root = new JSONObject(exportSettingsJson());
+            if (presetName != null && !presetName.trim().isEmpty()) {
+                root.put("name", presetName.trim());
+            }
+            byte[] raw = root.toString().getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try (GZIPOutputStream gz = new GZIPOutputStream(bos)) {
+                gz.write(raw);
+            }
+            String b64 = Base64.encodeToString(bos.toByteArray(), Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            return "hertok://preset?data=" + b64;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /** Extracts raw JSON from a hertok://preset?data=... deep link, raw base64, or raw JSON text. */
+    public static String decodePresetPayload(String rawInput) {
+        if (rawInput == null) return "";
+        String t = rawInput.trim();
+        if (t.isEmpty()) return "";
+        if (t.startsWith("{")) return t;
+        String payload = t;
+        int idx = t.indexOf("data=");
+        if (idx >= 0) {
+            payload = t.substring(idx + 5);
+            int amp = payload.indexOf('&');
+            if (amp >= 0) payload = payload.substring(0, amp);
+        } else if (t.contains("preset=")) {
+            int pIdx = t.indexOf("preset=");
+            payload = t.substring(pIdx + 7);
+            int amp = payload.indexOf('&');
+            if (amp >= 0) payload = payload.substring(0, amp);
+        }
+        payload = android.net.Uri.decode(payload.trim());
+        try {
+            byte[] compressed = Base64.decode(payload, Base64.URL_SAFE | Base64.NO_WRAP);
+            try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(compressed));
+                 ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[1024];
+                int n;
+                while ((n = gis.read(buf)) > 0) bos.write(buf, 0, n);
+                String decoded = new String(bos.toByteArray(), StandardCharsets.UTF_8);
+                if (decoded.trim().startsWith("{")) return decoded;
+            }
+        } catch (Throwable ignored) {
+            try {
+                byte[] plain = Base64.decode(payload, Base64.URL_SAFE | Base64.NO_WRAP);
+                String decoded = new String(plain, StandardCharsets.UTF_8);
+                if (decoded.trim().startsWith("{")) return decoded;
+            } catch (Throwable ignored2) {
+            }
+        }
+        return "";
+    }
+
+    public static String getPresetSlotTitle(int slotIdx) {
+        ensureInit();
+        try {
+            JSONObject slots = new JSONObject(sPresetSlotsJson);
+            JSONObject slot = slots.optJSONObject("s" + slotIdx);
+            if (slot != null) {
+                String n = slot.optString("name", "").trim();
+                if (!n.isEmpty()) return n;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (slotIdx == 1) return "Слот 1 · Повседневный";
+        if (slotIdx == 2) return "Слот 2 · Zen-фокус";
+        return "Слот 3 · Ночной AMOLED";
+    }
+
+    public static boolean hasPresetSlot(int slotIdx) {
+        ensureInit();
+        try {
+            JSONObject slots = new JSONObject(sPresetSlotsJson);
+            return slots.optJSONObject("s" + slotIdx) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void savePresetSlot(int slotIdx, String customName) {
+        ensureInit();
+        try {
+            JSONObject slots = new JSONObject(sPresetSlotsJson);
+            JSONObject entry = new JSONObject();
+            String nm = customName != null ? customName.trim() : "";
+            entry.put("name", nm.isEmpty() ? getPresetSlotTitle(slotIdx) : nm);
+            entry.put("json", exportSettingsJson());
+            entry.put("ts", System.currentTimeMillis());
+            slots.put("s" + slotIdx, entry);
+            setString(KEY_PRESET_SLOTS, slots.toString());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static int applyPresetSlot(int slotIdx) throws Exception {
+        ensureInit();
+        JSONObject slots = new JSONObject(sPresetSlotsJson);
+        JSONObject slot = slots.optJSONObject("s" + slotIdx);
+        if (slot != null && slot.has("json")) {
+            return importSettingsJson(slot.getString("json"));
+        }
+        // Built-in starter presets if user taps an empty slot
+        if (slotIdx == 2) {
+            setBoolean(KEY_ZEN_FEED, true);
+            setBoolean(KEY_AD_BLOCK, true);
+            setBoolean(KEY_HIDE_LIVE, true);
+            setBoolean(KEY_ANTI_REPEAT, true);
+            setString(KEY_THEME_PRESET, "emerald");
+            setString(KEY_THEME_MODE, "dark");
+            return 6;
+        }
+        if (slotIdx == 3) {
+            setString(KEY_THEME_MODE, "amoled");
+            setBoolean(KEY_DISABLE_HDR, true);
+            setBoolean(KEY_BURN_EYE, true);
+            setInt(KEY_BURN_EYE_LEVEL, 35);
+            setBoolean(KEY_AUDIO_LIMITER, true);
+            setInt(KEY_AUDIO_LIMIT_PCT, 55);
+            return 6;
+        }
+        setBoolean(KEY_ZEN_FEED, false);
+        setBoolean(KEY_BURN_EYE, false);
+        setString(KEY_THEME_PRESET, "pixel");
+        setString(KEY_THEME_MODE, "dark");
+        return 4;
     }
 
     public static void updateCurrentUser(String uid, String handle, String nick) {

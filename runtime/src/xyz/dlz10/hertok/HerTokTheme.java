@@ -6,6 +6,7 @@ package xyz.dlz10.hertok;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.os.Build;
 import java.util.Locale;
 
 /**
@@ -130,6 +131,9 @@ public final class HerTokTheme {
         int customAccent = HerTokConfig.getCustomAccentRgb();
         if (customAccent != 0 && "custom".equals(preset)) {
             base = fromAccentSeed("custom", "Свой", customAccent, dark);
+        } else if ("system".equals(preset)) {
+            int sysSeed = resolveSystemSeedColor(ctx, dark);
+            base = fromAccentSeed("system", "System You", sysSeed, dark);
         } else if ("blossom".equals(preset) || "rose".equals(preset)) {
             base = dark ? blossomDark() : blossomLight();
         } else if ("ocean".equals(preset)) {
@@ -177,6 +181,17 @@ public final class HerTokTheme {
         if (seekClr == 0) seekClr = base.primaryAccent;
         else seekClr |= 0xFF000000;
 
+        int stroke = base.strokeSubtle;
+        String contrast = HerTokConfig.getTonalContrast();
+        if ("soft".equals(contrast)) {
+            card = blend(card, bg, 0.25f);
+            elev = blend(elev, card, 0.22f);
+            stroke = dark ? 0x10FFFFFF : 0x10000000;
+        } else if ("high".equals(contrast)) {
+            elev = blend(elev, dark ? 0xFFFFFFFF : 0xFF000000, 0.08f);
+            stroke = (base.primaryAccent & 0x00FFFFFF) | (dark ? 0x62000000 : 0x52000000);
+        }
+
         boolean totalGlass = HerTokConfig.isTotalGlass();
         if (totalGlass) {
             int alphaByte = Math.round(HerTokConfig.getGlassAlpha() * 2.55f);
@@ -189,7 +204,7 @@ public final class HerTokTheme {
                 bg, card, elev,
                 base.primaryContainer, base.primaryAccent, base.onPrimaryAccent, base.secondarySoft,
                 txtPri, base.textSecondary, base.badgeTint, base.badgeBg,
-                amoled ? 0xD208090B : base.dockBg, base.dockPillBg, base.strokeSubtle,
+                amoled ? 0xD208090B : base.dockBg, base.dockPillBg, stroke,
                 base.glassTint, base.glassActivePill, base.glassRimTop, base.glassRimBottom,
                 seekClr, dark,
                 base.heroBg, base.heroTextPrimary, base.heroTextSecondary,
@@ -529,5 +544,33 @@ public final class HerTokTheme {
                 0x8CF5F6F8, 0x44222429, 0xCCFFFFFF, 0x33222429, 0xFF222429, false,
                 0xFFE3E5EC, 0xFF16171A, 0xFF464950, 0xFF24262B, 0xFFFFFFFF,
                 0x15000000, defaultCatBg(false), defaultCatFg(false));
+    }
+
+    public static boolean isSystemYouSupported() {
+        return Build.VERSION.SDK_INT >= 31;
+    }
+
+    public static int getSystemAccentPreview(Context ctx) {
+        return resolveSystemSeedColor(ctx, true);
+    }
+
+    @SuppressWarnings("deprecation")
+    public static int resolveSystemSeedColor(Context ctx, boolean dark) {
+        if (ctx != null && Build.VERSION.SDK_INT >= 31) {
+            String[] names = dark
+                    ? new String[]{"system_accent1_200", "system_accent1_300", "system_accent1_400"}
+                    : new String[]{"system_accent1_600", "system_accent1_500", "system_accent1_400"};
+            for (String resName : names) {
+                try {
+                    int id = ctx.getResources().getIdentifier(resName, "color", "android");
+                    if (id != 0) {
+                        int c = ctx.getColor(id);
+                        if ((c & 0x00FFFFFF) != 0) return c | 0xFF000000;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return dark ? 0xFFCBE96B : 0xFF4C6700;
     }
 }

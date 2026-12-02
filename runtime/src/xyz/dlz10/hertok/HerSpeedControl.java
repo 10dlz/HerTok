@@ -4,15 +4,19 @@
 package xyz.dlz10.hertok;
 
 import android.os.SystemClock;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 
 /**
  * Playback speed controller supporting custom hold-to-speed multipliers
- * (1.5x..4.0x via EdgeSpeedupAssem), default feed speed, and percentage seeking.
+ * (1.5x..4.0x via EdgeSpeedupAssem), default feed speed, and percentage/relative seeking.
  */
 public final class HerSpeedControl {
     private static volatile String sLastAppliedAid = "";
     private static volatile long sLastApplyAtMs = 0L;
+    private static volatile WeakReference<Object> sLatestController = new WeakReference<>(null);
+    private static volatile long sLatestPosMs = 0L;
+    private static volatile long sLatestDurMs = 0L;
     private static volatile Method sGetPlayerMgrMethod;
     private static volatile Method sSetSpeedMethod;
     private static volatile Method sSeekMethod;
@@ -29,6 +33,11 @@ public final class HerSpeedControl {
     }
 
     public static void onProgress(Object playerController, String aid, long posMs, long durMs) {
+        if (playerController != null) {
+            sLatestController = new WeakReference<>(playerController);
+            if (posMs >= 0L) sLatestPosMs = posMs;
+            if (durMs > 0L) sLatestDurMs = durMs;
+        }
         float target = HerTokConfig.getDefaultSpeed();
         if (Math.abs(target - 1.0f) < 0.02f || playerController == null || aid == null || aid.isEmpty()) {
             return;
@@ -40,6 +49,19 @@ public final class HerSpeedControl {
         sLastAppliedAid = aid;
         sLastApplyAtMs = now;
         setSpeed(playerController, target);
+    }
+
+    public static boolean seekRelativeSeconds(int deltaSec) {
+        Object ctrl = sLatestController.get();
+        long dur = sLatestDurMs;
+        if (ctrl == null || dur <= 0L) return false;
+        long targetMs = Math.max(0L, Math.min(dur - 400L, sLatestPosMs + deltaSec * 1000L));
+        float pct = (targetMs * 100f) / (float) dur;
+        if (seekToPercent(ctrl, pct)) {
+            sLatestPosMs = targetMs;
+            return true;
+        }
+        return false;
     }
 
     public static void setSpeed(Object playerController, float speed) {

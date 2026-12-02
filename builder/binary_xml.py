@@ -571,6 +571,7 @@ def patch_manifest(
 
     for scheme, host, prefix in (
         ("hertok", "redeem", None),
+        ("hertok", "preset", None),
         ("hertok", "studio", None),
         ("https", "herstore.pages.dev", "/hertok"),
         ("https", "hermax-dihz.vercel.app", "/hertok"),

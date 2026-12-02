@@ -163,6 +163,8 @@ public final class HerMaxShapes {
         public static final int ICON_UP = 37;
         public static final int ICON_DOWN = 38;
         public static final int ICON_REFRESH = 39;
+        public static final int ICON_LOCK = 40;
+        public static final int ICON_CLOCK = 41;
 
         private final int type;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -507,6 +509,20 @@ public final class HerMaxShapes {
                     arr.lineTo(cx + u * 0.62f, cy - u * 0.44f);
                     arr.lineTo(cx + u * 0.18f, cy - u * 0.32f);
                     canvas.drawPath(arr, p);
+                    break;
+                }
+                case ICON_LOCK: {
+                    canvas.drawArc(new RectF(cx - u * 0.42f, cy - u * 0.82f, cx + u * 0.42f, cy - u * 0.04f), 180, 180, false, p);
+                    canvas.drawLine(cx - u * 0.42f, cy - u * 0.43f, cx - u * 0.42f, cy - u * 0.14f, p);
+                    canvas.drawLine(cx + u * 0.42f, cy - u * 0.43f, cx + u * 0.42f, cy - u * 0.14f, p);
+                    canvas.drawRoundRect(new RectF(cx - u * 0.62f, cy - u * 0.14f, cx + u * 0.62f, cy + u * 0.72f), u * 0.2f, u * 0.2f, p);
+                    canvas.drawCircle(cx, cy + u * 0.28f, u * 0.08f, p);
+                    break;
+                }
+                case ICON_CLOCK: {
+                    canvas.drawCircle(cx, cy, u * 0.76f, p);
+                    canvas.drawLine(cx, cy - u * 0.42f, cx, cy + u * 0.04f, p);
+                    canvas.drawLine(cx, cy + u * 0.04f, cx + u * 0.34f, cy + u * 0.22f, p);
                     break;
                 }
                 case ICON_SPARK: {

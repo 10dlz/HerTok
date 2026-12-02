@@ -4,8 +4,12 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -17,10 +21,13 @@ import java.lang.reflect.Method;
 
 /**
  * Display high-refresh-rate unlock (60/90/120Hz), Ambilight edge glow,
- * and PlayerController auto-scroll support.
+ * audio night limiter / fade-in comfort, and PlayerController auto-scroll support.
  */
 public final class HerTokPlayer {
     private static volatile long sLastAutoScrollMs = 0L;
+    private static volatile String sLastAudioAid = "";
+    private static volatile long sLastAudioCheckMs = 0L;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int TAG_AMBIENT_TOP = 0x48544131;
     private static final int TAG_AMBIENT_BOT = 0x48544132;
 
@@ -149,6 +156,54 @@ public final class HerTokPlayer {
             }
             topV.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{glow, Color.TRANSPARENT}));
             botV.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, new int[]{glow2, Color.TRANSPARENT}));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Enforces night audio volume ceiling and smooth per-video fade-in when enabled. */
+    public static void onAudioProgress(Object playerController, String aid) {
+        boolean limiter = HerTokConfig.isAudioLimiter();
+        boolean fadeIn = HerTokConfig.isAudioFadeIn();
+        if (!limiter && !fadeIn) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean newVideo = aid != null && !aid.isEmpty() && !aid.equals(sLastAudioAid);
+        if (!newVideo && (now - sLastAudioCheckMs) < 900L) return;
+        sLastAudioCheckMs = now;
+        if (newVideo) sLastAudioAid = aid;
+
+        Context ctx = HerTokConfig.getAppContext();
+        if (ctx == null) return;
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am == null) return;
+            int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            if (limiter) {
+                int cap = Math.max(1, Math.round(max * (HerTokConfig.getAudioLimitPct() / 100f)));
+                int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                if (cur > cap) {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, cap, 0);
+                }
+            }
+            if (newVideo && fadeIn && playerController != null) {
+                Object pm = HerSpeedControl.getPlayerManager(playerController);
+                if (pm != null) {
+                    try {
+                        Method sv = pm.getClass().getMethod("setVolume", float.class, float.class);
+                        sv.invoke(pm, 0.22f, 0.22f);
+                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 0.52f), 140L);
+                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 0.80f), 280L);
+                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 1.0f), 430L);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void safeSetVol(Method m, Object pm, float v) {
+        try {
+            m.invoke(pm, v, v);
         } catch (Throwable ignored) {
         }
     }

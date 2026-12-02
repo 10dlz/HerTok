@@ -87,6 +87,7 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/profile/platform/base/data/UserProfileInfo;": "user_profile_info",
     "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUser;": "im_user",
     "Lcom/ss/android/ugc/aweme/im/common/model/BaseContact;": "base_contact",
+    "LX/0TFu;": "im_inner_push_fix",
 }
 
 TARGET_FIELDS = {
@@ -140,6 +141,10 @@ _SUB_INFO_RE = re.compile(
 _CLIPBOARD_RE = re.compile(
     r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/content/ClipboardManager;->"
     r"setPrimaryClip\(Landroid/content/ClipData;\)V\s*$"
+)
+_CTX_GET_STRING_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/content/Context;->"
+    r"getString\(I\)Ljava/lang/String;\s*$"
 )
 _LOGO_DRAW_RE = re.compile(
     r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/graphics/Canvas;->"
@@ -354,6 +359,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "glass_video": 0,
         "account_info": 0,
         "badges": 0,
+        "im_inner_push_fix": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -472,6 +478,9 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role in ("im_user", "base_contact"):
             patched, n = patch_im_contact_smali(raw)
             counts["badges"] += n
+        elif role == "im_inner_push_fix":
+            patched, n = patch_im_inner_push_smali(raw)
+            counts["im_inner_push_fix"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -1817,6 +1826,27 @@ def patch_clipboard_smali(text: str) -> tuple[str, int]:
         out.append(
             f"{indent}invoke-static{suffix} {{{regs}}}, "
             f"{HERTOK_HOOKS_DESC}->setPrimaryClip({CLIPBOARD_DESC}Landroid/content/ClipData;)V"
+        )
+        hits += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_im_inner_push_smali(text: str) -> tuple[str, int]:
+    """Guard stripped base-APK string resource IDs (e.g. 0x7f1140b9) in IM inner push compensation."""
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _CTX_GET_STRING_RE.match(line)
+        if not m:
+            out.append(line)
+            continue
+        indent, rng, regs = m.groups()
+        suffix = rng or ""
+        out.append(
+            f"{indent}invoke-static{suffix} {{{regs}}}, "
+            f"{HERTOK_HOOKS_DESC}->safeGetString(Landroid/content/Context;I)Ljava/lang/String;"
         )
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""

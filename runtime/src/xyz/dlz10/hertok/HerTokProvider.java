@@ -63,6 +63,9 @@ public final class HerTokProvider extends ContentProvider implements Application
         HerGlassEngine.applyTotalGlass(activity);
         HerFeedGestures.onActivityResumed(activity);
         HerTokStreaks.onActivityResumed(activity);
+        if (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme")) {
+            HerTokWellbeing.onFeedResumed();
+        }
 
         if (SETTINGS_ACT.equals(screenName) || screenName.endsWith(".SettingContainerActivity")) {
             HerTokEntryRow.attachIfEnabled(activity);
@@ -79,7 +82,15 @@ public final class HerTokProvider extends ContentProvider implements Application
     }
 
     @Override public void onActivityStarted(Activity activity) {}
-    @Override public void onActivityPaused(Activity activity) {}
+    @Override
+    public void onActivityPaused(Activity activity) {
+        if (activity != null) {
+            String screenName = activity.getClass().getName();
+            if (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme")) {
+                HerTokWellbeing.onFeedPaused();
+            }
+        }
+    }
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
 

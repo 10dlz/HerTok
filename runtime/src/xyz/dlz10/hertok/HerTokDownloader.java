@@ -4,9 +4,14 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import android.graphics.Bitmap;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
@@ -316,8 +321,21 @@ public final class HerTokDownloader {
                 } catch (Throwable ignored) {
                 }
             }
-            notifyResult(app, callback, okCnt > 0, "Сохранено фото: " + okCnt + "/" + total + " в Pictures/HerTok");
+            notifyResult(app, callback, okCnt > 0,
+                    "Сохранено фото: " + okCnt + "/" + total + " в " + resolveRelativeFolder(false, true));
         });
+    }
+
+    public static void downloadCapturedAsync(
+            Context ctx, CapturedMedia media, boolean isAudio, DownloadCallback callback) {
+        if (media == null) {
+            notifyResult(ctx, callback, false, "Медиапоток ещё не захвачен");
+            return;
+        }
+        String url = isAudio ? media.audioUrl : media.videoUrl;
+        String slug = buildMediaSlug(media, isAudio);
+        maybeCopyMeta(ctx, media);
+        enqueueDownload(ctx, url, isAudio, false, slug, callback);
     }
 
     public static void captureCleanFrameAsync(Activity act, DownloadCallback callback) {
@@ -435,7 +453,7 @@ public final class HerTokDownloader {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) HerTok/2.1");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) HerTok/" + HerTokUpdater.CURRENT_VERSION);
             int code = conn.getResponseCode();
             if (code < 200 || code >= 400) {
                 throw new RuntimeException("HTTP " + code);
@@ -457,9 +475,8 @@ public final class HerTokDownloader {
                 ext = ".mp4";
                 mime = "video/mp4";
             }
-            String cleanSlug = sanitizeSlug(slug);
-            if (cleanSlug.isEmpty()) cleanSlug = String.valueOf(System.currentTimeMillis() / 1000L);
-            String fileName = FILE_PREFIX + cleanSlug + "_" + (System.currentTimeMillis() % 100000L) + ext;
+            String fileName = buildFormattedFileName(urlStr, slug, ext);
+            maybeCopyMetaForUrl(app, urlStr);
 
             try (InputStream in = new BufferedInputStream(conn.getInputStream(), 16384)) {
                 return writeToPublicMedia(app, in, fileName, mime, isAudio, isImage);
@@ -469,26 +486,97 @@ public final class HerTokDownloader {
         }
     }
 
+    private static String buildMediaSlug(CapturedMedia media, boolean isAudio) {
+        String authorPart = !media.handle.isEmpty() ? sanitizeSlug(media.handle) : sanitizeSlug(media.author);
+        if (authorPart.isEmpty()) authorPart = "user";
+        String idPart = media.aid != null && media.aid.length() > 8
+                ? media.aid.substring(media.aid.length() - 8) : (media.aid != null ? media.aid : "");
+        return isAudio ? (authorPart + "_" + idPart + "_audio") : (authorPart + "_" + idPart);
+    }
+
+    private static String buildFormattedFileName(String urlStr, String slug, String ext) {
+        String cleanSlug = sanitizeSlug(slug);
+        String tpl = HerTokConfig.getDlNameTemplate();
+        String dateStr = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+        CapturedMedia matched = findByUrl(urlStr);
+        if (matched != null) {
+            String author = !matched.handle.isEmpty() ? sanitizeSlug(matched.handle) : sanitizeSlug(matched.author);
+            if (author.isEmpty()) author = "user";
+            String shortId = matched.aid != null && matched.aid.length() > 7
+                    ? matched.aid.substring(matched.aid.length() - 7) : safeStr(matched.aid);
+            if ("author_date".equals(tpl)) {
+                String hhmm = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+                return author + "_" + hhmm + ext;
+            } else if ("author_id".equals(tpl)) {
+                return author + "_" + dateStr + (shortId.isEmpty() ? "" : ("_" + shortId)) + ext;
+            }
+        }
+        if (cleanSlug.isEmpty()) cleanSlug = dateStr;
+        return FILE_PREFIX + cleanSlug + "_" + (System.currentTimeMillis() % 100000L) + ext;
+    }
+
+    private static CapturedMedia findByUrl(String url) {
+        if (url == null || url.isEmpty()) return sLatest;
+        if (sLatest != null && (url.equals(sLatest.videoUrl) || url.equals(sLatest.audioUrl) || sLatest.photoUrls.contains(url))) {
+            return sLatest;
+        }
+        synchronized (RECENT_MEDIA) {
+            for (CapturedMedia m : RECENT_MEDIA.values()) {
+                if (url.equals(m.videoUrl) || url.equals(m.audioUrl) || m.photoUrls.contains(url)) return m;
+            }
+        }
+        return sLatest;
+    }
+
+    private static void maybeCopyMetaForUrl(Context ctx, String url) {
+        if (!HerTokConfig.isDlCopyMeta()) return;
+        maybeCopyMeta(ctx, findByUrl(url));
+    }
+
+    private static void maybeCopyMeta(Context ctx, CapturedMedia m) {
+        if (!HerTokConfig.isDlCopyMeta() || ctx == null || m == null) return;
+        final String author = !m.handle.isEmpty() ? "@" + m.handle : m.author;
+        final String text = m.title.isEmpty() ? author : (author + " — " + m.title);
+        MAIN.post(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("HerTok Media", text));
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private static String resolveRelativeFolder(boolean isAudio, boolean isImage) {
+        boolean sub = HerTokConfig.isDlSubfolders();
+        String leaf = sub ? (isAudio ? "/Audio" : (isImage ? "/Slides" : "/Video")) : "";
+        if (HerTokConfig.isDlToDownloads() && Build.VERSION.SDK_INT >= 29) {
+            return Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER_NAME + leaf;
+        }
+        String baseDir = isAudio
+                ? Environment.DIRECTORY_MUSIC
+                : (isImage ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES);
+        return baseDir + "/" + FOLDER_NAME + leaf;
+    }
+
     private static String writeToPublicMedia(
             Context ctx, InputStream in, String fileName, String mime, boolean isAudio, boolean isImage) throws Exception {
+        String relFolder = resolveRelativeFolder(isAudio, isImage);
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = ctx.getContentResolver();
             Uri collection;
-            String baseDir;
-            if (isAudio) {
+            if (HerTokConfig.isDlToDownloads()) {
+                collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            } else if (isAudio) {
                 collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                baseDir = Environment.DIRECTORY_MUSIC;
             } else if (isImage) {
                 collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                baseDir = Environment.DIRECTORY_PICTURES;
             } else {
                 collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                baseDir = Environment.DIRECTORY_MOVIES;
             }
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
             cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
-            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, baseDir + "/" + FOLDER_NAME);
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, relFolder);
             cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
             Uri itemUri = cr.insert(collection, cv);
@@ -500,15 +588,16 @@ public final class HerTokDownloader {
             ContentValues done = new ContentValues();
             done.put(MediaStore.MediaColumns.IS_PENDING, 0);
             cr.update(itemUri, done, null, null);
-            return baseDir + "/" + FOLDER_NAME + "/" + fileName;
+            return relFolder + "/" + fileName;
         }
 
         String envDir = isAudio
                 ? Environment.DIRECTORY_MUSIC
                 : (isImage ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_MOVIES);
-        File dir = new File(Environment.getExternalStoragePublicDirectory(envDir), FOLDER_NAME);
+        String leaf = HerTokConfig.isDlSubfolders() ? (isAudio ? "/Audio" : (isImage ? "/Slides" : "/Video")) : "";
+        File dir = new File(Environment.getExternalStoragePublicDirectory(envDir), FOLDER_NAME + leaf);
         if (!dir.exists() && !dir.mkdirs()) {
-            dir = new File(ctx.getExternalFilesDir(envDir), FOLDER_NAME);
+            dir = new File(ctx.getExternalFilesDir(envDir), FOLDER_NAME + leaf);
             dir.mkdirs();
         }
         File outFile = new File(dir, fileName);

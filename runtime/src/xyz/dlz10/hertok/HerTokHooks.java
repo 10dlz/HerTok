@@ -856,6 +856,8 @@ public final class HerTokHooks {
         HerSeekBar.ensureSeekBarVisible(playerController);
         HerSpeedControl.onProgress(playerController, aid, posMs, durMs);
         HerSegmentSkip.onProgress(playerController, aid, posMs, durMs);
+        HerTokPlayer.onAudioProgress(playerController, aid);
+        HerTokWellbeing.onPlayerProgress(aid);
         HerGlassEngine.onPlayerProgress(playerController, aid, posMs);
         if (aid != null && !aid.isEmpty() && posMs >= 1500L && !aid.equals(sLastRecordedHistoryAid)) {
             sLastRecordedHistoryAid = aid;
@@ -966,5 +968,15 @@ public final class HerTokHooks {
             android.widget.TextView tv, CharSequence text, android.widget.TextView.BufferType type) {
         if (tv == null) return;
         tv.setText(HerTokBadges.processText(tv, text), type);
+    }
+
+    public static String safeGetString(android.content.Context ctx, int resId) {
+        if (ctx != null) {
+            try {
+                return ctx.getString(resId);
+            } catch (Throwable ignored) {
+            }
+        }
+        return resId == 0x7f1140b9 ? "\u041e\u0442\u0432\u0435\u0442\u0438\u0442\u044c" : "OK";
     }
 }
