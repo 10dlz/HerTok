@@ -787,6 +787,7 @@ public final class HerTokHooks {
 
     public static boolean shouldUseTextureVideo() {
         try {
+            if (HerGlassEngine.isInLiveRoom()) return false;
             return HerTokFlags.isGlassVideoCaptureActive();
         } catch (Throwable ignored) {
             return false;

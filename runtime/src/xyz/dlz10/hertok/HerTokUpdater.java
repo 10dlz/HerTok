@@ -37,7 +37,7 @@ import org.json.JSONObject;
  * in-app updates into Downloads, verifies SHA-256 integrity, and launches installer.
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "2.2.0";
+    public static final String CURRENT_VERSION = "2.2.1";
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
     private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
     private static final String FALLBACK_SITE = "https://herstore.pages.dev";

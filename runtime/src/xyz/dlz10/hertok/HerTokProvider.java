@@ -46,6 +46,9 @@ public final class HerTokProvider extends ContentProvider implements Application
     public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
         if (activity != null) {
             HerTokConfig.init(activity);
+            if (HerGlassEngine.isLiveActivityName(activity.getClass().getName())) {
+                HerGlassEngine.setLiveScreen(true);
+            }
         }
     }
 
@@ -56,20 +59,25 @@ public final class HerTokProvider extends ContentProvider implements Application
         String screenName = activity.getClass().getName();
         if (HerTokStudioActivity.class.getName().equals(screenName)) return;
 
+        boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
+        HerGlassEngine.setLiveScreen(isLive);
+
         HerTokPlayer.applyDisplayRate(activity);
         HerNightFilter.applyToActivity(activity);
         HerTokAccent.applySystemBars(activity);
         HerTokBadges.syncIfDue();
-        HerGlassEngine.applyTotalGlass(activity);
+        if (!isLive) {
+            HerGlassEngine.applyTotalGlass(activity);
+        }
         HerFeedGestures.onActivityResumed(activity);
         HerTokStreaks.onActivityResumed(activity);
-        if (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme")) {
+        if (!isLive && (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme"))) {
             HerTokWellbeing.onFeedResumed();
         }
 
         if (SETTINGS_ACT.equals(screenName) || screenName.endsWith(".SettingContainerActivity")) {
             HerTokEntryRow.attachIfEnabled(activity);
-        } else {
+        } else if (!isLive) {
             HerNavStyler.attachToMainActivity(activity);
         }
     }
@@ -81,12 +89,21 @@ public final class HerTokProvider extends ContentProvider implements Application
         }
     }
 
-    @Override public void onActivityStarted(Activity activity) {}
+    @Override
+    public void onActivityStarted(Activity activity) {
+        if (activity != null) {
+            HerGlassEngine.setLiveScreen(HerGlassEngine.isLiveActivityName(activity.getClass().getName()));
+        }
+    }
+
     @Override
     public void onActivityPaused(Activity activity) {
         if (activity != null) {
             String screenName = activity.getClass().getName();
-            if (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme")) {
+            boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
+            HerGlassEngine.onActivityTransition(isLive);
+            HerNavStyler.onActivityPaused(activity);
+            if (!isLive && (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme"))) {
                 HerTokWellbeing.onFeedPaused();
             }
         }

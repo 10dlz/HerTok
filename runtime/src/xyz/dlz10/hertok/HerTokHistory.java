@@ -116,9 +116,9 @@ public final class HerTokHistory {
             }
         }
         long now = System.currentTimeMillis();
-        if (now - sLastSaveMs >= 1500L) {
+        if (now - sLastSaveMs >= 4000L) {
             sLastSaveMs = now;
-            save();
+            saveAsync();
         }
     }
 
@@ -148,19 +148,30 @@ public final class HerTokHistory {
         return ENTRIES.size();
     }
 
+    private static final java.util.concurrent.ExecutorService IO_EXEC =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
     public static void clear() {
-        ENTRIES.clear();
-        SharedPreferences p = prefs();
-        if (p != null) p.edit().remove(KEY_ITEMS).apply();
+        synchronized (ENTRIES) {
+            ENTRIES.clear();
+        }
+        IO_EXEC.execute(() -> {
+            SharedPreferences p = prefs();
+            if (p != null) p.edit().remove(KEY_ITEMS).commit();
+        });
     }
 
-    private static void save() {
-        try {
-            SharedPreferences p = prefs();
-            if (p == null) return;
-            JSONArray arr = new JSONArray();
-            synchronized (ENTRIES) {
-                for (Entry e : ENTRIES.values()) {
+    private static void saveAsync() {
+        final List<Entry> snapshot;
+        synchronized (ENTRIES) {
+            snapshot = new ArrayList<>(ENTRIES.values());
+        }
+        IO_EXEC.execute(() -> {
+            try {
+                SharedPreferences p = prefs();
+                if (p == null) return;
+                JSONArray arr = new JSONArray();
+                for (Entry e : snapshot) {
                     JSONObject o = new JSONObject();
                     o.put("a", e.aid);
                     o.put("au", e.author);
@@ -172,10 +183,10 @@ public final class HerTokHistory {
                     o.put("t", e.watchedAtMs);
                     arr.put(o);
                 }
+                p.edit().putString(KEY_ITEMS, arr.toString()).commit();
+            } catch (Throwable ignored) {
             }
-            p.edit().putString(KEY_ITEMS, arr.toString()).apply();
-        } catch (Throwable ignored) {
-        }
+        });
     }
 
     private static SharedPreferences prefs() {

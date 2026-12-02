@@ -53,6 +53,8 @@ public final class HerNavStyler {
 
     private static final int TAG_DOCK_HOST = 0x4854444B;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Typeface TF_REGULAR = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface TF_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
 
     private static WeakReference<ViewGroup> sLastBar = new WeakReference<>(null);
     private static volatile Bitmap sAvatarBmp;
@@ -63,7 +65,11 @@ public final class HerNavStyler {
         HerTokConfig.addChangeListener(() -> MAIN.post(() -> {
             ViewGroup bar = sLastBar.get();
             if (bar != null && bar.getTag(TAG_DOCK_HOST) instanceof DockHost) {
-                ((DockHost) bar.getTag(TAG_DOCK_HOST)).syncSlotsAndRedraw();
+                DockHost dh = (DockHost) bar.getTag(TAG_DOCK_HOST);
+                if (dh.backgroundDrawable != null) {
+                    dh.backgroundDrawable.invalidateThemeCache();
+                }
+                dh.syncSlotsAndRedraw();
             }
         }));
     }
@@ -73,10 +79,18 @@ public final class HerNavStyler {
     public static void attachToMainActivity(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         if (!HerTokConfig.isNavCapsule()) return;
+        if (HerGlassEngine.isLiveActivityName(activity.getClass().getName())) return;
         try {
             View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
             if (decor != null) locateAndAttach(activity, decor, 0);
         } catch (Throwable ignored) {
+        }
+    }
+
+    public static void onActivityPaused(Activity activity) {
+        ViewGroup bar = sLastBar.get();
+        if (bar != null && bar.getTag(TAG_DOCK_HOST) instanceof DockHost) {
+            ((DockHost) bar.getTag(TAG_DOCK_HOST)).onPaused(activity);
         }
     }
 
@@ -267,6 +281,12 @@ public final class HerNavStyler {
             if (act != null) this.actRef = new WeakReference<>(act);
         }
 
+        void onPaused(Activity act) {
+            if (act == null || act == actRef.get()) {
+                bar.removeCallbacks(backgroundDrawable.animStep);
+            }
+        }
+
         void attach() {
             if (attached) return;
             attached = true;
@@ -275,7 +295,11 @@ public final class HerNavStyler {
             bar.setClipChildren(false);
             bar.setClipToPadding(false);
 
-            bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> syncSlotsAndRedraw());
+            bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                if (l != ol || r != or || b != ob || t != ot) {
+                    syncSlotsAndRedraw();
+                }
+            });
             bar.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
                 @Override
                 public void onChildViewAdded(View parent, View child) {
@@ -290,22 +314,23 @@ public final class HerNavStyler {
                 }
             });
 
-            // Crucial guard: whenever TikTok switches Home -> Friends/Inbox/Profile it resets bar's
-            // background drawable & child alphas; OnPreDraw catches every change immediately.
+            // Suppress native child alpha drift in-place during Live-exit transitions instead of
+            // firing full syncSlotsAndRedraw() / invalidate() loops on every 120Hz PreDraw frame.
             bar.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
                 @Override
                 public boolean onPreDraw() {
                     if (!HerTokConfig.isNavCapsule() || !bar.isShown()) return true;
                     boolean changed = ensureBackgroundIntact();
                     int selMask = 0;
-                    boolean alphaDrift = false;
                     int bit = 1;
                     for (TabSlot s : visibleOrdered) {
                         if (s.nativeView.isSelected()) selMask |= bit;
-                        if (s.nativeView.getAlpha() > 0.02f) alphaDrift = true;
+                        if (s.nativeView.getAlpha() > 0.02f) {
+                            s.nativeView.setAlpha(0f);
+                        }
                         bit <<= 1;
                     }
-                    if (changed || alphaDrift || selMask != lastSelectedMask || bar.getChildCount() != lastChildCount) {
+                    if (changed || selMask != lastSelectedMask || bar.getChildCount() != lastChildCount) {
                         syncSlotsAndRedraw();
                     }
                     return true;
@@ -509,6 +534,15 @@ public final class HerNavStyler {
         private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF panelBox = new RectF();
         private final RectF pillBox = new RectF();
+        private final RectF badgeBox = new RectF();
+        private final RectF createBox = new RectF();
+        private final Matrix avatarMatrix = new Matrix();
+        private HerMaxShapes.GlyphDrawable plusGlyph;
+        private final HerMaxShapes.GlyphDrawable[] slotGlyphs = new HerMaxShapes.GlyphDrawable[6];
+        private HerTokTheme cachedTheme;
+        private long lastThemeResolveMs = 0L;
+        private Bitmap lastAvatarBmp;
+        private BitmapShader cachedAvatarShader;
         private float currentPillX = -1f;
         private float targetPillX = -1f;
         private float pillWidth = 0f;
@@ -529,9 +563,22 @@ public final class HerNavStyler {
         DockSurfaceDrawable(DockHost host) {
             this.host = host;
             this.labelPaint.setTextAlign(Paint.Align.CENTER);
-            this.labelPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            this.labelPaint.setTypeface(TF_REGULAR);
             this.badgePaint.setTextAlign(Paint.Align.CENTER);
-            this.badgePaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            this.badgePaint.setTypeface(TF_BOLD);
+        }
+
+        private HerTokTheme resolveCachedTheme() {
+            long now = SystemClock.uptimeMillis();
+            if (cachedTheme == null || now - lastThemeResolveMs > 600L) {
+                cachedTheme = HerTokTheme.resolve(host.bar.getContext());
+                lastThemeResolveMs = now;
+            }
+            return cachedTheme;
+        }
+
+        void invalidateThemeCache() {
+            cachedTheme = null;
         }
 
         void updateSelectionState(List<TabSlot> slots) {
@@ -558,7 +605,7 @@ public final class HerNavStyler {
             if (b.width() <= 0 || b.height() <= 0) return;
 
             float density = host.bar.getResources().getDisplayMetrics().density;
-            HerTokTheme theme = HerTokTheme.resolve(host.bar.getContext());
+            HerTokTheme theme = resolveCachedTheme();
             String designMode = HerTokConfig.getDesignMode();
             boolean glass = "glass".equalsIgnoreCase(designMode) || HerTokConfig.isNavGlass() || HerTokConfig.isTotalGlass();
             boolean fluent = "fluent".equalsIgnoreCase(designMode);
@@ -597,18 +644,22 @@ public final class HerNavStyler {
                 if (s.kind == TAB_CREATE) {
                     float btnW = 38f * density;
                     float btnH = 26f * density;
-                    RectF btnBox = new RectF(cx - btnW * 0.5f, panelBox.centerY() - btnH * 0.5f,
+                    createBox.set(cx - btnW * 0.5f, panelBox.centerY() - btnH * 0.5f,
                             cx + btnW * 0.5f, panelBox.centerY() + btnH * 0.5f);
                     paint.setStyle(Paint.Style.FILL);
                     paint.setColor(theme.primaryAccent);
-                    canvas.drawRoundRect(btnBox, 10f * density, 10f * density, paint);
+                    canvas.drawRoundRect(createBox, 10f * density, 10f * density, paint);
 
-                    HerMaxShapes.GlyphDrawable plus = new HerMaxShapes.GlyphDrawable(
-                            HerMaxShapes.GlyphDrawable.ICON_PLUS, theme.onPrimaryAccent);
+                    if (plusGlyph == null) {
+                        plusGlyph = new HerMaxShapes.GlyphDrawable(
+                                HerMaxShapes.GlyphDrawable.ICON_PLUS, theme.onPrimaryAccent);
+                    } else {
+                        plusGlyph.setColor(theme.onPrimaryAccent);
+                    }
                     int pHalf = Math.round(8.5f * density);
-                    plus.setBounds(Math.round(cx) - pHalf, Math.round(panelBox.centerY()) - pHalf,
+                    plusGlyph.setBounds(Math.round(cx) - pHalf, Math.round(panelBox.centerY()) - pHalf,
                             Math.round(cx) + pHalf, Math.round(panelBox.centerY()) + pHalf);
-                    plus.draw(canvas);
+                    plusGlyph.draw(canvas);
                     continue;
                 }
 
@@ -627,7 +678,7 @@ public final class HerNavStyler {
                 if (showLabels && s.label != null && !s.label.isEmpty()) {
                     labelPaint.setColor(ink);
                     labelPaint.setTextSize(10f * density);
-                    labelPaint.setTypeface(Typeface.create("sans-serif-medium", s.selected ? Typeface.BOLD : Typeface.NORMAL));
+                    labelPaint.setTypeface(s.selected ? TF_BOLD : TF_REGULAR);
                     canvas.drawText(s.label, cx, panelBox.bottom - 5.5f * density, labelPaint);
                 }
 
@@ -637,8 +688,8 @@ public final class HerNavStyler {
                     badgePaint.setColor(theme.primaryAccent);
                     float bw = Math.max(15f * density, badgePaint.measureText(s.badge) + 7f * density);
                     float bh = 14f * density;
-                    RectF bRect = new RectF(bx - bw * 0.5f, by - bh * 0.5f, bx + bw * 0.5f, by + bh * 0.5f);
-                    canvas.drawRoundRect(bRect, bh * 0.5f, bh * 0.5f, badgePaint);
+                    badgeBox.set(bx - bw * 0.5f, by - bh * 0.5f, bx + bw * 0.5f, by + bh * 0.5f);
+                    canvas.drawRoundRect(badgeBox, bh * 0.5f, bh * 0.5f, badgePaint);
                     badgePaint.setColor(theme.onPrimaryAccent);
                     badgePaint.setTextSize(9f * density);
                     canvas.drawText(s.badge, bx, by + 3f * density, badgePaint);
@@ -657,22 +708,35 @@ public final class HerNavStyler {
             else if (kind == TAB_INBOX) iconType = HerMaxShapes.GlyphDrawable.ICON_INBOX;
             else if (kind == TAB_PROFILE) iconType = HerMaxShapes.GlyphDrawable.ICON_PROFILE;
 
-            HerMaxShapes.GlyphDrawable g = new HerMaxShapes.GlyphDrawable(iconType, color);
+            HerMaxShapes.GlyphDrawable g;
+            if (kind >= 0 && kind < slotGlyphs.length) {
+                g = slotGlyphs[kind];
+                if (g == null) {
+                    g = new HerMaxShapes.GlyphDrawable(iconType, color);
+                    slotGlyphs[kind] = g;
+                } else {
+                    g.setColor(color);
+                }
+            } else {
+                g = new HerMaxShapes.GlyphDrawable(iconType, color);
+            }
             int half = Math.round(sizePx * 0.5f);
             g.setBounds(Math.round(cx) - half, Math.round(cy) - half, Math.round(cx) + half, Math.round(cy) + half);
             g.draw(canvas);
         }
 
         private void drawAvatarCircle(Canvas canvas, Bitmap bmp, float cx, float cy, float radius, int ringColor, float density) {
-            BitmapShader sh = new BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            Matrix m = new Matrix();
+            if (lastAvatarBmp != bmp || cachedAvatarShader == null) {
+                lastAvatarBmp = bmp;
+                cachedAvatarShader = new BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+            }
             float scale = (radius * 2f) / Math.max(1f, Math.min(bmp.getWidth(), bmp.getHeight()));
-            m.setScale(scale, scale);
-            m.postTranslate(cx - bmp.getWidth() * scale * 0.5f, cy - bmp.getHeight() * scale * 0.5f);
-            sh.setLocalMatrix(m);
+            avatarMatrix.setScale(scale, scale);
+            avatarMatrix.postTranslate(cx - bmp.getWidth() * scale * 0.5f, cy - bmp.getHeight() * scale * 0.5f);
+            cachedAvatarShader.setLocalMatrix(avatarMatrix);
 
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(sh);
+            paint.setShader(cachedAvatarShader);
             canvas.drawCircle(cx, cy, radius, paint);
             paint.setShader(null);
 

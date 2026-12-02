@@ -891,6 +891,7 @@ public final class HerTokBadges {
 
         boolean hasBadges = containsSessionMarker(input);
         if (!hasBadges) {
+            if (LIVE_STYLES.isEmpty() || NICK_TO_UID.isEmpty()) return input;
             // Also check if plain nickname belongs to a user with custom HerTok cloud style
             String trimmed = input.toString().trim();
             if (!trimmed.isEmpty() && trimmed.length() <= 40) {

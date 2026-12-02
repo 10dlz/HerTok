@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Local Digital Wellbeing tracker (today watch time, video count, 7-day history,
@@ -22,6 +24,13 @@ import java.util.Locale;
 public final class HerTokWellbeing {
     private static final String PREFS_WB = "hertok_wellbeing";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "HerTok-WellbeingIO");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final long FLUSH_INTERVAL_MS = 20_000L;
+    private static final Object LOCK = new Object();
 
     private static volatile SharedPreferences sPrefs;
     private static volatile long sLastTickMs = 0L;
@@ -29,6 +38,12 @@ public final class HerTokWellbeing {
     private static volatile long sSnoozeUntilMs = 0L;
     private static volatile String sLastCountedAid = "";
     private static volatile boolean sBreakDialogShowing = false;
+    private static volatile String sCachedDayKey = "";
+    private static volatile long sDayKeyExpireMs = 0L;
+    private static long sPendingMs = 0L;
+    private static int sPendingVideos = 0;
+    private static String sPendingKey = "";
+    private static long sLastFlushMs = 0L;
 
     public static final class DayStat {
         public final String dateKey;
@@ -61,7 +76,12 @@ public final class HerTokWellbeing {
     }
 
     private static String todayKey() {
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().getTime());
+        long now = SystemClock.uptimeMillis();
+        if (sCachedDayKey.isEmpty() || now >= sDayKeyExpireMs) {
+            sCachedDayKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Calendar.getInstance().getTime());
+            sDayKeyExpireMs = now + 30_000L;
+        }
+        return sCachedDayKey;
     }
 
     public static void onFeedResumed() {
@@ -69,8 +89,10 @@ public final class HerTokWellbeing {
     }
 
     public static void onFeedPaused() {
-        flushDelta(SystemClock.uptimeMillis());
+        long now = SystemClock.uptimeMillis();
+        flushDelta(now);
         sLastTickMs = 0L;
+        persistPending(true);
     }
 
     public static void onPlayerProgress(String aid) {
@@ -78,12 +100,16 @@ public final class HerTokWellbeing {
         flushDelta(now);
         if (aid != null && !aid.isEmpty() && !aid.equals(sLastCountedAid)) {
             sLastCountedAid = aid;
-            SharedPreferences p = prefs(null);
-            if (p != null) {
-                String k = "v_" + todayKey();
-                p.edit().putInt(k, p.getInt(k, 0) + 1).apply();
+            String tk = todayKey();
+            synchronized (LOCK) {
+                if (!tk.equals(sPendingKey)) {
+                    persistPendingLocked();
+                    sPendingKey = tk;
+                }
+                sPendingVideos++;
             }
         }
+        persistPending(false);
         maybeShowBreakReminder(now);
     }
 
@@ -95,11 +121,46 @@ public final class HerTokWellbeing {
         if (delta <= 0L || delta > 8000L) return;
 
         sSessionWatchMs += delta;
-        SharedPreferences p = prefs(null);
-        if (p != null) {
-            String k = "ms_" + todayKey();
-            p.edit().putLong(k, p.getLong(k, 0L) + delta).apply();
+        String tk = todayKey();
+        synchronized (LOCK) {
+            if (!tk.equals(sPendingKey)) {
+                persistPendingLocked();
+                sPendingKey = tk;
+            }
+            sPendingMs += delta;
         }
+    }
+
+    private static void persistPending(boolean force) {
+        long now = SystemClock.uptimeMillis();
+        synchronized (LOCK) {
+            if (sPendingMs <= 0L && sPendingVideos <= 0) return;
+            if (!force && now - sLastFlushMs < FLUSH_INTERVAL_MS) return;
+            sLastFlushMs = now;
+            persistPendingLocked();
+        }
+    }
+
+    private static void persistPendingLocked() {
+        final long addMs = sPendingMs;
+        final int addVids = sPendingVideos;
+        final String dayKey = sPendingKey.isEmpty() ? todayKey() : sPendingKey;
+        if (addMs <= 0L && addVids <= 0) return;
+        sPendingMs = 0L;
+        sPendingVideos = 0;
+
+        final SharedPreferences p = prefs(null);
+        if (p == null) return;
+        // Commit on background executor so Activity.onPause()/onStop() never stalls in QueuedWork.waitToFinish()
+        IO_EXEC.execute(() -> {
+            try {
+                SharedPreferences.Editor ed = p.edit();
+                if (addMs > 0L) ed.putLong("ms_" + dayKey, p.getLong("ms_" + dayKey, 0L) + addMs);
+                if (addVids > 0) ed.putInt("v_" + dayKey, p.getInt("v_" + dayKey, 0) + addVids);
+                ed.commit();
+            } catch (Throwable ignored) {
+            }
+        });
     }
 
     private static void maybeShowBreakReminder(long now) {
@@ -146,22 +207,42 @@ public final class HerTokWellbeing {
 
     public static int getTodayMinutes(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        if (p == null) return 0;
-        long ms = p.getLong("ms_" + todayKey(), 0L);
-        return (int) (ms / 60_000L);
+        String tk = todayKey();
+        long stored = p != null ? p.getLong("ms_" + tk, 0L) : 0L;
+        long pending;
+        synchronized (LOCK) {
+            pending = tk.equals(sPendingKey) ? sPendingMs : 0L;
+        }
+        return (int) ((stored + pending) / 60_000L);
     }
 
     public static int getTodayVideos(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        if (p == null) return 0;
-        return p.getInt("v_" + todayKey(), 0);
+        String tk = todayKey();
+        int stored = p != null ? p.getInt("v_" + tk, 0) : 0;
+        int pending;
+        synchronized (LOCK) {
+            pending = tk.equals(sPendingKey) ? sPendingVideos : 0;
+        }
+        return stored + pending;
     }
 
     public static void resetTodayStats(Context ctx) {
+        String k = todayKey();
+        synchronized (LOCK) {
+            if (k.equals(sPendingKey)) {
+                sPendingMs = 0L;
+                sPendingVideos = 0;
+            }
+        }
         SharedPreferences p = prefs(ctx);
         if (p != null) {
-            String k = todayKey();
-            p.edit().remove("ms_" + k).remove("v_" + k).apply();
+            IO_EXEC.execute(() -> {
+                try {
+                    p.edit().remove("ms_" + k).remove("v_" + k).commit();
+                } catch (Throwable ignored) {
+                }
+            });
         }
         sSessionWatchMs = 0L;
         sSnoozeUntilMs = 0L;
@@ -170,6 +251,13 @@ public final class HerTokWellbeing {
     public static List<DayStat> getLast7Days(Context ctx) {
         List<DayStat> out = new ArrayList<>(7);
         SharedPreferences p = prefs(ctx);
+        String tk = todayKey();
+        long addMs;
+        int addVids;
+        synchronized (LOCK) {
+            addMs = tk.equals(sPendingKey) ? sPendingMs : 0L;
+            addVids = tk.equals(sPendingKey) ? sPendingVideos : 0;
+        }
         SimpleDateFormat fmtKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
         SimpleDateFormat fmtLbl = new SimpleDateFormat("EE", new Locale("ru"));
         Calendar cal = Calendar.getInstance();
@@ -179,9 +267,13 @@ public final class HerTokWellbeing {
             String lbl = fmtLbl.format(cal.getTime());
             if (lbl.length() > 2) lbl = lbl.substring(0, 2);
             lbl = lbl.toUpperCase(Locale.ROOT);
-            int mins = p != null ? (int) (p.getLong("ms_" + key, 0L) / 60_000L) : 0;
+            long ms = p != null ? p.getLong("ms_" + key, 0L) : 0L;
             int vids = p != null ? p.getInt("v_" + key, 0) : 0;
-            out.add(new DayStat(key, lbl, mins, vids));
+            if (tk.equals(key)) {
+                ms += addMs;
+                vids += addVids;
+            }
+            out.add(new DayStat(key, lbl, (int) (ms / 60_000L), vids));
             cal.add(Calendar.DAY_OF_YEAR, 1);
         }
         return out;

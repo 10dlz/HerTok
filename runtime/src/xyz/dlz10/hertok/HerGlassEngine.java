@@ -33,6 +33,7 @@ import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Модуль визуального стекла HerTok (HerMax):
@@ -47,21 +48,72 @@ public final class HerGlassEngine {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int SAMPLE_W = 24;
     private static final int SAMPLE_H = 12;
-    private static final long SAMPLE_INTERVAL_MS = 140L;
+    private static final long SAMPLE_INTERVAL_MS = 380L;
+    private static final long SLOW_SAMPLE_INTERVAL_MS = 1600L;
     private static final int TAG_TOTAL_GLASS = 0x48545447;
+    private static final ConcurrentHashMap<Class<?>, Boolean> CLASS_SHEET_CACHE = new ConcurrentHashMap<>();
+
+    private static final Paint FILL_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private static final Paint RIM_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Matrix SHADER_MATRIX = new Matrix();
+    private static final RectF RIM_RECT = new RectF();
 
     private static volatile WeakReference<Object> sActiveCtrl = new WeakReference<>(null);
     private static volatile WeakReference<TextureView> sActiveTextureView = new WeakReference<>(null);
     private static volatile String sActiveAid = "";
     private static volatile boolean sPlayerActive = false;
+    private static volatile boolean sInLiveRoom = false;
+    private static volatile long sTransitionPauseUntilMs = 0L;
+    private static volatile long sEffectiveSampleMs = SAMPLE_INTERVAL_MS;
     private static volatile Bitmap sBackdropSample;
+    private static volatile Bitmap sLastShaderBmp;
+    private static volatile BitmapShader sCachedShader;
+    private static volatile LinearGradient sCachedRimShader;
+    private static volatile float sLastRimW = -1f, sLastRimH = -1f;
+    private static volatile boolean sLastRimGlass = false;
     private static volatile long sLastSampleMs = 0L;
     private static volatile long sLastTotalGlassMs = 0L;
+    private static volatile WeakReference<Activity> sPendingGlassAct = new WeakReference<>(null);
+    private static final Runnable TOTAL_GLASS_TASK = () -> {
+        Activity act = sPendingGlassAct.get();
+        if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+            applyTotalGlassImmediate(act);
+        }
+    };
 
     private HerGlassEngine() {}
 
+    public static boolean isInLiveRoom() {
+        return sInLiveRoom;
+    }
+
+    public static boolean isLiveActivityName(String clsName) {
+        if (clsName == null) return false;
+        String low = clsName.toLowerCase(Locale.ROOT);
+        return low.contains("liveplay") || low.contains(".live.") || low.contains("broadcast")
+                || low.contains("chatroom") || low.contains("auditorium");
+    }
+
+    public static void setLiveScreen(boolean live) {
+        sInLiveRoom = live;
+        if (live) {
+            sPlayerActive = false;
+            sActiveTextureView.clear();
+        }
+    }
+
+    public static void onActivityTransition(boolean isLive) {
+        sInLiveRoom = isLive;
+        sPlayerActive = false;
+        sActiveTextureView.clear();
+        sTransitionPauseUntilMs = SystemClock.uptimeMillis() + 850L;
+    }
+
     public static boolean isLiveGlassAvailable() {
-        return HerTokConfig.isLiveGlass() && !HerTokConfig.isWeakPhoneMode();
+        return !sInLiveRoom
+                && SystemClock.uptimeMillis() >= sTransitionPauseUntilMs
+                && HerTokConfig.isLiveGlass()
+                && !HerTokConfig.isWeakPhoneMode();
     }
 
     public static boolean isRecording() {
@@ -76,7 +128,7 @@ public final class HerGlassEngine {
     public static void onPlayerProgress(Object controller, String aid, long positionMs) {
         if (!isLiveGlassAvailable()) return;
         long now = SystemClock.uptimeMillis();
-        if (sActiveCtrl.get() == controller && (aid == null || aid.equals(sActiveAid)) && now - sLastSampleMs < SAMPLE_INTERVAL_MS) {
+        if (sActiveCtrl.get() == controller && (aid == null || aid.equals(sActiveAid)) && now - sLastSampleMs < sEffectiveSampleMs) {
             return;
         }
         MAIN.post(() -> bindPlayerSurface(controller, aid, false));
@@ -93,16 +145,16 @@ public final class HerGlassEngine {
     public static void onTextureUpdated(SurfaceTexture texture) {
         if (texture == null || !isLiveGlassAvailable()) return;
         long now = SystemClock.uptimeMillis();
-        if (now - sLastSampleMs < SAMPLE_INTERVAL_MS) return;
+        if (now - sLastSampleMs < sEffectiveSampleMs) return;
         TextureView tv = sActiveTextureView.get();
         if (tv == null || !tv.isShown() || tv.getSurfaceTexture() != texture) return;
         sampleTextureBackdrop(tv, now);
     }
 
     private static void bindPlayerSurface(Object controller, String aid, boolean reset) {
-        if (controller == null) return;
+        if (controller == null || !isLiveGlassAvailable()) return;
         long now = SystemClock.uptimeMillis();
-        if (!reset && controller == sActiveCtrl.get() && now - sLastSampleMs < SAMPLE_INTERVAL_MS) return;
+        if (!reset && controller == sActiveCtrl.get() && now - sLastSampleMs < sEffectiveSampleMs) return;
 
         try {
             TextureView tv = findTextureViewFromController(controller);
@@ -156,7 +208,14 @@ public final class HerGlassEngine {
             if (dst == null || dst.isRecycled()) {
                 dst = Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, Bitmap.Config.ARGB_8888);
             }
+            long t0 = SystemClock.uptimeMillis();
             Bitmap captured = tv.getBitmap(dst);
+            long cost = SystemClock.uptimeMillis() - t0;
+            if (cost > 10L) {
+                sEffectiveSampleMs = SLOW_SAMPLE_INTERVAL_MS;
+            } else if (cost <= 4L) {
+                sEffectiveSampleMs = SAMPLE_INTERVAL_MS;
+            }
             if (captured != null) {
                 sBackdropSample = captured;
             }
@@ -175,25 +234,27 @@ public final class HerGlassEngine {
             float pressFactor) {
         if (canvas == null || bounds == null || bounds.width() < 2f || bounds.height() < 2f) return;
 
-        Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         float r = Math.min(cornerRadiusPx, Math.min(bounds.width(), bounds.height()) * 0.5f);
 
-        // 1. Live sampled bottom-edge video backdrop when active
+        // 1. Live sampled bottom-edge video backdrop when active (reusing cached BitmapShader)
         Bitmap sample = (glassEnabled && sPlayerActive && !HerTokConfig.isWeakPhoneMode()) ? sBackdropSample : null;
         if (sample != null && !sample.isRecycled()) {
             try {
-                BitmapShader shader = new BitmapShader(sample, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                Matrix mat = new Matrix();
-                // Stretch bottom 35% of the low-res frame across the dock capsule for natural ambient glass refraction
+                if (sCachedShader == null || sLastShaderBmp != sample) {
+                    sCachedShader = new BitmapShader(sample, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    sLastShaderBmp = sample;
+                }
                 float srcTop = sample.getHeight() * 0.65f;
-                mat.setScale(bounds.width() / sample.getWidth(), bounds.height() / Math.max(1f, sample.getHeight() - srcTop));
-                mat.postTranslate(bounds.left, bounds.top - srcTop * (bounds.height() / Math.max(1f, sample.getHeight() - srcTop)));
-                shader.setLocalMatrix(mat);
-                fillPaint.setShader(shader);
-                fillPaint.setAlpha(fluentStyle ? 150 : 210);
-                canvas.drawRoundRect(bounds, r, r, fillPaint);
-                fillPaint.setShader(null);
+                float scaleY = bounds.height() / Math.max(1f, sample.getHeight() - srcTop);
+                SHADER_MATRIX.setScale(bounds.width() / sample.getWidth(), scaleY);
+                SHADER_MATRIX.postTranslate(bounds.left, bounds.top - srcTop * scaleY);
+                sCachedShader.setLocalMatrix(SHADER_MATRIX);
+                FILL_PAINT.setShader(sCachedShader);
+                FILL_PAINT.setAlpha(fluentStyle ? 150 : 210);
+                canvas.drawRoundRect(bounds, r, r, FILL_PAINT);
+                FILL_PAINT.setShader(null);
             } catch (Throwable ignored) {
+                FILL_PAINT.setShader(null);
             }
         }
 
@@ -202,39 +263,54 @@ public final class HerGlassEngine {
         int overlayAlpha = fluentStyle
                 ? Math.max(150, Math.min(230, userAlpha + 40))
                 : (glassEnabled ? Math.max(85, Math.min(210, userAlpha)) : 235);
-        fillPaint.setStyle(Paint.Style.FILL);
-        fillPaint.setAlpha(255);
-        fillPaint.setColor((tintColor & 0x00FFFFFF) | (overlayAlpha << 24));
-        canvas.drawRoundRect(bounds, r, r, fillPaint);
+        FILL_PAINT.setStyle(Paint.Style.FILL);
+        FILL_PAINT.setAlpha(255);
+        FILL_PAINT.setColor((tintColor & 0x00FFFFFF) | (overlayAlpha << 24));
+        canvas.drawRoundRect(bounds, r, r, FILL_PAINT);
 
         // 3. Touch shimmer when pressed
         if (pressFactor > 0.01f) {
-            fillPaint.setColor(Color.argb(Math.min(48, Math.round(pressFactor * 36f)), 255, 255, 255));
-            canvas.drawRoundRect(bounds, r, r, fillPaint);
+            FILL_PAINT.setColor(Color.argb(Math.min(48, Math.round(pressFactor * 36f)), 255, 255, 255));
+            canvas.drawRoundRect(bounds, r, r, FILL_PAINT);
         }
 
-        // 4. Specular highlight rim (diagonal white glint fading cleanly)
-        Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        rimPaint.setStyle(Paint.Style.STROKE);
-        rimPaint.setStrokeWidth(Math.max(1f, bounds.height() * 0.018f));
-        rimPaint.setShader(new LinearGradient(
-                bounds.left, bounds.top, bounds.right, bounds.bottom,
-                glassEnabled
-                        ? new int[]{0x8AFFFFFF, 0x20FFFFFF, 0x48FFFFFF}
-                        : new int[]{0x38FFFFFF, 0x10FFFFFF},
-                null,
-                Shader.TileMode.CLAMP));
-        RectF rimRect = new RectF(bounds);
-        rimRect.inset(0.8f, 0.8f);
-        canvas.drawRoundRect(rimRect, Math.max(0f, r - 0.8f), Math.max(0f, r - 0.8f), rimPaint);
+        // 4. Specular highlight rim (cached LinearGradient)
+        float bw = bounds.width();
+        float bh = bounds.height();
+        if (sCachedRimShader == null || Math.abs(sLastRimW - bw) > 1f || Math.abs(sLastRimH - bh) > 1f || sLastRimGlass != glassEnabled) {
+            sLastRimW = bw;
+            sLastRimH = bh;
+            sLastRimGlass = glassEnabled;
+            sCachedRimShader = new LinearGradient(
+                    bounds.left, bounds.top, bounds.right, bounds.bottom,
+                    glassEnabled
+                            ? new int[]{0x8AFFFFFF, 0x20FFFFFF, 0x48FFFFFF}
+                            : new int[]{0x38FFFFFF, 0x10FFFFFF},
+                    null,
+                    Shader.TileMode.CLAMP);
+        }
+        RIM_PAINT.setStyle(Paint.Style.STROKE);
+        RIM_PAINT.setStrokeWidth(Math.max(1f, bh * 0.018f));
+        RIM_PAINT.setShader(sCachedRimShader);
+        RIM_RECT.set(bounds);
+        RIM_RECT.inset(0.8f, 0.8f);
+        canvas.drawRoundRect(RIM_RECT, Math.max(0f, r - 0.8f), Math.max(0f, r - 0.8f), RIM_PAINT);
     }
 
     // ---- Total Glass UI Styler ("Сделать всё стеклянным") ----
 
     public static void applyTotalGlass(Activity activity) {
         if (activity == null || activity.isFinishing() || !HerTokConfig.isTotalGlass()) return;
+        if (isLiveActivityName(activity.getClass().getName())) return;
+        sPendingGlassAct = new WeakReference<>(activity);
+        MAIN.removeCallbacks(TOTAL_GLASS_TASK);
+        MAIN.postDelayed(TOTAL_GLASS_TASK, 130L);
+    }
+
+    private static void applyTotalGlassImmediate(Activity activity) {
+        if (activity == null || activity.isFinishing() || !HerTokConfig.isTotalGlass()) return;
         long now = SystemClock.uptimeMillis();
-        if (now - sLastTotalGlassMs < 240L) return;
+        if (now - sLastTotalGlassMs < 320L) return;
         sLastTotalGlassMs = now;
         try {
             View root = activity.findViewById(android.R.id.content);
@@ -248,6 +324,16 @@ public final class HerGlassEngine {
         }
     }
 
+    private static boolean isSheetLikeClass(Class<?> c) {
+        Boolean cached = CLASS_SHEET_CACHE.get(c);
+        if (cached != null) return cached;
+        String cls = c.getName().toLowerCase(Locale.ROOT);
+        boolean res = cls.contains("bottomsheet") || cls.contains("sheet") || cls.contains("dialog")
+                || cls.contains("comment") || cls.contains("sharepanel");
+        if (CLASS_SHEET_CACHE.size() < 512) CLASS_SHEET_CACHE.put(c, res);
+        return res;
+    }
+
     private static void restyleSheetsRecursive(ViewGroup group, int fillCol, int strokeCol, float rad, int depth) {
         if (group == null || depth > 14 || group.getVisibility() != View.VISIBLE) return;
         for (int i = 0; i < group.getChildCount(); i++) {
@@ -256,11 +342,9 @@ public final class HerGlassEngine {
             if (child instanceof TextureView || child instanceof SurfaceView) continue;
 
             if (child instanceof ViewGroup && child.getTag(TAG_TOTAL_GLASS) == null) {
-                String cls = child.getClass().getName().toLowerCase(Locale.ROOT);
-                if (cls.contains("bottomsheet") || cls.contains("sheet") || cls.contains("dialog")
-                        || cls.contains("comment") || cls.contains("sharepanel")) {
+                if (isSheetLikeClass(child.getClass())) {
                     Drawable bg = child.getBackground();
-                    if (bg instanceof ColorDrawable || cls.contains("sheet")) {
+                    if (bg instanceof ColorDrawable || child.getClass().getName().toLowerCase(Locale.ROOT).contains("sheet")) {
                         GradientDrawable gd = new GradientDrawable();
                         gd.setColor(fillCol);
                         gd.setStroke(1, (strokeCol & 0x00FFFFFF) | 0x44000000);

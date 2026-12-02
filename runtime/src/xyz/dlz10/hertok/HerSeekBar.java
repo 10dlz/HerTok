@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ProgressBar;
 import java.lang.reflect.Method;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Material You 3 player progress seekbar renderer and always-visible SeekBar helper
@@ -24,6 +25,9 @@ public final class HerSeekBar {
     private static final Paint BUFFER_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint WAVE_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint THUMB_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Method[] EMPTY_METHODS = new Method[0];
+    private static final ConcurrentHashMap<Class<?>, Method[]> CTX_METHOD_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Class<?>, Method[]> SEEK_METHOD_CACHE = new ConcurrentHashMap<>();
 
     private static volatile HerTokTheme sCachedTheme;
     private static volatile String sThemeKey = "";
@@ -43,17 +47,29 @@ public final class HerSeekBar {
     private HerSeekBar() {}
 
     public static void ensureSeekBarVisible(Object playerController) {
-        if (!HerTokConfig.isAlwaysSeekbar() || playerController == null) return;
+        if (!HerTokConfig.isAlwaysSeekbar() || playerController == null || HerGlassEngine.isInLiveRoom()) return;
         long now = SystemClock.uptimeMillis();
-        if (now - sLastEnsureMs < 480L) return;
+        if (now - sLastEnsureMs < 1100L) return;
         sLastEnsureMs = now;
         try {
-            Method getCtx = playerController.getClass().getMethod("getContext");
-            Object ctx = getCtx.invoke(playerController);
+            Class<?> pcCls = playerController.getClass();
+            Method[] ctxM = CTX_METHOD_CACHE.get(pcCls);
+            if (ctxM == null) {
+                try {
+                    ctxM = new Method[]{pcCls.getMethod("getContext")};
+                } catch (Throwable ignored) {
+                    ctxM = EMPTY_METHODS;
+                }
+                CTX_METHOD_CACHE.put(pcCls, ctxM);
+            }
+            if (ctxM.length == 0) return;
+            Object ctx = ctxM[0].invoke(playerController);
             if (!(ctx instanceof Activity)) return;
             Activity act = (Activity) ctx;
+            if (HerGlassEngine.isLiveActivityName(act.getClass().getName())) return;
             act.runOnUiThread(() -> {
                 try {
+                    if (HerGlassEngine.isInLiveRoom() || act.isFinishing()) return;
                     View root = act.findViewById(android.R.id.content);
                     if (root instanceof ViewGroup) {
                         unhideSeekBars((ViewGroup) root, 0);
@@ -63,6 +79,24 @@ public final class HerSeekBar {
             });
         } catch (Throwable ignored) {
         }
+    }
+
+    private static Method[] resolveSeekMethods(Class<?> cls) {
+        Method[] cached = SEEK_METHOD_CACHE.get(cls);
+        if (cached != null) return cached;
+        Method drag = null;
+        Method click = null;
+        try {
+            drag = cls.getMethod("setCanDrag", boolean.class);
+        } catch (Throwable ignored) {
+        }
+        try {
+            click = cls.getMethod("setEnableClickToSeek", boolean.class);
+        } catch (Throwable ignored) {
+        }
+        Method[] res = (drag == null && click == null) ? EMPTY_METHODS : new Method[]{drag, click};
+        SEEK_METHOD_CACHE.put(cls, res);
+        return res;
     }
 
     private static void unhideSeekBars(ViewGroup vg, int depth) {
@@ -75,10 +109,13 @@ public final class HerSeekBar {
                     ch.setVisibility(View.VISIBLE);
                     ch.setAlpha(1f);
                 }
-                try {
-                    ch.getClass().getMethod("setCanDrag", boolean.class).invoke(ch, true);
-                    ch.getClass().getMethod("setEnableClickToSeek", boolean.class).invoke(ch, true);
-                } catch (Throwable ignored) {
+                Method[] ms = resolveSeekMethods(ch.getClass());
+                if (ms.length >= 2) {
+                    try {
+                        if (ms[0] != null) ms[0].invoke(ch, true);
+                        if (ms[1] != null) ms[1].invoke(ch, true);
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
             if (ch instanceof ViewGroup && ch.getVisibility() != View.GONE) {

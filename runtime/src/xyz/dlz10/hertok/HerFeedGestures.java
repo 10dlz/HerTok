@@ -76,6 +76,65 @@ public final class HerFeedGestures {
     private static volatile boolean sShowHiddenOverlay = false;
     private static volatile long sLastApplyHiddenMs = 0L;
     private static WeakReference<Activity> sMainAct = new WeakReference<>(null);
+    private static WeakReference<Activity> sPendingHiddenAct = new WeakReference<>(null);
+    private static volatile boolean sHiddenPostPending = false;
+    private static volatile String sCachedHiddenRaw = "";
+    private static volatile Set<String> sCachedHiddenKeys = java.util.Collections.emptySet();
+    private static final android.util.SparseArray<String> RES_NAME_CACHE = new android.util.SparseArray<>(128);
+    private static final Runnable DEBOUNCED_APPLY_HIDDEN = new Runnable() {
+        @Override
+        public void run() {
+            sHiddenPostPending = false;
+            Activity act = sPendingHiddenAct.get();
+            if (act != null && !act.isFinishing()) {
+                applyHiddenViews(act, true);
+            }
+        }
+    };
+
+    private static Set<String> getHiddenKeys() {
+        String raw = HerTokConfig.getHiddenViewsJson();
+        if (raw == null || raw.length() <= 2) {
+            if (!sCachedHiddenRaw.isEmpty()) {
+                sCachedHiddenRaw = "";
+                sCachedHiddenKeys = java.util.Collections.emptySet();
+            }
+            return sCachedHiddenKeys;
+        }
+        if (raw.equals(sCachedHiddenRaw)) {
+            return sCachedHiddenKeys;
+        }
+        try {
+            JSONArray arr = new JSONArray(raw);
+            if (arr.length() == 0) {
+                sCachedHiddenRaw = raw;
+                sCachedHiddenKeys = java.util.Collections.emptySet();
+                return sCachedHiddenKeys;
+            }
+            Set<String> keys = new HashSet<>(arr.length());
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) {
+                    String k = o.optString("k");
+                    if (k != null && !k.isEmpty()) keys.add(k);
+                }
+            }
+            sCachedHiddenRaw = raw;
+            sCachedHiddenKeys = java.util.Collections.unmodifiableSet(keys);
+        } catch (Throwable ignored) {
+            return sCachedHiddenKeys;
+        }
+        return sCachedHiddenKeys;
+    }
+
+    private static void scheduleApplyHidden(Activity act, long delayMs) {
+        if (act == null || act.isFinishing() || (sEditMode && sShowHiddenOverlay)) return;
+        if (getHiddenKeys().isEmpty()) return;
+        sPendingHiddenAct = new WeakReference<>(act);
+        if (sHiddenPostPending) return;
+        sHiddenPostPending = true;
+        MAIN.postDelayed(DEBOUNCED_APPLY_HIDDEN, delayMs);
+    }
 
     // Narrow edge gesture & smart touch zone tracking
     private static int sEdgeMode = 0; // 0=none, 1=brightness, 2=volume
@@ -110,15 +169,18 @@ public final class HerFeedGestures {
         String cls = activity.getClass().getName();
         if (cls.contains("HerTokStudioActivity")) return;
 
-        boolean isMainHost = cls.contains("MainActivity") || cls.contains("SplashActivity");
-        boolean isFeedSurface = isMainHost || cls.contains("Aweme") || cls.contains("DetailActivity");
+        boolean isLive = HerGlassEngine.isLiveActivityName(cls);
+        boolean isMainHost = !isLive && (cls.contains("MainActivity") || cls.contains("SplashActivity"));
+        boolean isFeedSurface = !isLive && (isMainHost || cls.contains("Aweme") || cls.contains("DetailActivity"));
         if (isFeedSurface) {
             sMainAct = new WeakReference<>(activity);
             wrapWindowTouch(activity);
             ensureScrollHiddenObserver(activity);
         }
         updateFloatingToolButton(activity, cls);
-        applyHiddenViews(activity, true);
+        if (!isLive || sEditMode) {
+            scheduleApplyHidden(activity, 90L);
+        }
         if (sEditMode && sMainAct.get() == activity) {
             mountEditModeOverlay(activity);
         } else {
@@ -1248,13 +1310,23 @@ public final class HerFeedGestures {
     }
 
     private static String resolveResEntryName(View v) {
+        int id = v.getId();
+        if (id == View.NO_ID || id <= 0) return "";
+        synchronized (RES_NAME_CACHE) {
+            int idx = RES_NAME_CACHE.indexOfKey(id);
+            if (idx >= 0) return RES_NAME_CACHE.valueAt(idx);
+        }
+        String name = "";
         try {
-            if (v.getId() != View.NO_ID && v.getId() > 0) {
-                return v.getResources().getResourceEntryName(v.getId());
-            }
+            name = v.getResources().getResourceEntryName(id);
+            if (name == null) name = "";
         } catch (Throwable ignored) {
         }
-        return "";
+        synchronized (RES_NAME_CACHE) {
+            if (RES_NAME_CACHE.size() >= 512) RES_NAME_CACHE.clear();
+            RES_NAME_CACHE.put(id, name);
+        }
+        return name;
     }
 
     private static int countHiddenRules() {
@@ -1288,9 +1360,8 @@ public final class HerFeedGestures {
         decor.getViewTreeObserver().addOnScrollChangedListener(new ViewTreeObserver.OnScrollChangedListener() {
             @Override
             public void onScrollChanged() {
-                String raw = HerTokConfig.getHiddenViewsJson();
-                if (raw != null && raw.length() > 2) {
-                    applyHiddenViews(act, false);
+                if (!getHiddenKeys().isEmpty()) {
+                    scheduleApplyHidden(act, 140L);
                 }
             }
         });
@@ -1298,20 +1369,13 @@ public final class HerFeedGestures {
 
     public static void applyHiddenViews(Activity act, boolean forceNow) {
         if (act == null || act.isFinishing() || (sEditMode && sShowHiddenOverlay)) return;
+        if (!sEditMode && HerGlassEngine.isLiveActivityName(act.getClass().getName())) return;
+        Set<String> keys = getHiddenKeys();
+        if (keys.isEmpty()) return;
         long now = SystemClock.uptimeMillis();
-        if (!forceNow && now - sLastApplyHiddenMs < 480L) return;
+        if (!forceNow && now - sLastApplyHiddenMs < 550L) return;
         sLastApplyHiddenMs = now;
-        String raw = HerTokConfig.getHiddenViewsJson();
-        if (raw == null || raw.length() <= 2) return;
         try {
-            JSONArray arr = new JSONArray(raw);
-            if (arr.length() == 0) return;
-            Set<String> keys = new HashSet<>();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null) keys.add(o.optString("k"));
-            }
-            if (keys.isEmpty()) return;
             View root = act.findViewById(android.R.id.content);
             if (root instanceof ViewGroup) {
                 hideMatchingRecursive((ViewGroup) root, keys, 0);
@@ -1369,7 +1433,13 @@ public final class HerFeedGestures {
         @Override public boolean onMenuOpened(int featureId, Menu menu) { return base.onMenuOpened(featureId, menu); }
         @Override public boolean onMenuItemSelected(int featureId, MenuItem item) { return base.onMenuItemSelected(featureId, item); }
         @Override public void onWindowAttributesChanged(WindowManager.LayoutParams attrs) { base.onWindowAttributesChanged(attrs); }
-        @Override public void onContentChanged() { base.onContentChanged(); applyHiddenViews(act, false); }
+        @Override
+        public void onContentChanged() {
+            base.onContentChanged();
+            if (sEditMode || !HerGlassEngine.isLiveActivityName(act.getClass().getName())) {
+                scheduleApplyHidden(act, 140L);
+            }
+        }
         @Override public void onWindowFocusChanged(boolean hasFocus) { base.onWindowFocusChanged(hasFocus); }
         @Override public void onAttachedToWindow() { base.onAttachedToWindow(); }
         @Override public void onDetachedFromWindow() { base.onDetachedFromWindow(); }
