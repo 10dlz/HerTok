@@ -10,8 +10,10 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -47,6 +49,58 @@ public final class HerMaxShapes {
             d.setStroke(2, strokeColor);
         }
         return d;
+    }
+
+    /**
+     * HerStore radial-wash hero container mirroring `.detail-hero-card` on herstore.pages.dev:
+     * base card surface + subtle corner radial glows + crisp hairline outline.
+     */
+    public static Drawable herStoreHeroDrawable(
+            Context ctx, int baseBg, int accentGlow, int secondaryGlow, int strokeColor, float radiusPx) {
+        final float strokePx = Math.max(2f, rawDp(ctx, 1f));
+        return new Drawable() {
+            private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint glow1 = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint glow2 = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final RectF rf = new RectF();
+            private int lastW = -1, lastH = -1;
+
+            @Override
+            public void draw(Canvas canvas) {
+                Rect b = getBounds();
+                if (b.width() <= 0 || b.height() <= 0) return;
+                rf.set(b.left + strokePx * 0.5f, b.top + strokePx * 0.5f, b.right - strokePx * 0.5f, b.bottom - strokePx * 0.5f);
+                if (b.width() != lastW || b.height() != lastH) {
+                    lastW = b.width();
+                    lastH = b.height();
+                    basePaint.setColor(baseBg);
+                    int c1 = (accentGlow & 0x00FFFFFF) | 0x38000000;
+                    int c2 = (secondaryGlow & 0x00FFFFFF) | 0x26000000;
+                    glow1.setShader(new RadialGradient(
+                            rf.right - rf.width() * 0.10f, rf.top + rf.height() * 0.12f,
+                            Math.max(120f, rf.width() * 0.72f),
+                            new int[]{c1, (c1 & 0x00FFFFFF)}, null, Shader.TileMode.CLAMP));
+                    glow2.setShader(new RadialGradient(
+                            rf.left + rf.width() * 0.08f, rf.bottom,
+                            Math.max(120f, rf.width() * 0.62f),
+                            new int[]{c2, (c2 & 0x00FFFFFF)}, null, Shader.TileMode.CLAMP));
+                    strokePaint.setStyle(Paint.Style.STROKE);
+                    strokePaint.setStrokeWidth(strokePx);
+                    strokePaint.setColor(strokeColor);
+                }
+                canvas.drawRoundRect(rf, radiusPx, radiusPx, basePaint);
+                canvas.drawRoundRect(rf, radiusPx, radiusPx, glow1);
+                canvas.drawRoundRect(rf, radiusPx, radiusPx, glow2);
+                if ((strokeColor >>> 24) > 0) {
+                    canvas.drawRoundRect(rf, radiusPx, radiusPx, strokePaint);
+                }
+            }
+
+            @Override public void setAlpha(int alpha) { basePaint.setAlpha(alpha); }
+            @Override public void setColorFilter(ColorFilter cf) { basePaint.setColorFilter(cf); }
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        };
     }
 
     public static Drawable topRoundedSheet(int bgColor, int strokeColor, float topRadiusPx) {

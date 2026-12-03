@@ -3,23 +3,30 @@
  */
 package xyz.dlz10.hertok;
 
+import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.SurfaceTexture;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.telephony.TelephonyManager;
 import android.view.View;
 import com.ss.android.ugc.aweme.IAccountUserService;
 import com.ss.android.ugc.aweme.base.model.UrlModel;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
+import com.ss.android.ugc.aweme.feed.model.BitRate;
 import com.ss.android.ugc.aweme.feed.model.PhotoModeImageUrlModel;
 import com.ss.android.ugc.aweme.feed.model.Video;
 import com.ss.android.ugc.aweme.feed.model.VideoUrlModel;
 import com.ss.android.ugc.aweme.profile.model.User;
+import com.ss.android.ugc.aweme.share.base.download.configuration.protocol.WaterMarkAbilityProtocol;
 import com.ss.android.ugc.profile.platform.base.data.UserProfileInfo;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -37,6 +44,7 @@ public final class HerTokHooks {
     private static final int AWEME_LIVE = 101;
     private static final int AWEME_PHOTO_MODE = 150;
     private static final AtomicInteger BLOCKED_ADS_COUNT = new AtomicInteger(0);
+    private static final ThreadLocal<Boolean> BYPASS_DL_INTERCEPT = new ThreadLocal<>();
 
     private HerTokHooks() {}
 
@@ -321,6 +329,76 @@ public final class HerTokHooks {
         return !HerTokConfig.isUnlockDownloads() && original;
     }
 
+    public static boolean downloadWithoutWatermark(boolean original) {
+        return HerTokConfig.isWatermarkFree() || original;
+    }
+
+    public static boolean needTtsWatermark(boolean original) {
+        return !HerTokConfig.isWatermarkFree() && original;
+    }
+
+    public static WaterMarkAbilityProtocol stripWaterMarkProtocol(WaterMarkAbilityProtocol original) {
+        return HerTokConfig.isWatermarkFree() ? null : original;
+    }
+
+    public static boolean tryInterceptDownload(Object dlCtx) {
+        if (Boolean.TRUE.equals(BYPASS_DL_INTERCEPT.get())) return false;
+        if (dlCtx == null || !HerTokConfig.isDlChooserEnabled()) return false;
+        try {
+            Object rawAweme = reflectField(dlCtx, "LJFF");
+            if (!(rawAweme instanceof Aweme)) return false;
+            Aweme aweme = (Aweme) rawAweme;
+            HerTokDownloader.indexAweme(aweme);
+
+            Context ctx = null;
+            Object rawCtx = reflectField(dlCtx, "LIZ");
+            if (rawCtx instanceof Context) ctx = (Context) rawCtx;
+            Activity act = unwrapActivity(ctx);
+            if (act == null || act.isFinishing()) act = HerTokProvider.getTopActivity();
+            if (act == null || act.isFinishing()) return false;
+
+            final Activity targetAct = act;
+            final Aweme targetAweme = aweme;
+            final Handler mainH = new Handler(Looper.getMainLooper());
+            final Runnable nativeFallback = () -> mainH.post(() -> {
+                BYPASS_DL_INTERCEPT.set(Boolean.TRUE);
+                try {
+                    Class<?> factoryCls = Class.forName("X.1V5c");
+                    for (Class<?> c = dlCtx.getClass(); c != null; c = c.getSuperclass()) {
+                        try {
+                            Method m = factoryCls.getDeclaredMethod("LIZIZ", c);
+                            m.setAccessible(true);
+                            m.invoke(null, dlCtx);
+                            return;
+                        } catch (NoSuchMethodException ignored) {
+                        }
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    BYPASS_DL_INTERCEPT.remove();
+                }
+            });
+
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                HerTokDownloader.showDownloadChooserSheet(targetAct, targetAweme, nativeFallback);
+            } else {
+                mainH.post(() -> HerTokDownloader.showDownloadChooserSheet(targetAct, targetAweme, nativeFallback));
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static Activity unwrapActivity(Context ctx) {
+        int guard = 0;
+        while (ctx instanceof ContextWrapper && guard++ < 12) {
+            if (ctx instanceof Activity) return (Activity) ctx;
+            ctx = ((ContextWrapper) ctx).getBaseContext();
+        }
+        return ctx instanceof Activity ? (Activity) ctx : null;
+    }
+
     public static Boolean allowDownload(Boolean original) {
         return HerTokConfig.isUnlockDownloads() ? Boolean.TRUE : original;
     }
@@ -331,16 +409,30 @@ public final class HerTokHooks {
         if (!HerTokConfig.isWatermarkFree()) return original;
         try {
             UrlModel noWm = video.getDownloadNoWatermarkAddr();
-            if (hasUrls(noWm)) return noWm;
+            if (hasCleanUrls(noWm)) return noWm;
+            UrlModel bestRaw = HerTokDownloader.pickBestH264UrlModel(video);
+            if (hasCleanUrls(bestRaw)) return bestRaw;
             VideoUrlModel h264 = video.getPlayAddrH264();
-            if (hasUrls(h264)) return h264;
+            if (hasCleanUrls(h264)) return h264;
             VideoUrlModel play = video.getPlayAddr();
-            if (hasUrls(play)) return play;
+            if (hasCleanUrls(play)) return play;
             VideoUrlModel bytevc1 = video.getPlayAddrBytevc1();
-            if (hasUrls(bytevc1)) return bytevc1;
+            if (hasCleanUrls(bytevc1)) return bytevc1;
+            if (hasUrls(noWm)) return noWm;
+            if (hasUrls(h264)) return h264;
+            if (hasUrls(play)) return play;
         } catch (Throwable ignored) {
         }
         return original;
+    }
+
+    private static boolean hasCleanUrls(UrlModel model) {
+        if (!hasUrls(model)) return false;
+        List<String> urls = model.getUrlList();
+        for (String u : urls) {
+            if (u != null && !u.isEmpty() && !u.contains("watermark=1")) return true;
+        }
+        return false;
     }
 
     public static UrlModel passthroughUrl(UrlModel original) {

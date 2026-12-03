@@ -8,6 +8,7 @@ import com.ss.android.ugc.aweme.base.model.UrlModel;
 /** Compile-time stub matching TikTok Music binary signatures. */
 public class Music {
     public UrlModel getPlayUrl() { return null; }
+    public UrlModel getReuseAudioPlayUrl() { return null; }
     public boolean available() { return true; }
     public int getMusicStatus() { return 1; }
     public boolean isMuteShare() { return false; }

@@ -9,4 +9,7 @@ import java.util.List;
 public class UrlModel {
     public String getUri() { return null; }
     public List<String> getUrlList() { return null; }
+    public int getWidth() { return 0; }
+    public int getHeight() { return 0; }
+    public long getSize() { return 0L; }
 }

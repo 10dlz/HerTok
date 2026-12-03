@@ -97,6 +97,7 @@ public final class HerTokFeedUI {
         try {
             Object itemParams = resolveAssemPayload(holder);
             Object post = callZero(itemParams, "getAweme");
+            if (post instanceof Aweme) HerTokDownloader.indexAweme((Aweme) post);
             Object rootView = callZero(holder, "getContentView");
             if (!(rootView instanceof View) || post == null) return;
             PostMeta meta = buildAndCacheMeta(post);
@@ -119,6 +120,7 @@ public final class HerTokFeedUI {
     public static void bindPostDate(Object holder, Object post) {
         if (holder == null || post == null) return;
         try {
+            if (post instanceof Aweme) HerTokDownloader.indexAweme((Aweme) post);
             PostMeta meta = buildAndCacheMeta(post);
             Object fallbackView = callZero(holder, "getContentView");
             MAIN.post(() -> {

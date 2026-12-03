@@ -134,7 +134,7 @@ def _write_entry(
         if pad:
             # Standard zero padding inside local header extra field
             zi.extra = b"\x00" * pad
-    zout.writestr(zi, data, compress_type=compress_type, compresslevel=6 if compress_type == zipfile.ZIP_DEFLATED else None)
+    zout.writestr(zi, data, compress_type=compress_type, compresslevel=9 if compress_type == zipfile.ZIP_DEFLATED else None)
 
 
 def verify_stored_alignment(apk_path: Path, alignment: int = ALIGN_BYTES) -> list[str]:

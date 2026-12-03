@@ -145,6 +145,7 @@ public final class HerTokConfig {
     public static final String KEY_DL_TO_DOWNLOADS = "dl_in_downloads";
     public static final String KEY_DL_NAME_TEMPLATE = "dl_name_tpl";
     public static final String KEY_DL_COPY_META = "dl_copy_meta";
+    public static final String KEY_DL_CHOOSER = "dl_show_chooser";
 
     // Region Spoofing
     public static final String KEY_REGION_ENABLED = "reg_enabled";
@@ -344,7 +345,7 @@ public final class HerTokConfig {
     private static volatile String sRegionIso = DEFAULT_REGION_ISO;
     private static volatile String sRegionOperator = DEFAULT_REGION_OPERATOR;
     private static volatile String sRegionCarrier = DEFAULT_REGION_CARRIER;
-    private static volatile String sThemePreset = "pixel";
+    private static volatile String sThemePreset = "herstore";
     private static volatile String sThemeMode = "dark";
     private static volatile String sTonalContrast = "standard";
     private static volatile String sPresetSlotsJson = "{}";
@@ -359,6 +360,7 @@ public final class HerTokConfig {
     private static volatile boolean sDlToDownloads = false;
     private static volatile String sDlNameTemplate = "author_id";
     private static volatile boolean sDlCopyMeta = false;
+    private static volatile boolean sDlChooser = true;
     private static volatile boolean sBadgesEnabled = true;
     private static volatile String sProfNickFont = "normal";
     private static volatile String sProfNickColor = "";
@@ -539,7 +541,7 @@ public final class HerTokConfig {
         String car = p.getString(KEY_REGION_CARRIER, fallbackPreset.carrierName);
         sRegionCarrier = (car == null || car.isEmpty()) ? fallbackPreset.carrierName : car;
 
-        sThemePreset = p.getString(KEY_THEME_PRESET, "pixel");
+        sThemePreset = p.getString(KEY_THEME_PRESET, "herstore");
         sThemeMode = p.getString(KEY_THEME_MODE, "dark");
         sTonalContrast = nonNull(p.getString(KEY_TONAL_CONTRAST, "standard"));
         if (sTonalContrast.isEmpty()) sTonalContrast = "standard";
@@ -558,12 +560,13 @@ public final class HerTokConfig {
         sDlNameTemplate = nonNull(p.getString(KEY_DL_NAME_TEMPLATE, "author_id"));
         if (sDlNameTemplate.isEmpty()) sDlNameTemplate = "author_id";
         sDlCopyMeta = p.getBoolean(KEY_DL_COPY_META, false);
+        sDlChooser = p.getBoolean(KEY_DL_CHOOSER, true);
         if (!p.getBoolean("ui_v22_defaults_migrated", false)) {
             sEdgeSwipes = false;
             sFloatingTool = false;
             sTotalGlass = false;
             if ("violet".equals(sThemePreset) || sThemePreset == null || sThemePreset.isEmpty()) {
-                sThemePreset = "pixel";
+                sThemePreset = "herstore";
             }
             p.edit()
                     .putBoolean(KEY_EDGE_SWIPES, false)
@@ -571,6 +574,15 @@ public final class HerTokConfig {
                     .putBoolean(KEY_TOTAL_GLASS, false)
                     .putString(KEY_THEME_PRESET, sThemePreset)
                     .putBoolean("ui_v22_defaults_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v223_herstore_migrated", false)) {
+            if ("pixel".equals(sThemePreset) || sThemePreset == null || sThemePreset.isEmpty()) {
+                sThemePreset = "herstore";
+            }
+            p.edit()
+                    .putString(KEY_THEME_PRESET, sThemePreset)
+                    .putBoolean("ui_v223_herstore_migrated", true)
                     .apply();
         }
         sBadgesEnabled = p.getBoolean(KEY_BADGES_ENABLED, true);
@@ -735,6 +747,7 @@ public final class HerTokConfig {
         else if (KEY_DL_SUBFOLDERS.equals(key)) sDlSubfolders = value;
         else if (KEY_DL_TO_DOWNLOADS.equals(key)) sDlToDownloads = value;
         else if (KEY_DL_COPY_META.equals(key)) sDlCopyMeta = value;
+        else if (KEY_DL_CHOOSER.equals(key)) sDlChooser = value;
 
         if (changed && requiresRestart(key)) sPendingRestart = true;
         notifyListeners();
@@ -1021,6 +1034,7 @@ public final class HerTokConfig {
     public static boolean isDlToDownloads() { ensureInit(); return sDlToDownloads; }
     public static String getDlNameTemplate() { ensureInit(); return sDlNameTemplate; }
     public static boolean isDlCopyMeta() { ensureInit(); return sDlCopyMeta; }
+    public static boolean isDlChooserEnabled() { ensureInit(); return sDlChooser; }
     public static boolean isBadgesEnabled() { ensureInit(); return sBadgesEnabled; }
     public static String getProfNickFont() { ensureInit(); return sProfNickFont; }
     public static String getProfNickColor() { ensureInit(); return sProfNickColor; }
@@ -1175,6 +1189,7 @@ public final class HerTokConfig {
             data.put(KEY_DL_TO_DOWNLOADS, sDlToDownloads);
             data.put(KEY_DL_NAME_TEMPLATE, sDlNameTemplate);
             data.put(KEY_DL_COPY_META, sDlCopyMeta);
+            data.put(KEY_DL_CHOOSER, sDlChooser);
             data.put(KEY_REGION_ENABLED, sRegionEnabled);
             data.put(KEY_REGION_ISO, sRegionIso);
             data.put(KEY_REGION_OPERATOR, sRegionOperator);

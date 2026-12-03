@@ -249,30 +249,27 @@ public final class HerFeedGestures {
         LinearLayout list = new LinearLayout(act);
         list.setOrientation(LinearLayout.VERTICAL);
 
-        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, theme.catBg(0), theme.catFg(0),
-                "Скачать видео без знака",
-                media != null && !media.videoUrl.isEmpty()
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, theme.categoryBg[0], theme.categoryFg[0],
+                "Скачать · качество, звук, фото",
+                media != null && (!media.videoTracks.isEmpty() || !media.photoUrls.isEmpty())
                         ? "@" + (media.handle.isEmpty() ? media.author : media.handle)
-                        : "Откройте или пролистайте ролик",
+                                + (!media.videoTracks.isEmpty() ? " · " + media.videoTracks.get(0).label : "")
+                        : "Выбор разрешения, MP3 или кадра",
                 () -> {
                     dlg.dismiss();
-                    if (media == null || media.videoUrl.isEmpty()) {
-                        Toast.makeText(act, "Видеопоток ещё не захвачен", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    HerTokDownloader.downloadMediaAsync(act, media.videoUrl, false, media.author, null);
+                    HerTokDownloader.showDownloadChooserSheet(act);
                 });
 
-        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_MUSIC, theme.catBg(1), theme.catFg(1),
-                "Скачать аудиодорожку (MP3)",
-                media != null && !media.audioUrl.isEmpty() ? "Чистый звук из текущего ролика" : "Звук не найден",
+        addSheetRow(act, list, theme, HerMaxShapes.GlyphDrawable.ICON_MUSIC, theme.categoryBg[1], theme.categoryFg[1],
+                "Быстро скачать звук (MP3)",
+                media != null && !media.audioUrls.isEmpty() ? "Чистый звук из текущего ролика" : "Звук не найден",
                 () -> {
                     dlg.dismiss();
-                    if (media == null || media.audioUrl.isEmpty()) {
+                    if (media == null || media.audioUrls.isEmpty()) {
                         Toast.makeText(act, "Аудиодорожка недоступна", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    HerTokDownloader.downloadMediaAsync(act, media.audioUrl, true, media.author + "_audio", null);
+                    HerTokDownloader.downloadMediaUrlsAsync(act, media.audioUrls, true, media.author + "_audio", null);
                 });
 
         if (media != null && !media.photoUrls.isEmpty()) {

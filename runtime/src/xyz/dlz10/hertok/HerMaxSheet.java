@@ -59,7 +59,7 @@ public final class HerMaxSheet {
         if (bottomSheet) {
             container.setPadding(padH, Math.round(12 * d), padH, Math.round(22 * d));
             container.setBackground(HerMaxShapes.topRoundedSheet(
-                    theme.surfaceCard, theme.isDark ? 0x1EFFFFFF : 0x18000000, Math.round(28 * d)));
+                    theme.surfaceCard, theme.strokeSubtle, Math.round(26 * d)));
 
             View handle = new View(act);
             GradientDrawable hg = new GradientDrawable();
@@ -73,7 +73,7 @@ public final class HerMaxSheet {
         } else {
             container.setPadding(padH, Math.round(20 * d), padH, Math.round(16 * d));
             container.setBackground(HerMaxShapes.squircleCard(
-                    theme.surfaceCard, theme.isDark ? 0x20FFFFFF : 0x18000000, Math.round(26 * d)));
+                    theme.surfaceCard, theme.strokeSubtle, Math.round(24 * d)));
         }
         return container;
     }
@@ -112,14 +112,14 @@ public final class HerMaxSheet {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Math.round(12 * d), Math.round(11 * d), Math.round(12 * d), Math.round(11 * d));
-        row.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, 0, 18 * d));
+        row.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, 16 * d));
 
         FrameLayout emblem = new FrameLayout(act);
-        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(iconBg, 0, true));
+        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(iconBg, theme.strokeSubtle, false));
         ImageView iv = new ImageView(act);
         iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, iconFg));
         emblem.addView(iv, new FrameLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
-        int eSz = Math.round(38 * d);
+        int eSz = Math.round(40 * d);
         row.addView(emblem, new LinearLayout.LayoutParams(eSz, eSz));
 
         LinearLayout col = new LinearLayout(act);
@@ -164,15 +164,16 @@ public final class HerMaxSheet {
         btn.setTextSize(13.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btn.setPadding(Math.round(16 * d), Math.round(11 * d), Math.round(16 * d), Math.round(11 * d));
+        float btnRadius = 14 * d;
         if (style == 1) {
             btn.setTextColor(theme.onPrimaryAccent);
-            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryAccent, theme.secondarySoft, 0, 20 * d));
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryAccent, theme.secondarySoft, 0, btnRadius));
         } else if (style == 2) {
             btn.setTextColor(theme.textPrimary);
-            btn.setBackground(HerMaxShapes.rippleSquircle(Color.TRANSPARENT, theme.primaryContainer, theme.strokeSubtle, 20 * d));
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, btnRadius));
         } else {
             btn.setTextColor(theme.primaryAccent);
-            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryContainer, theme.secondarySoft, 0, 20 * d));
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryContainer, theme.secondarySoft, theme.strokeSubtle, btnRadius));
         }
         HerMotion.touch(btn);
         btn.setOnClickListener(v -> {

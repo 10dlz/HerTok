@@ -23,4 +23,6 @@ public class Aweme {
     public Aweme getForwardItem() { return null; }
     public PhotoModeImageInfo getPhotoModeImageInfo() { return null; }
     public boolean isPreventDownload() { return false; }
+    public boolean getDownloadWithoutWatermark() { return false; }
+    public boolean needTTSWatermarkWhenDownload() { return false; }
 }

@@ -61,13 +61,14 @@ public final class HerTokEntryRow {
         int padH = HerMaxShapes.dp(activity, 14);
         int padV = HerMaxShapes.dp(activity, 12);
         row.setPadding(padH, padV, padH, padV);
-        row.setElevation(HerMaxShapes.dpf(activity, 6));
-        row.setBackground(HerMaxShapes.rippleSquircle(
-                theme.heroBg, theme.secondarySoft, 0, HerMaxShapes.dpf(activity, 24)));
+        row.setElevation(HerMaxShapes.dpf(activity, 5));
+        row.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                activity, theme.heroBg, theme.primaryAccent, theme.secondarySoft,
+                theme.strokeSubtle, HerMaxShapes.dpf(activity, 22)));
 
-        // Left shaped emblem badge
+        // Left shaped squircle emblem badge (matching HerStore app icon tiles)
         FrameLayout badgeWrap = new FrameLayout(activity);
-        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.heroButtonBg, 0, true));
+        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.heroButtonBg, theme.strokeSubtle, false));
         ImageView icon = new ImageView(activity);
         icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_TUNE, theme.heroButtonText));
         int icoPad = HerMaxShapes.dp(activity, 9);
@@ -90,7 +91,7 @@ public final class HerTokEntryRow {
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
 
         TextView sub = new TextView(activity);
-        sub.setText("Material You · Фильтры · Редактор");
+        sub.setText("v" + HerTokUpdater.CURRENT_VERSION + " · HerStore стиль · Фильтры и значки");
         sub.setTextColor(theme.heroTextSecondary);
         sub.setTextSize(12f);
 

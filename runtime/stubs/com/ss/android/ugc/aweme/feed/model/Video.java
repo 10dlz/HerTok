@@ -14,8 +14,11 @@ public class Video {
     public UrlModel getCover() { return null; }
     public UrlModel getDownloadAddr() { return null; }
     public UrlModel getDownloadNoWatermarkAddr() { return null; }
+    public UrlModel getNewDownloadAddr() { return null; }
+    public UrlModel getUIAlikeDownloadAddr() { return null; }
     public VideoUrlModel getPlayAddr() { return null; }
     public VideoUrlModel getPlayAddrH264() { return null; }
     public VideoUrlModel getPlayAddrBytevc1() { return null; }
-    public List<?> getBitRate() { return null; }
+    public List<BitRate> getBitRate() { return null; }
+    public List<BitRate> getRawBitRate() { return null; }
 }

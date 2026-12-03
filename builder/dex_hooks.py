@@ -88,6 +88,9 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUser;": "im_user",
     "Lcom/ss/android/ugc/aweme/im/common/model/BaseContact;": "base_contact",
     "LX/0TFu;": "im_inner_push_fix",
+    "LX/1V5c;": "download_factory",
+    "Lcom/ss/android/ugc/trill/download/configuration/AwemeVideoDownloadConfiguration;": "download_config",
+    "Lcom/ss/android/ugc/trill/download/configuration/IMPrivateVideoDownloadConfiguration;": "download_config",
 }
 
 TARGET_FIELDS = {
@@ -360,6 +363,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "account_info": 0,
         "badges": 0,
         "im_inner_push_fix": 0,
+        "dl_watermark": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -481,6 +485,12 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "im_inner_push_fix":
             patched, n = patch_im_inner_push_smali(raw)
             counts["im_inner_push_fix"] += n
+        elif role == "download_factory":
+            patched, n = patch_download_factory_smali(raw)
+            counts["dl_watermark"] += n
+        elif role == "download_config":
+            patched, n = patch_download_config_smali(raw)
+            counts["dl_watermark"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -947,7 +957,8 @@ def patch_account_impl_smali(text: str) -> tuple[str, int]:
 
 
 def patch_aweme_smali(text: str) -> tuple[str, int]:
-    return _inject_before_return(
+    total = 0
+    out, n1 = _inject_before_return(
         text,
         method_sig="isPreventDownload()Z",
         hook_fn=lambda reg, _regs: [
@@ -955,6 +966,25 @@ def patch_aweme_smali(text: str) -> tuple[str, int]:
             f"    move-result {reg}",
         ],
     )
+    total += n1
+    out, n2 = _inject_before_return(
+        out,
+        method_sig="getDownloadWithoutWatermark()Z",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->downloadWithoutWatermark(Z)Z",
+            f"    move-result {reg}",
+        ],
+    )
+    total += n2
+    out, n3 = _inject_before_return(
+        out,
+        method_sig="needTTSWatermarkWhenDownload()Z",
+        hook_fn=lambda reg, _regs: [
+            f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->needTtsWatermark(Z)Z",
+            f"    move-result {reg}",
+        ],
+    )
+    return out, total + n3
 
 
 def patch_music_smali(text: str) -> tuple[str, int]:
@@ -997,22 +1027,28 @@ def patch_comment_image_smali(text: str) -> tuple[str, int]:
 
 def patch_video_smali(text: str) -> tuple[str, int]:
     total = 0
-    out, n1 = _inject_before_return(
-        text,
-        method_sig="getDownloadAddr()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
-        hook_fn=lambda reg, total_regs: (
-            [
-                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->resolveDownloadAddr("
-                "Lcom/ss/android/ugc/aweme/feed/model/Video;"
-                "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
-                "Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
-                f"    move-result-object {reg}",
-            ]
-            if total_regs <= 16
-            else []
-        ),
-    )
-    total += n1
+    out = text
+    for sig in (
+        "getDownloadAddr()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getNewDownloadAddr()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+        "getUIAlikeDownloadAddr()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+    ):
+        out, n1 = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->resolveDownloadAddr("
+                    "Lcom/ss/android/ugc/aweme/feed/model/Video;"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;)"
+                    "Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
+                    f"    move-result-object {reg}",
+                ]
+                if (total_regs <= 16 and reg and reg != "p0")
+                else []
+            ),
+        )
+        total += n1
     for sig in (
         "getPlayAddr()Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
         "getPlayAddrH264()Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
@@ -1028,12 +1064,65 @@ def patch_video_smali(text: str) -> tuple[str, int]:
                     "Lcom/ss/android/ugc/aweme/feed/model/VideoUrlModel;",
                     f"    move-result-object {reg}",
                 ]
-                if total_regs <= 16
+                if (total_regs <= 16 and reg and reg != "p0")
                 else []
             ),
         )
         total += n
     return out, total
+
+
+def patch_download_config_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="LJFF(LX/1V5X;)Lcom/ss/android/ugc/aweme/share/base/download/configuration/protocol/WaterMarkAbilityProtocol;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->stripWaterMarkProtocol("
+                "Lcom/ss/android/ugc/aweme/share/base/download/configuration/protocol/WaterMarkAbilityProtocol;)"
+                "Lcom/ss/android/ugc/aweme/share/base/download/configuration/protocol/WaterMarkAbilityProtocol;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else [
+                f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->stripWaterMarkProtocol("
+                "Lcom/ss/android/ugc/aweme/share/base/download/configuration/protocol/WaterMarkAbilityProtocol;)"
+                "Lcom/ss/android/ugc/aweme/share/base/download/configuration/protocol/WaterMarkAbilityProtocol;",
+                f"    move-result-object {reg}",
+            ]
+            if (reg and reg != "p0")
+            else []
+        ),
+    )
+
+
+def patch_download_factory_smali(text: str) -> tuple[str, int]:
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    sig = "LIZIZ(LX/1V5X;)V"
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->tryInterceptDownload(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->tryInterceptDownload(Ljava/lang/Object;)Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :hertok_dl_pass",
+                    "    return-void",
+                    ":hertok_dl_pass",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
 
 def patch_player_controller_smali(text: str) -> tuple[str, int]:
     total = 0

@@ -131,6 +131,8 @@ public final class HerTokTheme {
         int customAccent = HerTokConfig.getCustomAccentRgb();
         if (customAccent != 0 && "custom".equals(preset)) {
             base = fromAccentSeed("custom", "Свой", customAccent, dark);
+        } else if ("herstore".equals(preset)) {
+            base = dark ? herStoreDark() : herStoreLight();
         } else if ("system".equals(preset)) {
             int sysSeed = resolveSystemSeedColor(ctx, dark);
             base = fromAccentSeed("system", "System You", sysSeed, dark);
@@ -343,6 +345,33 @@ public final class HerTokTheme {
 
     private static float luminance(int c) {
         return (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f;
+    }
+
+    /** Crisp HerStore website Rose-Plum & Violet signature palette (matching herstore.pages.dev). */
+    public static HerTokTheme herStoreDark() {
+        return new HerTokTheme(
+                "herstore", "HerStore",
+                0xFF0E0D12, 0xFF18161E, 0xFF231F2C,
+                0xFF492D40, 0xFFF3B1CE, 0xFF2B1020, 0xFFD0BCFF,
+                0xFFF5F2F8, 0xFFB0A8BC,
+                0xFFD0BCFF, 0xFF392B52,
+                0xE615131B, 0x52F3B1CE, 0x24FFFFFF,
+                0x7815131B, 0x5AF3B1CE, 0x54FFFFFF, 0x36D0BCFF, 0xFFF3B1CE, true,
+                0xFF1F1A25, 0xFFF7F4FA, 0xFFB5ACC2, 0xFFF3B1CE, 0xFF2B1020,
+                0x1AFFFFFF, defaultCatBg(true), defaultCatFg(true));
+    }
+
+    public static HerTokTheme herStoreLight() {
+        return new HerTokTheme(
+                "herstore", "HerStore",
+                0xFFFAF9FB, 0xFFFFFFFF, 0xFFF3EFF5,
+                0xFFF8E2EC, 0xFF955476, 0xFFFFFFFF, 0xFF6750A4,
+                0xFF1A181F, 0xFF625C6C,
+                0xFF6750A4, 0xFFEDE4FA,
+                0xEEFDFBFD, 0xFFF8E2EC, 0x1A1D1924,
+                0x94FFFFFF, 0x38955476, 0xCCFFFFFF, 0x266750A4, 0xFF955476, false,
+                0xFFFBF3F7, 0xFF1B171F, 0xFF5D5366, 0xFF955476, 0xFFFFFFFF,
+                0x141D1924, defaultCatBg(false), defaultCatFg(false));
     }
 
     /** Pixel Material You 3 default preset (neutral matte + lime expressive hero + multi-tone icons). */

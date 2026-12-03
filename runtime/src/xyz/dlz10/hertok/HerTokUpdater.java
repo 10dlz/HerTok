@@ -3,16 +3,23 @@
  */
 package xyz.dlz10.hertok;
 
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.PackageInstaller;
+import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.widget.Toast;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -34,10 +41,11 @@ import org.json.JSONObject;
 
 /**
  * Checks HerStore and GitHub Releases for newer HerTok APK builds, streams
- * in-app updates into Downloads, verifies SHA-256 integrity, and launches installer.
+ * in-app updates into Downloads with full integrity validation, and commits
+ * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "2.2.2";
+    public static final String CURRENT_VERSION = "2.2.3";
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
     private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
     private static final String FALLBACK_SITE = "https://herstore.pages.dev";
@@ -99,7 +107,6 @@ public final class HerTokUpdater {
     }
 
     private static UpdateResult checkSync() {
-        // 1. Try HerStore manifest first (includes curated Russian changelog + SHA-256)
         try {
             String raw = httpGet(HERSTORE_JSON);
             if (raw != null && raw.trim().startsWith("{")) {
@@ -118,7 +125,6 @@ public final class HerTokUpdater {
             }
         } catch (Throwable ignored) {
         }
-        // 2. Fallback to GitHub Releases API (supports asset.digest = "sha256:...")
         try {
             String raw = httpGet(RELEASE_API);
             if (raw != null && raw.trim().startsWith("{")) {
@@ -168,62 +174,81 @@ public final class HerTokUpdater {
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
         EXEC.execute(() -> {
             HttpURLConnection conn = null;
+            Uri partialUri = null;
+            File partialFile = null;
             try {
                 MAIN.post(() -> {
                     if (cb != null) cb.onProgress(0, "Подключение к серверу...");
                 });
-                conn = (HttpURLConnection) new URL(res.downloadUrl).openConnection();
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
-                conn.setInstanceFollowRedirects(true);
-                conn.setRequestProperty("User-Agent", "HerTok/" + CURRENT_VERSION);
+                conn = openFollowRedirects(res.downloadUrl, 5);
                 int code = conn.getResponseCode();
-                if (code < 200 || code >= 400) {
+                if (code < 200 || code >= 300) {
                     throw new RuntimeException("HTTP " + code);
                 }
-
+                String ctype = conn.getContentType();
+                if (ctype != null && ctype.toLowerCase(Locale.ROOT).contains("text/html")) {
+                    throw new IllegalStateException("Сервер вернул HTML-страницу вместо APK");
+                }
                 long total = conn.getContentLengthLong();
+                if (total > 0L && total < 10_000_000L) {
+                    throw new IllegalStateException("Файл слишком мал для APK (" + (total / 1024L) + " КБ)");
+                }
+
                 String fileName = "HerTok-v" + res.latestVersion + ".apk";
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
 
                 Uri outUri;
-                if (Build.VERSION.SDK_INT >= 29) {
-                    ContentResolver cr = app.getContentResolver();
-                    ContentValues cv = new ContentValues();
-                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
-                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HerTok");
-                    cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                    Uri col = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-                    outUri = cr.insert(col, cv);
-                    if (outUri == null) throw new IllegalStateException("MediaStore Downloads error");
-                    try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768);
-                         OutputStream out = cr.openOutputStream(outUri)) {
-                        if (out == null) throw new IllegalStateException("Cannot write Downloads APK");
-                        streamAndHash(in, out, md, total, cb);
+                try (BufferedInputStream in = new BufferedInputStream(conn.getInputStream(), 65536)) {
+                    // Verify APK/ZIP magic header ("PK\x03\x04") before allocating storage
+                    in.mark(8);
+                    byte[] magic = new byte[4];
+                    int mr = in.read(magic);
+                    if (mr < 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
+                        throw new IllegalStateException("Полученный файл не является валидным APK/ZIP-пакетом");
                     }
-                    ContentValues done = new ContentValues();
-                    done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                    cr.update(outUri, done, null, null);
-                } else {
-                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HerTok");
-                    if (!dir.exists() && !dir.mkdirs()) dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                    File outFile = new File(dir, fileName);
-                    try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768);
-                         FileOutputStream fos = new FileOutputStream(outFile)) {
-                        streamAndHash(in, fos, md, total, cb);
+                    in.reset();
+
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        ContentResolver cr = app.getContentResolver();
+                        ContentValues cv = new ContentValues();
+                        cv.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
+                        cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/vnd.android.package-archive");
+                        cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/HerTok");
+                        cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                        Uri col = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                        outUri = cr.insert(col, cv);
+                        if (outUri == null) throw new IllegalStateException("MediaStore Downloads error");
+                        partialUri = outUri;
+                        try (OutputStream out = cr.openOutputStream(outUri)) {
+                            if (out == null) throw new IllegalStateException("Cannot write Downloads APK");
+                            streamAndHash(in, out, md, total, cb);
+                        }
+                        ContentValues done = new ContentValues();
+                        done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                        cr.update(outUri, done, null, null);
+                        partialUri = null;
+                    } else {
+                        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HerTok");
+                        if (!dir.exists() && !dir.mkdirs()) dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                        File outFile = new File(dir, fileName);
+                        partialFile = outFile;
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            streamAndHash(in, fos, md, total, cb);
+                        }
+                        partialFile = null;
+                        outUri = Uri.fromFile(outFile);
                     }
-                    outUri = Uri.fromFile(outFile);
                 }
 
                 byte[] digest = md.digest();
                 String actualSha = bytesToHex(digest);
                 String expectedSha = res.sha256;
                 if (!expectedSha.isEmpty() && !expectedSha.equalsIgnoreCase(actualSha)) {
+                    safeDeleteDownload(app, outUri);
                     MAIN.post(() -> {
                         if (cb != null) {
                             cb.onDone(false,
-                                    "SHA-256 не совпал!\nОжидался: " + expectedSha + "\nСкачано: " + actualSha,
+                                    "SHA-256 не совпал (файл удалён)!\nОжидался: " + expectedSha + "\nСкачано: " + actualSha,
                                     null, actualSha);
                         }
                     });
@@ -232,12 +257,16 @@ public final class HerTokUpdater {
 
                 String okMsg = expectedSha.isEmpty()
                         ? "APK скачан в Download/HerTok\nSHA-256: " + actualSha.substring(0, 16) + "..."
-                        : "SHA-256 подтверждён · файл цел (" + actualSha.substring(0, 14) + "...)";
+                        : "SHA-256 подтверждён · пакет цел (" + actualSha.substring(0, 14) + "...)";
                 final Uri readyUri = outUri;
                 MAIN.post(() -> {
                     if (cb != null) cb.onDone(true, okMsg, readyUri, actualSha);
                 });
             } catch (Throwable t) {
+                if (partialUri != null) safeDeleteDownload(app, partialUri);
+                if (partialFile != null && partialFile.exists()) {
+                    try { partialFile.delete(); } catch (Throwable ignored) {}
+                }
                 MAIN.post(() -> {
                     if (cb != null) cb.onDone(false, "Ошибка загрузки: " + t.getMessage(), null, "");
                 });
@@ -245,6 +274,42 @@ public final class HerTokUpdater {
                 if (conn != null) conn.disconnect();
             }
         });
+    }
+
+    private static HttpURLConnection openFollowRedirects(String rawUrl, int maxHops) throws Exception {
+        String current = rawUrl;
+        for (int hop = 0; hop <= maxHops; hop++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(35000);
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("User-Agent", "HerTok/" + CURRENT_VERSION + " (Android)");
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.trim().isEmpty()) {
+                    throw new IllegalStateException("Пустой редирект HTTP " + code);
+                }
+                current = new URL(new URL(current), loc.trim()).toString();
+                continue;
+            }
+            return conn;
+        }
+        throw new IllegalStateException("Слишком много редиректов при скачивании APK");
+    }
+
+    private static void safeDeleteDownload(Context app, Uri uri) {
+        if (app == null || uri == null) return;
+        try {
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                new File(uri.getPath()).delete();
+            } else {
+                app.getContentResolver().delete(uri, null, null);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void streamAndHash(
@@ -272,10 +337,105 @@ public final class HerTokUpdater {
             }
         }
         out.flush();
+        if (total > 0L && read != total) {
+            throw new IllegalStateException("Загрузка оборвалась: " + (read / 1048576L) + " / " + (total / 1048576L) + " МБ");
+        }
+        if (read < 10_000_000L) {
+            throw new IllegalStateException("Неполный APK (" + (read / 1024L) + " КБ)");
+        }
     }
 
+    /**
+     * Installs downloaded APK through Android PackageInstaller.Session, avoiding
+     * OEM MediaStore.Downloads content-URI "Пакет повреждён" parser rejections.
+     */
     public static void launchApkInstaller(Context ctx, Uri apkUri, String fallbackUrl) {
         if (ctx == null) return;
+        if (apkUri == null) {
+            openDownloadUrl(ctx, fallbackUrl);
+            return;
+        }
+        final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        MAIN.post(() -> Toast.makeText(app, "Подготовка системного установщика...", Toast.LENGTH_SHORT).show());
+        EXEC.execute(() -> {
+            PackageInstaller.Session session = null;
+            try {
+                ContentResolver cr = app.getContentResolver();
+                long totalSize = -1L;
+                try (AssetFileDescriptor afd = cr.openAssetFileDescriptor(apkUri, "r")) {
+                    if (afd != null && afd.getLength() > 0L) totalSize = afd.getLength();
+                } catch (Throwable ignored) {
+                }
+
+                PackageInstaller pi = app.getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                        PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                int sessionId = pi.createSession(params);
+                session = pi.openSession(sessionId);
+
+                try (InputStream in = new BufferedInputStream(cr.openInputStream(apkUri), 65536);
+                     OutputStream out = session.openWrite("hertok_update.apk", 0L, totalSize)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (n > 0) out.write(buf, 0, n);
+                    }
+                    session.fsync(out);
+                }
+
+                final String action = app.getPackageName() + ".HERTOK_INSTALL_" + sessionId;
+                BroadcastReceiver rx = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, Intent intent) {
+                        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+                        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                            if (confirm != null) {
+                                Activity top = HerTokProvider.getTopActivity();
+                                try {
+                                    if (top != null && !top.isFinishing()) {
+                                        top.startActivity(confirm);
+                                    } else {
+                                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                        app.startActivity(confirm);
+                                    }
+                                    return;
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        }
+                        try {
+                            app.unregisterReceiver(this);
+                        } catch (Throwable ignored) {
+                        }
+                        if (status == PackageInstaller.STATUS_SUCCESS) {
+                            MAIN.post(() -> Toast.makeText(app, "HerTok обновлён!", Toast.LENGTH_SHORT).show());
+                        } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+                            String err = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                            String msg = (err != null && !err.isEmpty())
+                                    ? ("Ошибка установки: " + err)
+                                    : "Откройте Download/HerTok в Проводнике для установки";
+                            MAIN.post(() -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show());
+                        }
+                    }
+                };
+                registerReceiverCompat(app, rx, new IntentFilter(action));
+
+                Intent callbackIntent = new Intent(action).setPackage(app.getPackageName());
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                PendingIntent piSender = PendingIntent.getBroadcast(app, sessionId, callbackIntent, flags);
+                session.commit(piSender.getIntentSender());
+            } catch (Throwable t) {
+                if (session != null) {
+                    try { session.abandon(); } catch (Throwable ignored) {}
+                }
+                MAIN.post(() -> fallbackActionViewOrBrowser(app, apkUri, fallbackUrl));
+            }
+        });
+    }
+
+    private static void fallbackActionViewOrBrowser(Context ctx, Uri apkUri, String fallbackUrl) {
         if (apkUri != null) {
             try {
                 Intent i = new Intent(Intent.ACTION_VIEW);
@@ -287,6 +447,15 @@ public final class HerTokUpdater {
             }
         }
         openDownloadUrl(ctx, fallbackUrl);
+    }
+
+    @SuppressWarnings("WrongConstant")
+    private static void registerReceiverCompat(Context app, BroadcastReceiver rx, IntentFilter filter) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            app.registerReceiver(rx, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            app.registerReceiver(rx, filter);
+        }
     }
 
     public static void openDownloadUrl(Context ctx, String url) {
@@ -370,17 +539,12 @@ public final class HerTokUpdater {
 
     private static int parseDigits(String s) {
         if (s == null) return 0;
-        StringBuilder sb = new StringBuilder();
+        int val = 0;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (c >= '0' && c <= '9') sb.append(c);
+            if (c >= '0' && c <= '9') val = val * 10 + (c - '0');
             else break;
         }
-        if (sb.length() == 0) return 0;
-        try {
-            return Integer.parseInt(sb.toString());
-        } catch (Throwable ignored) {
-            return 0;
-        }
+        return val;
     }
 }

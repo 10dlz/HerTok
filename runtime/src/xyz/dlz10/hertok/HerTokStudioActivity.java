@@ -189,11 +189,11 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
 
-        // Single Top App Bar
+        // Single HerStore Top App Bar
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(16), dp(14), dp(16), dp(8));
+        topBar.setPadding(dp(16), dp(14), dp(16), dp(10));
 
         backBtn = makeCircleIconBtn(HerMaxShapes.GlyphDrawable.ICON_BACK, theme.textPrimary, theme.surfaceCard, v -> onBackPressed());
         topBar.addView(backBtn);
@@ -201,18 +201,20 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.setMargins(dp(11), 0, dp(6), 0);
+        tlp.setMargins(dp(12), 0, dp(6), 0);
 
         headerTitle = new TextView(this);
         headerTitle.setTextColor(theme.textPrimary);
-        headerTitle.setTextSize(18.5f);
+        headerTitle.setTextSize(19f);
+        headerTitle.setLetterSpacing(-0.015f);
         headerTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         headerTitle.setSingleLine(true);
         headerTitle.setEllipsize(TextUtils.TruncateAt.END);
 
         headerSub = new TextView(this);
         headerSub.setTextColor(theme.textSecondary);
-        headerSub.setTextSize(12f);
+        headerSub.setTextSize(11f);
+        headerSub.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
         headerSub.setSingleLine(true);
         headerSub.setEllipsize(TextUtils.TruncateAt.END);
 
@@ -220,27 +222,27 @@ public final class HerTokStudioActivity extends Activity {
         titleCol.addView(headerSub);
         topBar.addView(titleCol, tlp);
 
-        // Compact Icon Action Buttons (leave full breathing room for title)
-        FrameLayout codeBtn = makeCircleIconBtn(HerMaxShapes.GlyphDrawable.ICON_TAG, theme.primaryAccent, theme.surfaceElevated,
+        // Compact Icon Action Buttons (HerStore outlined squircles)
+        FrameLayout codeBtn = makeCircleIconBtn(HerMaxShapes.GlyphDrawable.ICON_TAG, theme.primaryAccent, theme.surfaceCard,
                 v -> HerTokBadges.showRedeemCodeDialogPrefilled(this, "", () -> renderStageImmediate(false)));
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(38), dp(38));
         clp.rightMargin = dp(6);
         topBar.addView(codeBtn, clp);
 
-        FrameLayout guideBtn = makeCircleIconBtn(HerMaxShapes.GlyphDrawable.ICON_BOOK, theme.textPrimary, theme.surfaceElevated,
+        FrameLayout guideBtn = makeCircleIconBtn(HerMaxShapes.GlyphDrawable.ICON_BOOK, theme.textPrimary, theme.surfaceCard,
                 v -> openTutorial(0));
-        topBar.addView(guideBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        topBar.addView(guideBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
         outer.addView(topBar);
 
-        // Pixel Pill Search Bar
+        // HerStore Outlined Search Bar
         searchWrap = new LinearLayout(this);
         searchWrap.setOrientation(LinearLayout.HORIZONTAL);
         searchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        searchWrap.setPadding(dp(16), dp(6), dp(10), dp(6));
-        searchWrap.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, cardStroke(), dp(26)));
+        searchWrap.setPadding(dp(14), dp(6), dp(10), dp(6));
+        searchWrap.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, cardStroke(), dp(16)));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.setMargins(dp(16), dp(4), dp(16), dp(12));
+        slp.setMargins(dp(16), dp(2), dp(16), dp(12));
 
         ImageView searchIcon = new ImageView(this);
         searchIcon.setImageDrawable(new HerMaxShapes.GlyphDrawable(
@@ -318,7 +320,7 @@ public final class HerTokStudioActivity extends Activity {
     }
 
     private int cardStroke() {
-        return HerTokConfig.isTotalGlass() ? theme.strokeSubtle : 0;
+        return theme.strokeSubtle;
     }
 
     private void restyleKeepingScroll() {
@@ -458,20 +460,20 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(13), dp(12), dp(13));
-        row.setBackground(HerMaxShapes.rippleSquircle(Color.TRANSPARENT, theme.primaryContainer, 0, dp(22)));
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(HerMaxShapes.rippleSquircle(Color.TRANSPARENT, theme.primaryContainer, 0, dp(18)));
 
         FrameLayout emblem = new FrameLayout(this);
-        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.catBg(catIndex), 0, true));
+        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.catBg(catIndex), theme.strokeSubtle, false));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, theme.catFg(catIndex)));
         emblem.addView(iv, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        row.addView(emblem, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        row.addView(emblem, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        mlp.leftMargin = dp(14);
+        mlp.leftMargin = dp(13);
         mlp.rightMargin = dp(8);
 
         TextView tTv = new TextView(this);
@@ -484,7 +486,7 @@ public final class HerTokStudioActivity extends Activity {
         TextView dTv = new TextView(this);
         dTv.setText(subtitle);
         dTv.setTextColor(theme.textSecondary);
-        dTv.setTextSize(12.5f);
+        dTv.setTextSize(12.2f);
         dTv.setMaxLines(2);
         dTv.setEllipsize(TextUtils.TruncateAt.END);
         dTv.setPadding(0, dp(2), 0, 0);
@@ -509,7 +511,7 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(4), dp(6), dp(4), dp(6));
-        box.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, cardStroke(), dp(26)));
+        box.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, cardStroke(), dp(22)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(14);
@@ -519,11 +521,12 @@ public final class HerTokStudioActivity extends Activity {
 
     private void addSectionHeaderLabel(String title) {
         TextView lbl = new TextView(this);
-        lbl.setText(title);
-        lbl.setTextColor(theme.primaryAccent);
-        lbl.setTextSize(13f);
-        lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        lbl.setPadding(dp(8), dp(4), dp(8), dp(8));
+        lbl.setText(title.toUpperCase(Locale.ROOT));
+        lbl.setTextColor(theme.textSecondary);
+        lbl.setTextSize(10.5f);
+        lbl.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        lbl.setLetterSpacing(0.08f);
+        lbl.setPadding(dp(6), dp(4), dp(8), dp(7));
         stageHost.addView(lbl);
     }
 
@@ -531,7 +534,7 @@ public final class HerTokStudioActivity extends Activity {
         View line = new View(this);
         line.setBackgroundColor(theme.dividerColor);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(0.75f)));
-        lp.leftMargin = dp(66);
+        lp.leftMargin = dp(69);
         lp.rightMargin = dp(14);
         box.addView(line, lp);
     }
@@ -540,20 +543,20 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(13), dp(12), dp(13));
-        row.setBackground(HerMaxShapes.rippleSquircle(Color.TRANSPARENT, theme.primaryContainer, 0, dp(22)));
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(HerMaxShapes.rippleSquircle(Color.TRANSPARENT, theme.primaryContainer, 0, dp(18)));
 
         FrameLayout emblem = new FrameLayout(this);
-        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.catBg(catIndex), 0, true));
+        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.catBg(catIndex), theme.strokeSubtle, false));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, theme.catFg(catIndex)));
         emblem.addView(iv, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-        row.addView(emblem, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        row.addView(emblem, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        mlp.leftMargin = dp(14);
+        mlp.leftMargin = dp(13);
         mlp.rightMargin = dp(8);
 
         TextView tTv = new TextView(this);
@@ -566,7 +569,7 @@ public final class HerTokStudioActivity extends Activity {
         TextView dTv = new TextView(this);
         dTv.setText(subtitle);
         dTv.setTextColor(theme.textSecondary);
-        dTv.setTextSize(12.5f);
+        dTv.setTextSize(12.2f);
         dTv.setMaxLines(2);
         dTv.setEllipsize(TextUtils.TruncateAt.END);
         dTv.setPadding(0, dp(2), 0, 0);
@@ -587,17 +590,36 @@ public final class HerTokStudioActivity extends Activity {
         parent.addView(row);
     }
 
-    // ---- Expressive Material You Hero Card (Pixel Settings Inspired) ----
+    // ---- HerStore Studio Hero Card (.detail-hero-card style) ----
 
     private LinearLayout buildHeroCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(16), dp(16), dp(14));
-        card.setBackground(HerMaxShapes.squircleCard(theme.heroBg, 0, dp(28)));
+        card.setPadding(dp(16), dp(14), dp(16), dp(16));
+        card.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                this, theme.heroBg, theme.primaryAccent, theme.secondarySoft, theme.strokeSubtle, dp(24)));
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = dp(12);
+        clp.bottomMargin = dp(14);
         card.setLayoutParams(clp);
+
+        // Top eyebrow row (matches HerStore detail-hero-card badge strip)
+        LinearLayout eyebrowRow = new LinearLayout(this);
+        eyebrowRow.setOrientation(LinearLayout.HORIZONTAL);
+        eyebrowRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams ewlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ewlp.bottomMargin = dp(12);
+
+        TextView verPill = makeHeroMetaChip("HERTOK STUDIO · V" + HerTokUpdater.CURRENT_VERSION, true);
+        eyebrowRow.addView(verPill);
+        View spacer = new View(this);
+        eyebrowRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView regPill = makeHeroMetaChip(
+                theme.name.toUpperCase(Locale.ROOT) + " · " + HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT),
+                false);
+        eyebrowRow.addView(regPill);
+        card.addView(eyebrowRow, ewlp);
 
         HerTokBadges.AccountSnapshot me = HerTokBadges.resolveCurrentAccount();
         String uid = me != null && !me.uid.isEmpty() ? me.uid : HerTokConfig.getCurUid();
@@ -614,17 +636,14 @@ public final class HerTokStudioActivity extends Activity {
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         FrameLayout avWrap = new FrameLayout(this);
-        int avSize = dp(54);
+        int avSize = dp(56);
         FrameLayout avInner = new FrameLayout(this);
-        GradientDrawable avBg = new GradientDrawable();
-        avBg.setShape(GradientDrawable.OVAL);
-        avBg.setColor(theme.heroButtonBg);
-        avInner.setBackground(avBg);
+        avInner.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.heroButtonBg, theme.strokeSubtle, false));
 
         TextView avLetter = new TextView(this);
         String firstChar = nick.isEmpty() ? "H" : nick.substring(0, 1).toUpperCase(Locale.ROOT);
         avLetter.setText(firstChar);
-        avLetter.setTextSize(20f);
+        avLetter.setTextSize(21f);
         avLetter.setTextColor(theme.heroButtonText);
         avLetter.setGravity(Gravity.CENTER);
         avLetter.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -649,7 +668,8 @@ public final class HerTokStudioActivity extends Activity {
 
         TextView nameTv = new TextView(this);
         nameTv.setText(nick);
-        nameTv.setTextSize(17.5f);
+        nameTv.setTextSize(18f);
+        nameTv.setLetterSpacing(-0.01f);
         applyFontPreview(nameTv, HerTokConfig.getProfNickFont());
         nameTv.setTextColor(theme.heroTextPrimary);
         nameTv.setSingleLine(true);
@@ -695,13 +715,33 @@ public final class HerTokStudioActivity extends Activity {
         topRow.addView(infoCol, ilp);
         card.addView(topRow);
 
-        // Sleek Action Pills Row inside Hero Banner
+        // HerStore 4-column Detail Stats Strip (.detail-stats)
+        LinearLayout statsBar = new LinearLayout(this);
+        statsBar.setOrientation(LinearLayout.HORIZONTAL);
+        statsBar.setGravity(Gravity.CENTER_VERTICAL);
+        statsBar.setPadding(dp(6), dp(9), dp(6), dp(9));
+        statsBar.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.strokeSubtle, dp(16)));
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sblp.topMargin = dp(12);
+
+        int bCnt = owned != null ? owned.size() : 0;
+        addHeroStatCell(statsBar, "ЗНАЧКИ", String.valueOf(bCnt));
+        addHeroStatDivider(statsBar);
+        addHeroStatCell(statsBar, "СКРЫТО", String.valueOf(parseHiddenRules().size()));
+        addHeroStatDivider(statsBar);
+        addHeroStatCell(statsBar, "ФИЛЬТРЫ", String.valueOf(countActiveFeedFilters()));
+        addHeroStatDivider(statsBar);
+        addHeroStatCell(statsBar, "РЕГИОН", HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT));
+        card.addView(statsBar, sblp);
+
+        // HerStore Action Row (Primary + Outlined + Icon Tile)
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER_VERTICAL);
         actions.setPadding(0, dp(12), 0, 0);
 
-        TextView pubBtn = makeHeroPill("Сохранить", true, v -> publishStyle());
+        TextView pubBtn = makeHeroPill("Сохранить стиль", true, v -> publishStyle());
         LinearLayout.LayoutParams alp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         alp1.rightMargin = dp(8);
         actions.addView(pubBtn, alp1);
@@ -713,11 +753,11 @@ public final class HerTokStudioActivity extends Activity {
         actions.addView(editBtn, alp2);
 
         FrameLayout syncBtn = new FrameLayout(this);
-        int sSz = dp(38);
+        int sSz = dp(40);
         syncBtn.setBackground(HerMaxShapes.rippleSquircle(
-                (theme.heroButtonBg & 0x00FFFFFF) | 0x26000000, theme.heroButtonBg, 0, sSz / 2f));
+                theme.surfaceCard, theme.primaryContainer, theme.strokeSubtle, dp(14)));
         ImageView syncIco = new ImageView(this);
-        syncIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_REFRESH, theme.heroTextPrimary));
+        syncIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_REFRESH, theme.textPrimary));
         syncBtn.addView(syncIco, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
         HerMotion.touch(syncBtn);
         syncBtn.setOnClickListener(v -> {
@@ -734,23 +774,65 @@ public final class HerTokStudioActivity extends Activity {
         return card;
     }
 
+    private TextView makeHeroMetaChip(String label, boolean accent) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextSize(10f);
+        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tv.setLetterSpacing(0.05f);
+        tv.setTextColor(accent ? theme.primaryAccent : theme.textSecondary);
+        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
+        tv.setBackground(HerMaxShapes.squircleCard(
+                accent ? theme.primaryContainer : theme.surfaceCard,
+                theme.strokeSubtle,
+                dp(8)));
+        return tv;
+    }
+
+    private void addHeroStatCell(LinearLayout row, String label, String value) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView lTv = new TextView(this);
+        lTv.setText(label);
+        lTv.setTextSize(9.5f);
+        lTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        lTv.setLetterSpacing(0.06f);
+        lTv.setTextColor(theme.textSecondary);
+        TextView vTv = new TextView(this);
+        vTv.setText(value);
+        vTv.setTextSize(14f);
+        vTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        vTv.setTextColor(theme.textPrimary);
+        vTv.setPadding(0, dp(2), 0, 0);
+        cell.addView(lTv);
+        cell.addView(vTv);
+        row.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    private void addHeroStatDivider(LinearLayout row) {
+        View div = new View(this);
+        div.setBackgroundColor(theme.dividerColor);
+        row.addView(div, new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(24)));
+    }
+
     private TextView makeHeroPill(String label, boolean filled, View.OnClickListener click) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setGravity(Gravity.CENTER);
-        tv.setTextSize(12.5f);
+        tv.setTextSize(13f);
         tv.setSingleLine(true);
         tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         if (filled) {
             tv.setTextColor(theme.heroButtonText);
-            tv.setBackground(HerMaxShapes.rippleSquircle(theme.heroButtonBg, theme.primaryContainer, 0, dp(19)));
+            tv.setBackground(HerMaxShapes.rippleSquircle(theme.heroButtonBg, theme.primaryContainer, 0, dp(14)));
         } else {
-            tv.setTextColor(theme.heroTextPrimary);
+            tv.setTextColor(theme.textPrimary);
             tv.setBackground(HerMaxShapes.rippleSquircle(
-                    (theme.heroButtonBg & 0x00FFFFFF) | 0x24000000, theme.heroButtonBg, 0, dp(19)));
+                    theme.surfaceCard, theme.primaryContainer, theme.strokeSubtle, dp(14)));
         }
-        tv.setPadding(dp(10), dp(9), dp(10), dp(9));
+        tv.setPadding(dp(12), dp(10), dp(12), dp(10));
         HerMotion.touch(tv);
         tv.setOnClickListener(v -> {
             HerMotion.hapticTick(v);
@@ -783,12 +865,12 @@ public final class HerTokStudioActivity extends Activity {
 
     /** Expressive Wallpaper & Style swatch selector with System You + live mini preview. */
     private LinearLayout buildThemeSwatchPreviewCard() {
-        LinearLayout card = makeGroupCard("Быстрый выбор палитры", "System You берёт цвет обоев Android 12+ · Мгновенное превью");
+        LinearLayout card = makeGroupCard("Быстрый выбор палитры", "HerStore Сайт · System You берёт цвет обоев Android 12+");
 
         int sysColor = HerTokTheme.getSystemAccentPreview(this);
-        String[] keys = {"system", "pixel", "blossom", "ocean", "emerald", "lavender", "violet", "amber", "mono"};
-        String[] labels = {"System", "Lime", "Blossom", "Ocean", "Sage", "Lavender", "Violet", "Gold", "Mono"};
-        int[] swatches = {sysColor, 0xFFC8E86B, 0xFFF2B8B5, 0xFF8CC4FF, 0xFF80DFBA, 0xFFD0BCFF, 0xFFB89DF8, 0xFFF4C56A, 0xFFE3E5EA};
+        String[] keys = {"herstore", "system", "pixel", "blossom", "ocean", "emerald", "lavender", "violet", "amber", "mono"};
+        String[] labels = {"HerStore", "System", "Lime", "Blossom", "Ocean", "Sage", "Lavender", "Violet", "Gold", "Mono"};
+        int[] swatches = {theme.isDark ? 0xFFF3B1CE : 0xFF955476, sysColor, 0xFFC8E86B, 0xFFF2B8B5, 0xFF8CC4FF, 0xFF80DFBA, 0xFFD0BCFF, 0xFFB89DF8, 0xFFF4C56A, 0xFFE3E5EA};
         String cur = HerTokConfig.getThemePreset();
 
         HorizontalScrollView hsv = new HorizontalScrollView(this);
@@ -808,14 +890,15 @@ public final class HerTokStudioActivity extends Activity {
             item.setBackground(HerMaxShapes.rippleSquircle(
                     sel ? theme.primaryContainer : theme.surfaceElevated,
                     theme.primaryContainer,
-                    sel ? theme.primaryAccent : 0,
-                    dp(18)));
+                    sel ? theme.primaryAccent : theme.strokeSubtle,
+                    dp(16)));
 
             View circle = new View(this);
             GradientDrawable gd = new GradientDrawable();
-            gd.setShape(GradientDrawable.OVAL);
+            gd.setShape(GradientDrawable.RECTANGLE);
+            gd.setCornerRadius(dp(11));
             gd.setColor(swatches[i]);
-            gd.setStroke(dp(2), sel ? theme.textPrimary : 0x33FFFFFF);
+            gd.setStroke(dp(1.5f), sel ? theme.textPrimary : theme.strokeSubtle);
             circle.setBackground(gd);
             item.addView(circle, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
@@ -827,7 +910,7 @@ public final class HerTokStudioActivity extends Activity {
             lbl.setPadding(0, dp(5), 0, 0);
             item.addView(lbl);
 
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(74), ViewGroup.LayoutParams.WRAP_CONTENT);
             ilp.rightMargin = dp(8);
             HerMotion.touch(item);
             item.setOnClickListener(v -> {
@@ -842,12 +925,12 @@ public final class HerTokStudioActivity extends Activity {
         hsv.addView(row);
         card.addView(hsv);
 
-        // Live Material You 3 Mini Preview strip inside Theme card
+        // Live HerStore Mini Preview strip inside Theme card
         LinearLayout previewBox = new LinearLayout(this);
         previewBox.setOrientation(LinearLayout.HORIZONTAL);
         previewBox.setGravity(Gravity.CENTER_VERTICAL);
         previewBox.setPadding(dp(12), dp(10), dp(12), dp(10));
-        previewBox.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, dp(18)));
+        previewBox.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, dp(16)));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         plp.topMargin = dp(10);
@@ -857,7 +940,7 @@ public final class HerTokStudioActivity extends Activity {
         pBadge.setTextSize(11.5f);
         pBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         pBadge.setTextColor(theme.heroTextPrimary);
-        pBadge.setBackground(HerMaxShapes.squircleCard(theme.heroBg, 0, dp(14)));
+        pBadge.setBackground(HerMaxShapes.squircleCard(theme.heroBg, theme.strokeSubtle, dp(10)));
         pBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
         previewBox.addView(pBadge);
 
@@ -1455,6 +1538,10 @@ public final class HerTokStudioActivity extends Activity {
         cards.add(ctrlCard);
 
         LinearLayout dlCard = makeGroupCard("Загрузки, ссылки и комментарии", "Без водяного знака и трекеров");
+        addSwitch(dlCard, collector, "Загрузки", "Выбор качества, MP3 и кадра при скачивании",
+                "При нажатии на «Сохранить» показывает выбор разрешения 1080p/720p, звук и слайдшоу",
+                HerTokConfig.KEY_DL_CHOOSER, HerTokConfig.isDlChooserEnabled(), "качество выбор звук mp3 окно модалка", null);
+        addDivider(dlCard);
         addSwitch(dlCard, collector, "Загрузки", "Видео без водяного знака", "", HerTokConfig.KEY_WATERMARK_FREE, HerTokConfig.isWatermarkFree(), "водяной знак видео", null);
         addDivider(dlCard);
         addSwitch(dlCard, collector, "Загрузки", "Разблокировать скачивание закрытых видео", "", HerTokConfig.KEY_UNLOCK_DOWNLOADS, HerTokConfig.isUnlockDownloads(), "скачивание запрет", null);
@@ -2617,7 +2704,7 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16), dp(14), dp(16), dp(12));
-        card.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, cardStroke(), dp(24)));
+        card.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, cardStroke(), dp(22)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
@@ -2627,13 +2714,14 @@ public final class HerTokStudioActivity extends Activity {
         t.setText(title);
         t.setTextColor(theme.textPrimary);
         t.setTextSize(15.5f);
+        t.setLetterSpacing(-0.01f);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
 
         TextView s = new TextView(this);
         s.setText(subtitle);
         s.setTextColor(theme.textSecondary);
         s.setTextSize(12f);
-        s.setPadding(0, dp(2), 0, dp(6));
+        s.setPadding(0, dp(2), 0, dp(7));
 
         card.addView(t);
         card.addView(s);
@@ -2839,7 +2927,7 @@ public final class HerTokStudioActivity extends Activity {
 
     private FrameLayout makeEmblemCircle(int iconType, int fg, int bg) {
         FrameLayout emblem = new FrameLayout(this);
-        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(bg, 0, true));
+        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(bg, theme.strokeSubtle, false));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, fg));
         emblem.addView(iv, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
@@ -2850,7 +2938,7 @@ public final class HerTokStudioActivity extends Activity {
         FrameLayout fl = new FrameLayout(this);
         int sz = dp(40);
         fl.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
-        fl.setBackground(HerMaxShapes.rippleSquircle(bgCol, theme.primaryContainer, cardStroke(), sz / 2f));
+        fl.setBackground(HerMaxShapes.rippleSquircle(bgCol, theme.primaryContainer, cardStroke(), dp(14)));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, color));
         fl.addView(iv, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
@@ -2868,11 +2956,11 @@ public final class HerTokStudioActivity extends Activity {
         tv.setGravity(Gravity.CENTER);
         tv.setTextSize(13.5f);
         tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        tv.setTextColor(primary ? theme.onPrimaryAccent : theme.primaryAccent);
+        tv.setTextColor(primary ? theme.onPrimaryAccent : theme.textPrimary);
         tv.setPadding(dp(14), dp(11), dp(14), dp(11));
         tv.setBackground(HerMaxShapes.rippleSquircle(
-                primary ? theme.primaryAccent : theme.primaryContainer,
-                theme.secondarySoft, 0, dp(18)));
+                primary ? theme.primaryAccent : theme.surfaceElevated,
+                theme.primaryContainer, primary ? 0 : theme.strokeSubtle, dp(14)));
         HerMotion.touch(tv);
         tv.setOnClickListener(v -> {
             HerMotion.hapticTick(v);
@@ -2928,13 +3016,14 @@ public final class HerTokStudioActivity extends Activity {
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.HORIZONTAL);
         inner.setGravity(Gravity.CENTER_VERTICAL);
-        inner.setPadding(dp(16), dp(10), dp(12), dp(10));
-        fl.setBackground(HerMaxShapes.squircleCard(theme.heroBg, 0, dp(22)));
+        inner.setPadding(dp(16), dp(11), dp(12), dp(11));
+        fl.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                this, theme.surfaceCard, theme.primaryAccent, theme.secondarySoft, theme.strokeSubtle, dp(20)));
         fl.setElevation(dp(8));
 
         TextView msg = new TextView(this);
         msg.setText("Есть изменения — нужен перезапуск");
-        msg.setTextColor(theme.heroTextPrimary);
+        msg.setTextColor(theme.textPrimary);
         msg.setTextSize(13f);
         msg.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         inner.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
