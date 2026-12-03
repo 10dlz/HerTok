@@ -297,6 +297,46 @@ public final class HerGlassEngine {
         canvas.drawRoundRect(RIM_RECT, Math.max(0f, r - 0.8f), Math.max(0f, r - 0.8f), RIM_PAINT);
     }
 
+    /** Отрисовывает увеличенный оптический фон видео внутри подвижной линзы Liquid Glass. */
+    public static void drawMagnifiedBackdrop(
+            Canvas canvas,
+            RectF dockBounds,
+            RectF lensBounds,
+            float lensCornerRadius,
+            float expandFactor) {
+        if (canvas == null || dockBounds == null || lensBounds == null || expandFactor <= 0.01f) return;
+        Bitmap sample = (sPlayerActive && !HerTokConfig.isWeakPhoneMode()) ? sBackdropSample : null;
+        if (sample == null || sample.isRecycled()) return;
+        try {
+            if (sCachedShader == null || sLastShaderBmp != sample) {
+                sCachedShader = new BitmapShader(sample, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                sLastShaderBmp = sample;
+            }
+            float srcTop = sample.getHeight() * 0.65f;
+            float srcH = Math.max(1f, sample.getHeight() - srcTop);
+            float baseSx = dockBounds.width() / Math.max(1f, sample.getWidth());
+            float baseSy = dockBounds.height() / srcH;
+            float zoom = 1f + 0.18f * Math.min(1.2f, expandFactor);
+            float cx = lensBounds.centerX();
+            float cy = lensBounds.centerY();
+
+            SHADER_MATRIX.setScale(baseSx, baseSy);
+            SHADER_MATRIX.postTranslate(dockBounds.left, dockBounds.top - srcTop * baseSy);
+            SHADER_MATRIX.postScale(zoom, zoom, cx, cy);
+            sCachedShader.setLocalMatrix(SHADER_MATRIX);
+
+            FILL_PAINT.setStyle(Paint.Style.FILL);
+            FILL_PAINT.setShader(sCachedShader);
+            FILL_PAINT.setAlpha(Math.min(200, Math.round(145f * Math.min(1f, expandFactor))));
+            canvas.drawRoundRect(lensBounds, lensCornerRadius, lensCornerRadius, FILL_PAINT);
+            FILL_PAINT.setShader(null);
+            FILL_PAINT.setAlpha(255);
+        } catch (Throwable ignored) {
+            FILL_PAINT.setShader(null);
+            FILL_PAINT.setAlpha(255);
+        }
+    }
+
     // ---- Total Glass UI Styler ("Сделать всё стеклянным") ----
 
     public static void applyTotalGlass(Activity activity) {
