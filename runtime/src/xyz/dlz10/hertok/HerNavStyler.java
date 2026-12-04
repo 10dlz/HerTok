@@ -366,10 +366,26 @@ public final class HerNavStyler {
     private static List<TabSlot> collectTabSlots(ViewGroup bar) {
         List<TabSlot> out = new ArrayList<>();
         int n = bar.getChildCount();
+        java.util.Set<Integer> usedKinds = new java.util.HashSet<>();
+        int[] default5 = new int[]{TAB_HOME, TAB_FRIENDS, TAB_CREATE, TAB_INBOX, TAB_PROFILE};
         for (int i = 0; i < n; i++) {
             View ch = bar.getChildAt(i);
             if (ch instanceof LiquidDockOverlay) continue;
             int kind = classifyTab(ch, i, n);
+            // Ironclad deduplication: never allow two identical tabs (e.g. 2 Profiles) in the dock!
+            if (usedKinds.contains(kind)) {
+                if (n == 5 && !usedKinds.contains(default5[i])) {
+                    kind = default5[i];
+                } else {
+                    for (int cand : default5) {
+                        if (!usedKinds.contains(cand)) {
+                            kind = cand;
+                            break;
+                        }
+                    }
+                }
+            }
+            usedKinds.add(kind);
             String label = labelForKind(kind, extractLabel(ch));
             TabSlot slot = new TabSlot(ch, kind, label, i);
             detectBadge(ch, slot, 0);

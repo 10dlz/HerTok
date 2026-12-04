@@ -331,9 +331,64 @@ public final class HerTokStreaks {
         HerTokConfig.setString(HerTokConfig.KEY_STREAK_STICKER_JSON, sticker.toJson());
     }
 
+    public interface StickersCallback {
+        void onLoaded(List<UserSticker> stickers);
+    }
+
+    /**
+     * Triggers TikTok 48.0.3's BasicStickerRepository (X.18X8) to fetch user's
+     * favorites and added sticker sets from API/DB, polls briefly until populated,
+     * and invokes callback on main thread.
+     */
+    public static void refreshStickersAsync(boolean forceRemote, StickersCallback cb) {
+        EXEC.execute(() -> {
+            List<UserSticker> loaded = refreshStickersBlocking(forceRemote, 4500L);
+            if (cb != null) {
+                MAIN.post(() -> cb.onLoaded(loaded));
+            }
+        });
+    }
+
+    public static List<UserSticker> refreshStickersBlocking(boolean forceRemote, long maxWaitMs) {
+        try {
+            Object api = resolveStickerApi();
+            Object store = api != null ? resolveStickerStore(api) : null;
+            if (store != null) {
+                triggerRepoRefresh(store, forceRemote);
+            }
+        } catch (Throwable ignored) {
+        }
+        List<UserSticker> list = loadUserStickers();
+        long deadline = System.currentTimeMillis() + Math.max(0L, maxWaitMs);
+        while (list.isEmpty() && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(450L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            list = loadUserStickers();
+        }
+        return list;
+    }
+
+    private static void triggerRepoRefresh(Object store, boolean force) {
+        if (store == null) return;
+        try {
+            Method mFav = store.getClass().getMethod("refreshFavouriteStickers", boolean.class, boolean.class, String.class);
+            mFav.invoke(store, Boolean.TRUE, Boolean.valueOf(force), "chat");
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method mSets = store.getClass().getMethod("refreshAddedStickerSets", boolean.class, boolean.class, String.class);
+            mSets.invoke(store, Boolean.TRUE, Boolean.valueOf(force), "chat");
+        } catch (Throwable ignored) {
+        }
+    }
+
     /**
      * Reads the user's real TikTok stickers (favorites, recents, and sticker sets)
-     * from IMStickerApi's live sticker store (X.18X8).
+     * from IMStickerApi -> LX/18Y6.LJIJJLI() -> LX/18X8 (BasicStickerRepository).
      */
     public static List<UserSticker> loadUserStickers() {
         Map<String, UserSticker> out = new LinkedHashMap<>();
@@ -342,28 +397,66 @@ public final class HerTokStreaks {
             if (api != null) {
                 Object store = resolveStickerStore(api);
                 if (store != null) {
-                    // 1. Favorites (X.18X8.LJIIIZ -> StateFlow -> .LIZ() -> List<StickerItem>)
-                    Object favFlow = readFieldObj(store, "LJIIIZ");
-                    Object favWrap = invokeNoArg(favFlow, "getValue");
-                    Object favList = invokeNoArg(favWrap, "LIZ");
+                    // 1. Favorites: X.18X8.LJIIJ (getFavouriteStickersFlow -> StateFlow<LX/0Hii<List<StickerItem>>>)
+                    Object favFlow = invokeNoArg(store, "getFavouriteStickersFlow");
+                    if (favFlow == null) favFlow = readFieldObj(store, "LJIIJ");
+                    Object favList = unwrapFlowList(favFlow);
                     collectStickerItems(favList, "Избранное", out);
 
-                    // 2. Recents (X.18X8.LJI -> .LIZ -> StateFlow -> List<StickerItem>)
+                    // 2. Recents: X.18X8.LJI (LX/0fvg -> LIZ: StateFlow<List<StickerItem>>)
                     Object recHolder = readFieldObj(store, "LJI");
-                    Object recFlow = readFieldObj(recHolder, "LIZ");
-                    Object recList = invokeNoArg(recFlow, "getValue");
-                    if (!(recList instanceof List<?>)) recList = invokeNoArg(recHolder, "getValue");
-                    collectStickerItems(recList, "Недавние", out);
+                    if (recHolder != null) {
+                        Object recFlow = readFieldObj(recHolder, "LIZ");
+                        Object recList = unwrapFlowList(recFlow != null ? recFlow : recHolder);
+                        collectStickerItems(recList, "Недавние", out);
+                    }
 
-                    // 3. Sticker Sets (X.18X8.LJIIL, LJIILIIL, LJIILJJIL, LJIILL: Map<Long, List<SetSticker>>)
+                    // 3. Sticker Sets: X.18X8.LJIIL (Map<Long, StateFlow<LX/0Hii<List<SetSticker>>>>)
+                    //    + LJIILIIL, LJIILJJIL, LJIILL (Map<..., List<SetSticker>>)
                     for (String mapField : new String[]{"LJIIL", "LJIILIIL", "LJIILJJIL", "LJIILL"}) {
                         Object mObj = readFieldObj(store, mapField);
                         if (mObj instanceof Map<?, ?>) {
                             for (Map.Entry<?, ?> e : ((Map<?, ?>) mObj).entrySet()) {
                                 Object v = e.getValue();
-                                if (v instanceof List<?>) {
-                                    collectSetStickers((List<?>) v, "Набор", out);
+                                Object listObj = (v instanceof List<?>) ? v : unwrapFlowList(v);
+                                if (listObj instanceof List<?>) {
+                                    collectSetStickers((List<?>) listObj, "Набор", out);
                                 }
+                            }
+                        }
+                    }
+
+                    // 4. If user has added sticker sets in LJIIIZ (getAddedStickerSetsFlow) whose items aren't fetched yet,
+                    //    trigger refreshSetStickers(setIds, "chat") and also read any inline stickers.
+                    Object setsFlow = invokeNoArg(store, "getAddedStickerSetsFlow");
+                    if (setsFlow == null) setsFlow = readFieldObj(store, "LJIIIZ");
+                    Object setsList = unwrapFlowList(setsFlow);
+                    if (setsList instanceof List<?> && !((List<?>) setsList).isEmpty()) {
+                        List<Long> missingSetIds = new ArrayList<>();
+                        for (Object info : (List<?>) setsList) {
+                            if (info == null) continue;
+                            long sid = invokeLong(info, "getSetId", 0L);
+                            if (sid <= 0L) sid = invokeLong(info, "getId", 0L);
+                            if (sid > 0L) {
+                                Object sf = null;
+                                try {
+                                    Method gsf = store.getClass().getMethod("getSetStickersFlow", long.class);
+                                    sf = gsf.invoke(store, sid);
+                                } catch (Throwable ignored) {
+                                }
+                                Object sl = unwrapFlowList(sf);
+                                if (sl instanceof List<?> && !((List<?>) sl).isEmpty()) {
+                                    collectSetStickers((List<?>) sl, "Набор", out);
+                                } else {
+                                    missingSetIds.add(sid);
+                                }
+                            }
+                        }
+                        if (!missingSetIds.isEmpty()) {
+                            try {
+                                Method mRef = store.getClass().getMethod("refreshSetStickers", List.class, String.class);
+                                mRef.invoke(store, missingSetIds, "chat");
+                            } catch (Throwable ignored) {
                             }
                         }
                     }
@@ -383,6 +476,35 @@ public final class HerTokStreaks {
         return new ArrayList<>(out.values());
     }
 
+    private static Object unwrapFlowList(Object obj) {
+        Object cur = obj;
+        for (int step = 0; cur != null && step < 4; step++) {
+            if (cur instanceof List<?>) return cur;
+            Object next = invokeNoArg(cur, "getValue");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
+            next = invokeNoArg(cur, "LIZ");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
+            next = readFieldObj(cur, "_state");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
+            next = readFieldObj(cur, "LIZ");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
+            break;
+        }
+        return (cur instanceof List<?>) ? cur : null;
+    }
+
     private static Object resolveStickerApi() {
         try {
             Class<?> apiCls = Class.forName("com.ss.android.ugc.aweme.im.sticker.api.IMStickerApi");
@@ -397,19 +519,27 @@ public final class HerTokStreaks {
     }
 
     private static Object resolveStickerStore(Object api) {
-        try {
-            Object storeSvc = invokeNoArg(api, "getImStickerStoreService");
-            if (storeSvc != null) {
-                Object cache = invokeNoArg(storeSvc, "LJJIZ");
-                if (cache != null) return cache;
-            }
-        } catch (Throwable ignored) {
-        }
+        // Primary in TikTok 48.0.3: IMStickerApi.getImStickerMessageService() -> LX/18Y6.LJIJJLI() -> LX/18X8
         try {
             Object msgSvc = invokeNoArg(api, "getImStickerMessageService");
             if (msgSvc != null) {
                 Object cache = invokeNoArg(msgSvc, "LJIJJLI");
                 if (cache != null) return cache;
+                cache = readFieldObj(msgSvc, "LIZIZ");
+                if (cache != null) return cache;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object storeSvc = invokeNoArg(api, "getImStickerStoreService");
+            if (storeSvc != null) {
+                for (Method m : storeSvc.getClass().getMethods()) {
+                    if (m.getParameterTypes().length == 0
+                            && m.getReturnType().getName().endsWith("18X8")) {
+                        Object cache = m.invoke(storeSvc);
+                        if (cache != null) return cache;
+                    }
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -530,30 +660,34 @@ public final class HerTokStreaks {
                 if (convs != null) {
                     for (Object conv : convs) {
                         if (conv == null) continue;
-                        if (!invokeBool(conv, "isSingleChat", false)) continue;
+                        boolean isSingle = invokeBool(conv, "isSingleChat", false);
+                        boolean isGroup = invokeBool(conv, "isGroupChat", false);
+                        if (!isSingle && !isGroup) continue;
                         String cid = invokeStr(conv, "getConversationId");
                         if (cid.isEmpty()) continue;
 
                         String peerUid = "";
                         String peerSecUid = "";
                         String alias = "";
-                        try {
-                            Object membersObj = invokeNoArg(conv, "getSingleChatMembers");
-                            if (membersObj instanceof List<?>) {
-                                for (Object m : (List<?>) membersObj) {
-                                    if (m == null) continue;
-                                    long uidVal = invokeLong(m, "getUid", 0L);
-                                    if (uidVal > 0L && uidVal != myUid) {
-                                        peerUid = String.valueOf(uidVal);
-                                        peerSecUid = invokeStr(m, "getSecUid");
-                                        alias = invokeStr(m, "getAlias");
-                                        break;
+                        if (isSingle) {
+                            try {
+                                Object membersObj = invokeNoArg(conv, "getSingleChatMembers");
+                                if (membersObj instanceof List<?>) {
+                                    for (Object m : (List<?>) membersObj) {
+                                        if (m == null) continue;
+                                        long uidVal = invokeLong(m, "getUid", 0L);
+                                        if (uidVal > 0L && uidVal != myUid) {
+                                            peerUid = String.valueOf(uidVal);
+                                            peerSecUid = invokeStr(m, "getSecUid");
+                                            alias = invokeStr(m, "getAlias");
+                                            break;
+                                        }
                                     }
                                 }
+                            } catch (Throwable ignored) {
                             }
-                        } catch (Throwable ignored) {
+                            if (peerUid.isEmpty()) peerUid = extractPeerUidFromConvId(cid, myUid);
                         }
-                        if (peerUid.isEmpty()) peerUid = extractPeerUidFromConvId(cid, myUid);
 
                         String coreName = "";
                         try {
@@ -565,7 +699,8 @@ public final class HerTokStreaks {
                         String handle = !peerUid.isEmpty() ? nullToEmpty(HerTokBadges.lookupHandleByUid(peerUid)) : "";
                         String display = !alias.isEmpty() ? alias
                                 : (!coreName.isEmpty() ? coreName
-                                : (handle.isEmpty() ? ("ID " + peerUid) : "@" + handle));
+                                : (!handle.isEmpty() ? ("@" + handle)
+                                : (!peerUid.isEmpty() ? ("ID " + peerUid) : ("Чат " + cid))));
                         StreakSnapshot snap = CACHE.get(cid);
                         int count = snap != null ? snap.count : 0;
                         long left = snap != null ? snap.hoursLeft() : -1L;
@@ -921,6 +1056,10 @@ public final class HerTokStreaks {
         // Primary path: send user's selected TikTok sticker via IMStickerApi (X.18Y6)
         if (HerTokConfig.isStreakUseSticker()) {
             UserSticker st = getSelectedSticker();
+            if (st == null || st.rawObject == null) {
+                refreshStickersBlocking(false, 2800L);
+                st = getSelectedSticker();
+            }
             if (st != null && st.rawObject != null) {
                 SendResult sr = sendNativeStickerBlocking(targetConvId, st);
                 if (sr.ok) return sr;
@@ -955,10 +1094,17 @@ public final class HerTokStreaks {
                 return null;
             });
 
+            // CRITICAL: TikTok 48.0.3 LX/18Y6.LJIJ & LJIIJ dereference both Map params (new LinkedHashMap(map) / map.get(...))!
+            // Passing null throws NullPointerException — always pass mutable non-null HashMaps!
+            java.util.Map<String, String> extMap = new java.util.HashMap<>();
+            extMap.put("enter_from", "chat");
+            extMap.put("enter_method", "click_sticker");
+            java.util.Map<String, String> localExtMap = new java.util.HashMap<>();
+
             Method targetMethod = null;
             Object[] invokeArgs = null;
             if ("item".equals(sticker.kind)) {
-                // X.18Y6.LJIJ(Context, X.0E6W, Map, X.18Y8, StickerItem, ..., String convId, ..., boolean)
+                // X.18Y6.LJIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, StickerItem, X.0a2G, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
                 for (Method m : msgSvc.getClass().getMethods()) {
                     if (!"LJIJ".equals(m.getName())) continue;
                     Class<?>[] pts = m.getParameterTypes();
@@ -966,13 +1112,13 @@ public final class HerTokStreaks {
                         targetMethod = m;
                         invokeArgs = new Object[]{
                             ctx, cbProxy, null, enterProxy, sticker.rawObject,
-                            null, null, null, convId, null, null, null, Boolean.FALSE
+                            null, null, null, convId, extMap, localExtMap, null, Boolean.FALSE
                         };
                         break;
                     }
                 }
             } else {
-                // X.18Y6.LJIIJ(Context, X.0E6W, Map, X.18Y8, SetSticker, ..., String convId, ..., boolean)
+                // X.18Y6.LJIIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, SetSticker, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
                 for (Method m : msgSvc.getClass().getMethods()) {
                     if (!"LJIIJ".equals(m.getName())) continue;
                     Class<?>[] pts = m.getParameterTypes();
@@ -980,7 +1126,7 @@ public final class HerTokStreaks {
                         targetMethod = m;
                         invokeArgs = new Object[]{
                             ctx, cbProxy, null, enterProxy, sticker.rawObject,
-                            null, null, convId, null, null, null, Boolean.FALSE
+                            null, null, convId, extMap, localExtMap, null, Boolean.FALSE
                         };
                         break;
                     }
@@ -1002,17 +1148,21 @@ public final class HerTokStreaks {
             String err = errRef.get();
             return new SendResult(false, err.isEmpty() ? "Не удалось доставить стикер" : err);
         } catch (Throwable t) {
-            return new SendResult(false, "Ошибка стикера: " + t.getClass().getSimpleName());
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            return new SendResult(false, "Ошибка стикера: " + cause.getClass().getSimpleName());
         }
     }
 
     private static SendResult sendNativeTextBlocking(String convId, String peerUid, String text) {
         try {
             Class<?> nypCls = Class.forName("X.0NYP");
-            Object nypInstance = nypCls.getField("LIZ").get(null);
-            Class<?> nyqCls = Class.forName("X.0NYQ");
-            Method createSender = nyqCls.getMethod("LIZ", nypCls);
-            Object sender = createSender.invoke(null, nypInstance);
+            Object nyqInstance = nypCls.getField("LIZ").get(null);
+            if (nyqInstance == null) {
+                return new SendResult(false, "X.0NYP.LIZ недоступен");
+            }
+            Class<?> nyqCls = nyqInstance.getClass();
+            Method createSender = nyqCls.getMethod("LIZ", nyqCls);
+            Object sender = createSender.invoke(null, nyqInstance);
             if (sender == null) {
                 return new SendResult(false, "MessageSender недоступен");
             }
@@ -1032,11 +1182,28 @@ public final class HerTokStreaks {
                 return new SendResult(false, "Пустой получатель");
             }
 
-            // Attach BaseContent (X.0EtH)
-            Class<?> etH = Class.forName("X.0EtH");
-            sender.getClass().getMethod("LJFF", etH).invoke(sender, content);
+            // Attach BaseContent (LX/0EtH) dynamically via matching LJFF(param) method
+            boolean attached = false;
+            for (Method m : sender.getClass().getMethods()) {
+                if ("LJFF".equals(m.getName()) && m.getParameterTypes().length == 1
+                        && m.getParameterTypes()[0].isInstance(content)) {
+                    m.invoke(sender, content);
+                    attached = true;
+                    break;
+                }
+            }
+            if (!attached) {
+                return new SendResult(false, "Метод LJFF не принял TextContent");
+            }
             try {
                 sender.getClass().getMethod("LJIIL", String.class).invoke(sender, "chat");
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.util.Map<String, String> ext = new java.util.HashMap<>();
+                ext.put("enter_from", "chat");
+                ext.put("enter_method", "input_box");
+                sender.getClass().getMethod("LJIIZILJ", Map.class).invoke(sender, ext);
             } catch (Throwable ignored) {
             }
 
@@ -1059,7 +1226,8 @@ public final class HerTokStreaks {
             String err = errRef.get();
             return new SendResult(false, err.isEmpty() ? "Не доставлено сервером" : err);
         } catch (Throwable t) {
-            return new SendResult(false, "Ошибка IM: " + t.getClass().getSimpleName());
+            Throwable cause = t.getCause() != null ? t.getCause() : t;
+            return new SendResult(false, "Ошибка IM: " + cause.getClass().getSimpleName());
         }
     }
 

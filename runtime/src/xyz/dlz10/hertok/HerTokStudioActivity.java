@@ -896,109 +896,124 @@ public final class HerTokStudioActivity extends Activity {
             stickerCard.setPadding(Math.round(14 * d), Math.round(14 * d), Math.round(14 * d), Math.round(14 * d));
             body.addView(stickerCard);
 
-            final Runnable populateStickers = new Runnable() {
-                @Override
-                public void run() {
-                    stickerCard.removeAllViews();
-                    List<HerTokStreaks.UserSticker> stickers = HerTokStreaks.loadUserStickers();
-                    HerTokStreaks.UserSticker selected = HerTokStreaks.getSelectedSticker();
+            final boolean[] autoSynced = {false};
+            final Runnable[] populateRef = new Runnable[1];
+            populateRef[0] = () -> {
+                stickerCard.removeAllViews();
+                List<HerTokStreaks.UserSticker> stickers = HerTokStreaks.loadUserStickers();
+                HerTokStreaks.UserSticker selected = HerTokStreaks.getSelectedSticker();
 
-                    LinearLayout topRow = new LinearLayout(ctx);
-                    topRow.setOrientation(LinearLayout.HORIZONTAL);
-                    topRow.setGravity(Gravity.CENTER_VERTICAL);
-                    TextView stTitle = new TextView(ctx);
-                    stTitle.setText(stickers.isEmpty()
-                            ? "Стикеры ещё не загружены"
-                            : ("Найдено твоих стикеров: " + stickers.size()));
-                    stTitle.setTextColor(theme.textPrimary);
-                    stTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                    stTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                    topRow.addView(stTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout topRow = new LinearLayout(ctx);
+                topRow.setOrientation(LinearLayout.HORIZONTAL);
+                topRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView stTitle = new TextView(ctx);
+                stTitle.setText(stickers.isEmpty()
+                        ? (autoSynced[0] ? "Стикеры не найдены в аккаунте" : "Загружаем твои стикеры из TikTok...")
+                        : ("Найдено твоих стикеров: " + stickers.size()));
+                stTitle.setTextColor(theme.textPrimary);
+                stTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                stTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                topRow.addView(stTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                    TextView refBtn = HerMaxSheet.makePillBtn(ctx, theme, "Обновить", 0, v -> run());
-                    refBtn.setTextSize(11.5f);
-                    refBtn.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
-                    topRow.addView(refBtn);
-                    stickerCard.addView(topRow);
+                TextView refBtn = HerMaxSheet.makePillBtn(ctx, theme, "Обновить", 0, v -> {
+                    stTitle.setText("Обновляем стикеры...");
+                    HerTokStreaks.refreshStickersAsync(true, refreshed -> {
+                        autoSynced[0] = true;
+                        populateRef[0].run();
+                        chatPreview.update(HerTokStreaks.getSelectedSticker(), true);
+                    });
+                });
+                refBtn.setTextSize(11.5f);
+                refBtn.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+                topRow.addView(refBtn);
+                stickerCard.addView(topRow);
 
-                    if (stickers.isEmpty()) {
-                        TextView empty = new TextView(ctx);
-                        empty.setText("Открой любой диалог в ЛС TikTok и нажми на иконку стикеров один раз — после этого все твои избранные и недавние стикеры сразу появятся здесь.");
-                        empty.setTextColor(theme.textSecondary);
-                        empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-                        empty.setPadding(0, Math.round(8 * d), 0, Math.round(4 * d));
-                        stickerCard.addView(empty);
-                        return;
-                    }
-
-                    HorizontalScrollView hsv = new HorizontalScrollView(ctx);
-                    hsv.setHorizontalScrollBarEnabled(false);
-                    LinearLayout grid = new LinearLayout(ctx);
-                    grid.setOrientation(LinearLayout.HORIZONTAL);
-                    grid.setPadding(0, Math.round(10 * d), 0, Math.round(2 * d));
-
-                    final List<LinearLayout> cells = new ArrayList<>();
-                    for (int i = 0; i < stickers.size(); i++) {
-                        final HerTokStreaks.UserSticker st = stickers.get(i);
-                        boolean active = selected != null && st.key.equals(selected.key);
-
-                        LinearLayout cell = new LinearLayout(ctx);
-                        cell.setOrientation(LinearLayout.VERTICAL);
-                        cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                        cell.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
-                        cell.setBackground(HerMaxShapes.rippleRounded(
-                                active ? theme.primaryContainer : theme.surfaceElevated,
-                                theme.ripple, 0, 0f, 18 * d));
-
-                        FrameLayout imgBox = new FrameLayout(ctx);
-                        ImageView iv = new ImageView(ctx);
-                        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                        TextView fb = new TextView(ctx);
-                        fb.setGravity(Gravity.CENTER);
-                        fb.setTextSize(11f);
-                        fb.setTextColor(theme.textSecondary);
-                        fb.setText(st.title.isEmpty() ? "Стикер" : st.title);
-                        imgBox.addView(iv, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
-                        imgBox.addView(fb, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
-                        if (!st.thumbUrl.isEmpty()) {
-                            HerTokStreaks.loadBitmapInto(st.thumbUrl, iv, fb, st.title);
-                        } else {
-                            iv.setVisibility(View.GONE);
-                        }
-                        cell.addView(imgBox, new LinearLayout.LayoutParams(Math.round(64 * d), Math.round(64 * d)));
-
-                        TextView tag = new TextView(ctx);
-                        tag.setText(st.sourceTag);
-                        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
-                        tag.setTextColor(active ? theme.onPrimaryContainer : theme.textSecondary);
-                        tag.setPadding(0, Math.round(4 * d), 0, 0);
-                        cell.addView(tag);
-
-                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                                Math.round(82 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
-                        clp.rightMargin = Math.round(8 * d);
-                        cells.add(cell);
-                        final int idx = i;
-                        cell.setOnClickListener(v -> {
-                            HerMotion.hapticTick(v);
-                            HerMotion.selectBounce(cell);
-                            HerTokStreaks.selectSticker(st);
-                            chatPreview.update(st, true);
-                            for (int j = 0; j < cells.size(); j++) {
-                                boolean sel = (j == idx);
-                                cells.get(j).setBackground(HerMaxShapes.rippleRounded(
-                                        sel ? theme.primaryContainer : theme.surfaceElevated,
-                                        theme.ripple, 0, 0f, 18 * d));
-                            }
-                            Toast.makeText(ctx, "Выбран стикер: " + st.title, Toast.LENGTH_SHORT).show();
+                if (stickers.isEmpty()) {
+                    TextView empty = new TextView(ctx);
+                    empty.setText(autoSynced[0]
+                            ? "Избранные стикеры и наборы не найдены. Добавь любой стикер в избранное в чате TikTok и нажми «Обновить»."
+                            : "Синхронизируем избранные стикеры и наборы через IMStickerApi...");
+                    empty.setTextColor(theme.textSecondary);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                    empty.setPadding(0, Math.round(8 * d), 0, Math.round(4 * d));
+                    stickerCard.addView(empty);
+                    if (!autoSynced[0]) {
+                        autoSynced[0] = true;
+                        HerTokStreaks.refreshStickersAsync(true, refreshed -> {
+                            populateRef[0].run();
+                            chatPreview.update(HerTokStreaks.getSelectedSticker(), true);
                         });
-                        grid.addView(cell, clp);
                     }
-                    hsv.addView(grid);
-                    stickerCard.addView(hsv);
+                    return;
                 }
+
+                HorizontalScrollView hsv = new HorizontalScrollView(ctx);
+                hsv.setHorizontalScrollBarEnabled(false);
+                LinearLayout grid = new LinearLayout(ctx);
+                grid.setOrientation(LinearLayout.HORIZONTAL);
+                grid.setPadding(0, Math.round(10 * d), 0, Math.round(2 * d));
+
+                final List<LinearLayout> cells = new ArrayList<>();
+                for (int i = 0; i < stickers.size(); i++) {
+                    final HerTokStreaks.UserSticker st = stickers.get(i);
+                    boolean active = selected != null && st.key.equals(selected.key);
+
+                    LinearLayout cell = new LinearLayout(ctx);
+                    cell.setOrientation(LinearLayout.VERTICAL);
+                    cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                    cell.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
+                    cell.setBackground(HerMaxShapes.rippleRounded(
+                            active ? theme.primaryContainer : theme.surfaceElevated,
+                            theme.ripple, 0, 0f, 18 * d));
+
+                    FrameLayout imgBox = new FrameLayout(ctx);
+                    ImageView iv = new ImageView(ctx);
+                    iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    TextView fb = new TextView(ctx);
+                    fb.setGravity(Gravity.CENTER);
+                    fb.setTextSize(11f);
+                    fb.setTextColor(theme.textSecondary);
+                    fb.setText(st.title.isEmpty() ? "Стикер" : st.title);
+                    imgBox.addView(iv, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
+                    imgBox.addView(fb, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
+                    if (!st.thumbUrl.isEmpty()) {
+                        HerTokStreaks.loadBitmapInto(st.thumbUrl, iv, fb, st.title);
+                    } else {
+                        iv.setVisibility(View.GONE);
+                    }
+                    cell.addView(imgBox, new LinearLayout.LayoutParams(Math.round(64 * d), Math.round(64 * d)));
+
+                    TextView tag = new TextView(ctx);
+                    tag.setText(st.sourceTag);
+                    tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                    tag.setTextColor(active ? theme.onPrimaryContainer : theme.textSecondary);
+                    tag.setPadding(0, Math.round(4 * d), 0, 0);
+                    cell.addView(tag);
+
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                            Math.round(82 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    clp.rightMargin = Math.round(8 * d);
+                    cells.add(cell);
+                    final int idx = i;
+                    cell.setOnClickListener(v -> {
+                        HerMotion.hapticTick(v);
+                        HerMotion.selectBounce(cell);
+                        HerTokStreaks.selectSticker(st);
+                        chatPreview.update(st, true);
+                        for (int j = 0; j < cells.size(); j++) {
+                            boolean sel = (j == idx);
+                            cells.get(j).setBackground(HerMaxShapes.rippleRounded(
+                                    sel ? theme.primaryContainer : theme.surfaceElevated,
+                                    theme.ripple, 0, 0f, 18 * d));
+                        }
+                        Toast.makeText(ctx, "Выбран стикер: " + st.title, Toast.LENGTH_SHORT).show();
+                    });
+                    grid.addView(cell, clp);
+                }
+                hsv.addView(grid);
+                stickerCard.addView(hsv);
             };
-            populateStickers.run();
+            populateRef[0].run();
 
             // 3. Auto-Streak Settings
             addSectionHeader(body, "Автопродление и доставка");
