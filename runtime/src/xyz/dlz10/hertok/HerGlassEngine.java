@@ -83,6 +83,10 @@ public final class HerGlassEngine {
 
     private HerGlassEngine() {}
 
+    public static Bitmap getBackdropBitmap() {
+        return sBackdropSample;
+    }
+
     public static boolean isInLiveRoom() {
         return sInLiveRoom;
     }
@@ -174,13 +178,30 @@ public final class HerGlassEngine {
         if (cell == null) cell = readFieldOrNull(controller, "LLLILZ");
         if (cell == null) return null;
 
-        Object renderer = readFieldOrNull(cell, "Q3");
-        Object cand = invokeOrNull(renderer, "getVideoView");
+        Object cand = null;
+        // TikTok 48.0.3: PlayerController.LLLLIIL(LX/03kB) directly returns the video View
+        try {
+            for (java.lang.reflect.Method m : controller.getClass().getMethods()) {
+                if ("LLLLIIL".equals(m.getName()) && m.getParameterTypes().length == 1
+                        && m.getParameterTypes()[0].isInstance(cell)) {
+                    cand = m.invoke(controller, cell);
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (!(cand instanceof View)) {
+            Object renderer = readFieldOrNull(cell, "Q3");
+            cand = invokeOrNull(renderer, "getVideoView");
+        }
         if (!(cand instanceof View)) {
             Object player = readFieldOrNull(cell, "V");
             Object holder = invokeOrNull(player, "getSurfaceHolder");
             cand = invokeOrNull(holder, "getView");
             if (!(cand instanceof View)) cand = invokeOrNull(player, "getVideoView");
+        }
+        if (!(cand instanceof View)) {
+            cand = invokeOrNull(cell, "getVideoView");
         }
         if (cand instanceof TextureView) return (TextureView) cand;
         if (cand instanceof ViewGroup) return scanForTextureView((ViewGroup) cand, 0);

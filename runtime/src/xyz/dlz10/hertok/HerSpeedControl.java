@@ -64,6 +64,13 @@ public final class HerSpeedControl {
         return false;
     }
 
+    public static boolean setCurrentSpeed(float speed) {
+        Object ctrl = sLatestController.get();
+        if (ctrl == null) return false;
+        setSpeed(ctrl, speed);
+        return true;
+    }
+
     public static void setSpeed(Object playerController, float speed) {
         if (playerController == null) return;
         try {
@@ -71,12 +78,25 @@ public final class HerSpeedControl {
             if (pm == null) return;
             Method m = sSetSpeedMethod;
             if (m == null || !m.getDeclaringClass().isInstance(pm)) {
-                m = pm.getClass().getMethod("LJJIJL", float.class);
+                m = resolveFloatMethod(pm.getClass(), "LIZ", "LJJIJL", "setSpeed");
                 sSetSpeedMethod = m;
             }
-            m.invoke(pm, speed);
+            if (m != null) {
+                m.invoke(pm, speed);
+            }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static Method resolveFloatMethod(Class<?> cls, String... names) {
+        for (String n : names) {
+            try {
+                Method m = cls.getMethod(n, float.class);
+                if (m.getReturnType() == Void.TYPE) return m;
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     public static boolean seekToPercent(Object playerController, float percent) {

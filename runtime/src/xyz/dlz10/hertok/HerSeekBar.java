@@ -104,7 +104,7 @@ public final class HerSeekBar {
         for (int i = 0; i < vg.getChildCount(); i++) {
             View ch = vg.getChildAt(i);
             String cls = ch.getClass().getName();
-            if (cls.endsWith(".0Gep") || cls.contains("SeekBar")) {
+            if (cls.endsWith(".06Qw") || cls.endsWith(".0Gep") || cls.contains("SeekBar")) {
                 if (ch.getVisibility() != View.VISIBLE) {
                     ch.setVisibility(View.VISIBLE);
                     ch.setAlpha(1f);

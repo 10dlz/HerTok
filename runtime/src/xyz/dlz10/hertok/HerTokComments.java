@@ -76,10 +76,13 @@ public final class HerTokComments {
                 }
             }
             if (HerTokConfig.isCommentCopy()) {
-                Field bodyField = findField(cell.getClass(), "LLJLLL");
-                Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
-                if (bodyObj instanceof TextView) {
-                    ((TextView) bodyObj).setTextIsSelectable(true);
+                for (String fn : new String[]{"LLJLLL", "LLJLIL", "LLLJL"}) {
+                    Field bodyField = findField(cell.getClass(), fn);
+                    Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
+                    if (bodyObj instanceof TextView) {
+                        ((TextView) bodyObj).setTextIsSelectable(true);
+                        break;
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -104,8 +107,26 @@ public final class HerTokComments {
         });
     }
 
+    private static Object resolveCommentObject(Object cell) {
+        Object c = invokeNoArg(cell, "B6");
+        if (c != null && c.getClass().getName().endsWith(".Comment")) return c;
+        c = invokeNoArg(cell, "D6");
+        if (c != null && c.getClass().getName().endsWith(".Comment")) return c;
+        try {
+            for (Method m : cell.getClass().getMethods()) {
+                if (m.getParameterTypes().length == 0
+                        && m.getReturnType().getName().endsWith(".Comment")) {
+                    Object res = m.invoke(cell);
+                    if (res != null) return res;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private static boolean openCommentMenu(View anchor, Object cell, View.OnLongClickListener orig) {
-        Object comment = invokeNoArg(cell, "D6");
+        Object comment = resolveCommentObject(cell);
         if (comment == null) return orig != null && orig.onLongClick(anchor);
 
         String text = strOrEmpty(invokeNoArg(comment, "getText"));
@@ -117,22 +138,26 @@ public final class HerTokComments {
         String stickerUrl = HerTokConfig.isSaveStickers() ? extractStickerUrl(comment) : "";
 
         final List<String> labels = new ArrayList<>();
+        final List<String> subtitles = new ArrayList<>();
         final List<Runnable> actions = new ArrayList<>();
         Context ctx = anchor.getContext();
 
         if (HerTokConfig.isCommentCopy() && !text.isEmpty()) {
             final String copyBody = text;
-            labels.add("Копировать текст комментария");
+            labels.add("Копировать текст");
+            subtitles.add(copyBody.length() > 48 ? copyBody.substring(0, 48) + "…" : copyBody);
             actions.add(() -> copyClip(ctx, "comment", copyBody, "Текст комментария скопирован"));
         }
         if (HerTokConfig.isCommentCopy() && !authorHandle.isEmpty()) {
             final String h = "@" + authorHandle;
-            labels.add("Копировать автора (" + h + ")");
+            labels.add("Копировать автора");
+            subtitles.add(h);
             actions.add(() -> copyClip(ctx, "handle", h, "Скопировано: " + h));
         }
         if (!imageUrls.isEmpty()) {
             final String slug = authorHandle.isEmpty() ? "cmt" : authorHandle;
-            labels.add(imageUrls.size() > 1 ? "Сохранить все фото (" + imageUrls.size() + ")" : "Сохранить фото комментария");
+            labels.add(imageUrls.size() > 1 ? "Сохранить все фото (" + imageUrls.size() + ")" : "Сохранить фото");
+            subtitles.add("Оригинальное качество без сжатия");
             actions.add(() -> {
                 for (String u : imageUrls) {
                     HerTokDownloader.downloadImageAsync(ctx, u, slug, null);
@@ -142,6 +167,7 @@ public final class HerTokComments {
         if (!stickerUrl.isEmpty()) {
             final String slug = (authorHandle.isEmpty() ? "sticker" : authorHandle) + "_stk";
             labels.add("Сохранить стикер");
+            subtitles.add("Скачать в галерею");
             actions.add(() -> HerTokDownloader.downloadImageAsync(ctx, stickerUrl, slug, null));
         }
         if (labels.isEmpty()) {
@@ -149,16 +175,23 @@ public final class HerTokComments {
         }
         if (orig != null) {
             labels.add("Стандартное меню TikTok");
+            subtitles.add("Ответить, пожаловаться и др.");
             actions.add(() -> orig.onLongClick(anchor));
         }
 
         Activity act = unwrapActivity(ctx);
         Context dialogCtx = act != null ? act : ctx;
         try {
-            new AlertDialog.Builder(dialogCtx)
-                    .setTitle("HerTok Комментарий")
-                    .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
-                    .show();
+            HerMaxSheet.showOptionSheet(
+                    dialogCtx,
+                    "Комментарий",
+                    authorHandle.isEmpty() ? null : ("@" + authorHandle),
+                    labels.toArray(new String[0]),
+                    subtitles.toArray(new String[0]),
+                    -1,
+                    which -> {
+                        if (which >= 0 && which < actions.size()) actions.get(which).run();
+                    });
             return true;
         } catch (Throwable ignored) {
             return orig != null && orig.onLongClick(anchor);
@@ -166,14 +199,17 @@ public final class HerTokComments {
     }
 
     private static String findFallbackBodyText(Object cell) {
-        try {
-            Field f = findField(cell.getClass(), "LLJLLL");
-            Object obj = f != null ? f.get(cell) : null;
-            if (obj instanceof TextView) {
-                CharSequence cs = ((TextView) obj).getText();
-                return cs != null ? cs.toString().trim() : "";
+        for (String fn : new String[]{"LLJLLL", "LLJLIL", "LLLJL"}) {
+            try {
+                Field f = findField(cell.getClass(), fn);
+                Object obj = f != null ? f.get(cell) : null;
+                if (obj instanceof TextView) {
+                    CharSequence cs = ((TextView) obj).getText();
+                    String s = cs != null ? cs.toString().trim() : "";
+                    if (!s.isEmpty()) return s;
+                }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         return "";
     }

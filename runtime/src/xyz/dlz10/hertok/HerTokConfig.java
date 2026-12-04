@@ -88,6 +88,8 @@ public final class HerTokConfig {
     public static final String KEY_STREAK_REMIND = "streaks_remind";
     public static final String KEY_STREAK_MSG = "streaks_auto_msg";
     public static final String KEY_STREAK_3DAY_TARGETS = "streaks_3day_json";
+    public static final String KEY_STREAK_USE_STICKER = "streaks_use_sticker";
+    public static final String KEY_STREAK_STICKER_JSON = "streaks_sticker_json";
 
     // App Features
     public static final String KEY_NEW_PROFILE = "flag_new_profile";
@@ -165,6 +167,9 @@ public final class HerTokConfig {
     public static final String KEY_PROF_FRAME = "prof_frame";
     public static final String KEY_PROF_FRAME_COLOR = "prof_frame_color";
     public static final String KEY_PROF_VIBE = "prof_vibe";
+    public static final String KEY_AVATAR_SHAPE = "prof_avatar_shape";
+    public static final String KEY_DOCK_ICON_SIZE = "ui_dock_icon_size";
+    public static final String KEY_PREFER_MAX_QUALITY = "play_prefer_max_quality";
     public static final String KEY_CUR_UID = "cur_uid";
     public static final String KEY_CUR_SEC_UID = "cur_sec_uid";
     public static final String KEY_CUR_HANDLE = "cur_handle";
@@ -301,6 +306,8 @@ public final class HerTokConfig {
     private static volatile boolean sStreakRemind = true;
     private static volatile String sStreakMsg = "+";
     private static volatile String sStreak3DayTargets = "[]";
+    private static volatile boolean sStreakUseSticker = true;
+    private static volatile String sStreakStickerJson = "";
 
     private static volatile boolean sNewProfile = true;
     private static volatile boolean sProfileBanner = true;
@@ -325,7 +332,10 @@ public final class HerTokConfig {
     private static volatile boolean sDockHideOther = false;
     private static volatile boolean sDockLabels = true;
     private static volatile String sDockOrder = "home,friends,create,inbox,profile";
-    private static volatile String sDesignMode = "glass";
+    private static volatile String sDesignMode = "ios_glass";
+    private static volatile int sDockIconSize = 23;
+    private static volatile boolean sPreferMaxQuality = true;
+    private static volatile String sAvatarShape = "circle";
     private static volatile boolean sNavKeepDimmed = false;
     private static volatile boolean sStudioRow = true;
     private static volatile boolean sAccentEnabled = true;
@@ -489,6 +499,8 @@ public final class HerTokConfig {
         }
         sStreak3DayTargets = nonNull(p.getString(KEY_STREAK_3DAY_TARGETS, "[]"));
         if (sStreak3DayTargets.isEmpty()) sStreak3DayTargets = "[]";
+        sStreakUseSticker = p.getBoolean(KEY_STREAK_USE_STICKER, true);
+        sStreakStickerJson = nonNull(p.getString(KEY_STREAK_STICKER_JSON, ""));
 
         sNewProfile = p.getBoolean(KEY_NEW_PROFILE, true);
         sProfileBanner = p.getBoolean(KEY_PROFILE_BANNER, true);
@@ -514,8 +526,12 @@ public final class HerTokConfig {
         sDockLabels = p.getBoolean(KEY_DOCK_LABELS, true);
         sDockOrder = nonNull(p.getString(KEY_DOCK_ORDER, "home,friends,create,inbox,profile"));
         if (sDockOrder.isEmpty()) sDockOrder = "home,friends,create,inbox,profile";
-        String dm = p.getString(KEY_DESIGN_MODE, sNavGlass ? "glass" : "md3");
-        sDesignMode = dm == null || dm.isEmpty() ? "glass" : dm;
+        String dm = p.getString(KEY_DESIGN_MODE, sNavGlass ? "ios_glass" : "md3");
+        sDesignMode = dm == null || dm.isEmpty() || "glass".equals(dm) ? "ios_glass" : dm;
+        sDockIconSize = Math.max(18, Math.min(28, p.getInt(KEY_DOCK_ICON_SIZE, 23)));
+        sPreferMaxQuality = p.getBoolean(KEY_PREFER_MAX_QUALITY, true);
+        sAvatarShape = nonNull(p.getString(KEY_AVATAR_SHAPE, "circle"));
+        if (sAvatarShape.isEmpty()) sAvatarShape = "circle";
         sNavKeepDimmed = p.getBoolean(KEY_NAV_KEEP_DIMMED, false);
         sStudioRow = p.getBoolean(KEY_STUDIO_ROW, true);
         sAccentEnabled = p.getBoolean(KEY_ACCENT_ENABLED, true);
@@ -583,6 +599,20 @@ public final class HerTokConfig {
             p.edit()
                     .putString(KEY_THEME_PRESET, sThemePreset)
                     .putBoolean("ui_v223_herstore_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v23_m3_migrated", false)) {
+            if ("herstore".equals(sThemePreset) || "pixel".equals(sThemePreset)
+                    || sThemePreset == null || sThemePreset.isEmpty()) {
+                sThemePreset = "system";
+            }
+            if ("glass".equals(sDesignMode)) {
+                sDesignMode = "ios_glass";
+            }
+            p.edit()
+                    .putString(KEY_THEME_PRESET, sThemePreset)
+                    .putString(KEY_DESIGN_MODE, sDesignMode)
+                    .putBoolean("ui_v23_m3_migrated", true)
                     .apply();
         }
         sBadgesEnabled = p.getBoolean(KEY_BADGES_ENABLED, true);
@@ -748,6 +778,8 @@ public final class HerTokConfig {
         else if (KEY_DL_TO_DOWNLOADS.equals(key)) sDlToDownloads = value;
         else if (KEY_DL_COPY_META.equals(key)) sDlCopyMeta = value;
         else if (KEY_DL_CHOOSER.equals(key)) sDlChooser = value;
+        else if (KEY_STREAK_USE_STICKER.equals(key)) sStreakUseSticker = value;
+        else if (KEY_PREFER_MAX_QUALITY.equals(key)) sPreferMaxQuality = value;
 
         if (changed && requiresRestart(key)) sPendingRestart = true;
         notifyListeners();
@@ -773,6 +805,7 @@ public final class HerTokConfig {
         else if (KEY_DTAP_SEEK_SEC.equals(key)) sDtapSeekSec = Math.max(3, Math.min(30, value));
         else if (KEY_AUDIO_LIMIT_PCT.equals(key)) sAudioLimitPct = Math.max(25, Math.min(100, value));
         else if (KEY_BREAK_REMINDER_MIN.equals(key)) sBreakReminderMin = Math.max(0, Math.min(180, value));
+        else if (KEY_DOCK_ICON_SIZE.equals(key)) sDockIconSize = Math.max(18, Math.min(28, value));
         notifyListeners();
     }
 
@@ -808,14 +841,18 @@ public final class HerTokConfig {
         else if (KEY_HIDDEN_VIEWS.equals(key)) sHiddenViewsJson = safe.isEmpty() ? "[]" : safe;
         else if (KEY_STREAK_MSG.equals(key)) sStreakMsg = safe.trim().isEmpty() ? "+" : safe.trim();
         else if (KEY_STREAK_3DAY_TARGETS.equals(key)) sStreak3DayTargets = safe.isEmpty() ? "[]" : safe;
+        else if (KEY_STREAK_STICKER_JSON.equals(key)) sStreakStickerJson = safe;
         else if (KEY_PROF_NICK_FONT.equals(key)) sProfNickFont = safe.isEmpty() ? "normal" : safe;
         else if (KEY_PROF_NICK_COLOR.equals(key)) sProfNickColor = safe;
         else if (KEY_PROF_FRAME.equals(key)) sProfFrame = safe.isEmpty() ? "none" : safe;
         else if (KEY_PROF_FRAME_COLOR.equals(key)) sProfFrameColor = safe.isEmpty() ? "theme" : safe;
         else if (KEY_PROF_VIBE.equals(key)) sProfVibe = safe;
+        else if (KEY_AVATAR_SHAPE.equals(key)) sAvatarShape = safe.isEmpty() ? "circle" : safe;
         else if (KEY_DESIGN_MODE.equals(key)) {
-            sDesignMode = safe.isEmpty() ? "glass" : safe;
-            boolean glass = "glass".equalsIgnoreCase(sDesignMode);
+            sDesignMode = safe.isEmpty() ? "ios_glass" : safe;
+            boolean glass = "ios_glass".equalsIgnoreCase(sDesignMode)
+                    || "ios_split".equalsIgnoreCase(sDesignMode)
+                    || "glass".equalsIgnoreCase(sDesignMode);
             sNavGlass = glass;
             if (sPrefs != null) sPrefs.edit().putBoolean(KEY_NAV_GLASS, glass).apply();
         } else if (KEY_BLACKLIST.equals(key)) setBlacklistInternal(safe);
@@ -914,6 +951,10 @@ public final class HerTokConfig {
         return sFrozenRegionCarrier != null ? sFrozenRegionCarrier : sRegionCarrier;
     }
 
+    public static boolean isPendingRestart() {
+        return sPendingRestart;
+    }
+
     public static boolean isAdBlockEnabled() { ensureInit(); return sAdBlock; }
     public static boolean isHideLive() { ensureInit(); return sHideLive; }
     public static boolean isHidePhotos() { ensureInit(); return sHidePhotos; }
@@ -970,6 +1011,8 @@ public final class HerTokConfig {
     public static boolean isStreakRemind() { ensureInit(); return sStreakRemind; }
     public static String getStreakMsg() { ensureInit(); return sStreakMsg; }
     public static String getStreak3DayTargetsJson() { ensureInit(); return sStreak3DayTargets; }
+    public static boolean isStreakUseSticker() { ensureInit(); return sStreakUseSticker; }
+    public static String getStreakStickerJson() { ensureInit(); return sStreakStickerJson; }
 
     public static boolean isNewProfile() { ensureInit(); return sNewProfile; }
     public static boolean isProfileBanner() { ensureInit(); return sProfileBanner; }
@@ -1041,6 +1084,9 @@ public final class HerTokConfig {
     public static String getProfFrame() { ensureInit(); return sProfFrame; }
     public static String getProfFrameColor() { ensureInit(); return sProfFrameColor; }
     public static String getProfVibe() { ensureInit(); return sProfVibe; }
+    public static String getAvatarShape() { ensureInit(); return sAvatarShape; }
+    public static int getDockIconSizeDp() { ensureInit(); return sDockIconSize; }
+    public static boolean isPreferMaxQuality() { ensureInit(); return sPreferMaxQuality; }
 
     public static String getCurUid() { ensureInit(); return sCurUid; }
     public static String getCurSecUid() { ensureInit(); return sCurSecUid; }
@@ -1049,19 +1095,30 @@ public final class HerTokConfig {
     public static String getCurAvatar() { ensureInit(); return sCurAvatar; }
 
     public static void addHiddenViewRule(String key, String label) {
+        upsertViewRule(key, label, true, 100, 100, 0, 0);
+    }
+
+    public static void upsertViewRule(
+            String key, String label, boolean hide, int alphaPct, int scalePct, int txDp, int tyDp) {
         if (key == null || key.trim().isEmpty()) return;
         ensureInit();
         try {
             JSONArray arr = new JSONArray(sHiddenViewsJson);
+            JSONArray out = new JSONArray();
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
-                if (o != null && key.equals(o.optString("k"))) return;
+                if (o != null && !key.equals(o.optString("k"))) out.put(o);
             }
             JSONObject item = new JSONObject();
             item.put("k", key);
             item.put("l", label == null ? key : label);
-            arr.put(item);
-            setString(KEY_HIDDEN_VIEWS, arr.toString());
+            item.put("hide", hide);
+            item.put("a", Math.max(5, Math.min(100, alphaPct)));
+            item.put("s", Math.max(40, Math.min(160, scalePct)));
+            item.put("tx", Math.max(-160, Math.min(160, txDp)));
+            item.put("ty", Math.max(-160, Math.min(160, tyDp)));
+            out.put(item);
+            setString(KEY_HIDDEN_VIEWS, out.toString());
         } catch (Throwable ignored) {
             setString(KEY_HIDDEN_VIEWS, "[]");
         }

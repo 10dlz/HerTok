@@ -5,6 +5,7 @@ package xyz.dlz10.hertok;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -156,24 +157,24 @@ public final class HerMaxSheet {
         return row;
     }
 
-    public static TextView makePillBtn(Activity act, HerTokTheme theme, String label, int style, View.OnClickListener click) {
+    public static TextView makePillBtn(Context act, HerTokTheme theme, String label, int style, View.OnClickListener click) {
         float d = act.getResources().getDisplayMetrics().density;
         TextView btn = new TextView(act);
         btn.setText(label);
         btn.setGravity(Gravity.CENTER);
         btn.setTextSize(13.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        btn.setPadding(Math.round(16 * d), Math.round(11 * d), Math.round(16 * d), Math.round(11 * d));
-        float btnRadius = 14 * d;
+        btn.setPadding(Math.round(18 * d), Math.round(12 * d), Math.round(18 * d), Math.round(12 * d));
+        float btnRadius = 999f;
         if (style == 1) {
             btn.setTextColor(theme.onPrimaryAccent);
             btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryAccent, theme.secondarySoft, 0, btnRadius));
         } else if (style == 2) {
             btn.setTextColor(theme.textPrimary);
-            btn.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, btnRadius));
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, 0, btnRadius));
         } else {
-            btn.setTextColor(theme.primaryAccent);
-            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryContainer, theme.secondarySoft, theme.strokeSubtle, btnRadius));
+            btn.setTextColor(theme.onPrimaryContainer);
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryContainer, theme.secondarySoft, 0, btnRadius));
         }
         HerMotion.touch(btn);
         btn.setOnClickListener(v -> {
@@ -267,6 +268,29 @@ public final class HerMaxSheet {
                 primaryLabel, onPrimary == null ? null : v -> onPrimary.run(),
                 secondaryLabel, onSecondary == null ? null : v -> onSecondary.run(),
                 null, null);
+    }
+
+    public static Dialog showOptionSheet(
+            Context ctx,
+            String title,
+            String subtitle,
+            String[] itemTitles,
+            String[] itemSubs,
+            int activeIdx,
+            OnPickListener onPick) {
+        Activity act = null;
+        Context c = ctx;
+        while (c instanceof android.content.ContextWrapper) {
+            if (c instanceof Activity) {
+                act = (Activity) c;
+                break;
+            }
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        if (act == null) act = HerTokProvider.getTopActivity();
+        if (act == null || act.isFinishing()) return null;
+        return showBottomListSheet(act, HerTokTheme.resolve(act), title, subtitle, null,
+                itemTitles, itemSubs, activeIdx, onPick);
     }
 
     public static Dialog showBottomListSheet(

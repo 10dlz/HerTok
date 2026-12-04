@@ -1072,4 +1072,27 @@ public final class HerTokHooks {
         }
         return resId == 0x7f1140b9 ? "\u041e\u0442\u0432\u0435\u0442\u0438\u0442\u044c" : "OK";
     }
+
+    // ---- Stage 6 Material You Avatar Shapes & Native Settings Tab ----
+
+    public static boolean shouldRoundAvatarAsCircle() {
+        return HerAvatarShapes.shouldRoundAsCircle();
+    }
+
+    public static void drawAvatarCircle(
+            Canvas canvas, float cx, float cy, float radius, Paint paint) {
+        HerAvatarShapes.drawAvatarCircle(canvas, cx, cy, radius, paint);
+    }
+
+    public static int clipAvatarCanvas(View view, Canvas canvas) {
+        return HerAvatarShapes.clipAvatarCanvas(view, canvas);
+    }
+
+    public static void restoreAvatarCanvas(Canvas canvas, int saveCount) {
+        HerAvatarShapes.restoreAvatarCanvas(canvas, saveCount);
+    }
+
+    public static View wrapSettingsView(Object fragment, View composeView) {
+        return HerTokEntryRow.wrapSettingsView(fragment, composeView);
+    }
 }

@@ -4,127 +4,284 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
-import android.content.Intent;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Плавающая карточка-вход в HerTok Studio внутри экрана настроек TikTok (`SettingContainerActivity`).
+ * Embeds a clean, native Material You 3 Expressive "Настройки HerTok" tab directly inside
+ * TikTok's Settings screen (`SettingsComposeRvmpFragment.onCreateView`).
+ *
+ * Completely removes the old bottom floating plate — zero bottom overlay banners!
  */
 public final class HerTokEntryRow {
-    private static final String TAG_ENTRY_BANNER = "hertok_studio_entry_banner";
+    private static final int TAG_LEGACY_ROW = 0x7F108851;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private HerTokEntryRow() {}
 
-    public static void attachIfEnabled(Activity activity) {
-        if (activity == null) return;
-        View root = activity.findViewById(android.R.id.content);
-        if (!(root instanceof ViewGroup)) return;
-        ViewGroup content = (ViewGroup) root;
+    /**
+     * Bytecode-hooked wrapper for `SettingsComposeRvmpFragment.onCreateView`.
+     * Adds a sleek top segmented tab bar (`TikTok` | `Настройки HerTok`) directly
+     * inside TikTok Settings — tapping `Настройки HerTok` switches smoothly into the
+     * full Material You 3 HerTok Settings Hub without leaving the Settings screen!
+     */
+    public static View wrapSettingsView(Object fragment, View composeView) {
+        if (composeView == null || !HerTokConfig.isStudioRowEnabled()) return composeView;
+        try {
+            Context ctx = composeView.getContext();
+            Activity act = unwrapActivity(ctx);
+            Context uiCtx = act != null ? act : ctx;
+            HerTokTheme theme = HerTokTheme.resolve(uiCtx);
+            float d = uiCtx.getResources().getDisplayMetrics().density;
 
-        View existing = content.findViewWithTag(TAG_ENTRY_BANNER);
-        if (!HerTokConfig.isStudioRowEnabled()) {
-            if (existing != null) content.removeView(existing);
-            return;
-        }
-        if (existing != null) {
-            return;
-        }
+            LinearLayout root = new LinearLayout(uiCtx);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(theme.bgCanvas);
 
-        content.post(() -> {
-            if (activity.isFinishing() || activity.isDestroyed()) return;
-            if (content.findViewWithTag(TAG_ENTRY_BANNER) != null) return;
-            View card = buildBannerCard(activity);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            int side = HerMaxShapes.dp(activity, 16);
-            int bottom = HerMaxShapes.dp(activity, 20);
-            lp.setMargins(side, 0, side, bottom);
-            content.addView(card, lp);
-        });
+            // Prevent double status-bar padding by handling top inset once on our root wrapper
+            composeView.setFitsSystemWindows(false);
+
+            // Clean Material You 3 Expressive top tab bar container
+            LinearLayout tabHeader = new LinearLayout(uiCtx);
+            tabHeader.setOrientation(LinearLayout.VERTICAL);
+            tabHeader.setBackgroundColor(theme.bgCanvas);
+            int topPadBase = Math.round(10 * d);
+            int sidePad = Math.round(16 * d);
+            int botPad = Math.round(8 * d);
+            tabHeader.setPadding(sidePad, topPadBase + getStatusBarHeight(uiCtx), sidePad, botPad);
+
+            if (Build.VERSION.SDK_INT >= 20) {
+                root.setOnApplyWindowInsetsListener((v, insets) -> {
+                    int st = insets.getSystemWindowInsetTop();
+                    if (st > 0) {
+                        tabHeader.setPadding(sidePad, st + Math.round(8 * d), sidePad, botPad);
+                    }
+                    // Consume top inset so TikTok's ComposeView doesn't add a duplicate status-bar gap
+                    return insets.replaceSystemWindowInsets(
+                            insets.getSystemWindowInsetLeft(),
+                            0,
+                            insets.getSystemWindowInsetRight(),
+                            insets.getSystemWindowInsetBottom());
+                });
+            }
+
+            // Segmented pill switcher: [ Настройки TikTok | Настройки HerTok ]
+            LinearLayout segPill = new LinearLayout(uiCtx);
+            segPill.setOrientation(LinearLayout.HORIZONTAL);
+            segPill.setGravity(Gravity.CENTER_VERTICAL);
+            segPill.setBackground(HerMaxShapes.pill(theme.surfaceElevated, 0, 0f));
+            int segPad = Math.round(4 * d);
+            segPill.setPadding(segPad, segPad, segPad, segPad);
+
+            TextView tabTikTok = buildTabButton(uiCtx, "TikTok", true, theme, d);
+            TextView tabHerTok = buildTabButton(uiCtx, "Настройки HerTok", false, theme, d);
+
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                    0, Math.round(38 * d), 1f);
+            segPill.addView(tabTikTok, tLp);
+            segPill.addView(tabHerTok, tLp);
+            tabHeader.addView(segPill, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(tabHeader, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            // Content container swapping seamlessly between TikTok Settings and Embedded HerTok Settings
+            FrameLayout contentHost = new FrameLayout(uiCtx);
+            contentHost.addView(composeView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            FrameLayout hertokPane = new FrameLayout(uiCtx);
+            hertokPane.setVisibility(View.GONE);
+            hertokPane.setBackgroundColor(theme.bgCanvas);
+            contentHost.addView(hertokPane, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            root.addView(contentHost, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            final boolean[] hertokBuilt = {false};
+            final boolean[] onHerTok = {false};
+
+            Runnable showTikTok = () -> {
+                if (!onHerTok[0]) return;
+                onHerTok[0] = false;
+                styleTabButton(tabTikTok, true, theme);
+                styleTabButton(tabHerTok, false, theme);
+                hertokPane.setVisibility(View.GONE);
+                composeView.setVisibility(View.VISIBLE);
+                composeView.setAlpha(0f);
+                composeView.animate().alpha(1f).setDuration(180L).start();
+            };
+
+            Runnable showHerTok = () -> {
+                if (onHerTok[0]) return;
+                onHerTok[0] = true;
+                styleTabButton(tabTikTok, false, theme);
+                styleTabButton(tabHerTok, true, theme);
+                if (!hertokBuilt[0]) {
+                    hertokBuilt[0] = true;
+                    try {
+                        View embedded = HerTokStudioActivity.buildEmbeddedSettingsView(uiCtx, showTikTok);
+                        hertokPane.addView(embedded, new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    } catch (Throwable ignored) {
+                        HerTokStudioActivity.launch(uiCtx);
+                        showTikTok.run();
+                        return;
+                    }
+                }
+                composeView.setVisibility(View.GONE);
+                hertokPane.setVisibility(View.VISIBLE);
+                hertokPane.setAlpha(0f);
+                hertokPane.setTranslationX(16 * d);
+                hertokPane.animate().alpha(1f).translationX(0f).setDuration(220L).start();
+            };
+
+            tabTikTok.setOnClickListener(v -> {
+                if (HerTokConfig.isHapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                showTikTok.run();
+            });
+            tabHerTok.setOnClickListener(v -> {
+                if (HerTokConfig.isHapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                showHerTok.run();
+            });
+
+            return root;
+        } catch (Throwable ignored) {
+            return composeView;
+        }
     }
 
-    private static View buildBannerCard(Activity activity) {
+    private static TextView buildTabButton(
+            Context ctx, String label, boolean selected, HerTokTheme theme, float d) {
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setGravity(Gravity.CENTER);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        tv.setSingleLine(true);
+        styleTabButton(tv, selected, theme);
+        return tv;
+    }
+
+    private static void styleTabButton(TextView tv, boolean selected, HerTokTheme theme) {
+        if (selected) {
+            tv.setTextColor(theme.onPrimaryContainer);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            tv.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+        } else {
+            tv.setTextColor(theme.textSecondary);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setBackground(null);
+        }
+    }
+
+    /**
+     * Kept for ActivityLifecycle compatibility — NO floating bottom plate is ever added!
+     * For legacy (non-Compose) Settings activities only, inserts a native top row if needed.
+     */
+    public static void attachIfEnabled(Activity activity) {
+        onActivityResumed(activity);
+    }
+
+    public static void onActivityResumed(Activity activity) {
+        if (activity == null || !HerTokConfig.isStudioRowEnabled()) return;
+        String cls = activity.getClass().getName();
+        if (cls.contains("HerTokStudio")) return;
+        // SettingContainerActivity hosts SettingsComposeRvmpFragment (handled cleanly by wrapSettingsView!)
+        if (cls.contains("SettingContainerActivity")) return;
+        if (!cls.contains("SettingNewVersionActivity")) return;
+        MAIN.postDelayed(() -> injectLegacySettingsRow(activity), 220L);
+    }
+
+    private static void injectLegacySettingsRow(Activity activity) {
+        if (activity == null || activity.isFinishing()) return;
+        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+        if (!(decor instanceof ViewGroup)) return;
+        if (decor.findViewWithTag(TAG_LEGACY_ROW) != null) return;
+        LinearLayout targetList = findScrollLinearLayout((ViewGroup) decor, 0);
+        if (targetList == null) return;
+
         HerTokTheme theme = HerTokTheme.resolve(activity);
+        float d = activity.getResources().getDisplayMetrics().density;
         LinearLayout row = new LinearLayout(activity);
-        row.setTag(TAG_ENTRY_BANNER);
+        row.setTag(TAG_LEGACY_ROW);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        int padH = HerMaxShapes.dp(activity, 14);
-        int padV = HerMaxShapes.dp(activity, 12);
-        row.setPadding(padH, padV, padH, padV);
-        row.setElevation(HerMaxShapes.dpf(activity, 5));
-        row.setBackground(HerMaxShapes.herStoreHeroDrawable(
-                activity, theme.heroBg, theme.primaryAccent, theme.secondarySoft,
-                theme.strokeSubtle, HerMaxShapes.dpf(activity, 22)));
+        row.setBackground(HerMaxShapes.rippleRounded(theme.primaryContainer, theme.ripple, 0, 0f, 20 * d));
+        row.setPadding(Math.round(16 * d), Math.round(14 * d), Math.round(16 * d), Math.round(14 * d));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.setMargins(Math.round(16 * d), Math.round(8 * d), Math.round(16 * d), Math.round(8 * d));
 
-        // Left shaped squircle emblem badge (matching HerStore app icon tiles)
-        FrameLayout badgeWrap = new FrameLayout(activity);
-        badgeWrap.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.heroButtonBg, theme.strokeSubtle, false));
-        ImageView icon = new ImageView(activity);
-        icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_TUNE, theme.heroButtonText));
-        int icoPad = HerMaxShapes.dp(activity, 9);
-        icon.setPadding(icoPad, icoPad, icoPad, icoPad);
-        badgeWrap.addView(icon, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        int badgeSize = HerMaxShapes.dp(activity, 42);
-        row.addView(badgeWrap, new LinearLayout.LayoutParams(badgeSize, badgeSize));
-
-        LinearLayout textCol = new LinearLayout(activity);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textLp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        textLp.setMarginStart(HerMaxShapes.dp(activity, 12));
-
+        LinearLayout txtCol = new LinearLayout(activity);
+        txtCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(activity);
-        title.setText("HerTok Studio");
-        title.setTextColor(theme.heroTextPrimary);
-        title.setTextSize(15.5f);
+        title.setText("Настройки HerTok");
+        title.setTextColor(theme.onPrimaryContainer);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        txtCol.addView(title);
 
         TextView sub = new TextView(activity);
-        sub.setText("v" + HerTokUpdater.CURRENT_VERSION + " · HerStore стиль · Фильтры и значки");
-        sub.setTextColor(theme.heroTextSecondary);
-        sub.setTextSize(12f);
+        sub.setText("Темы Material You, панель iPhone, огоньки и фильтры");
+        sub.setTextColor(theme.textSecondary);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        txtCol.addView(sub);
 
-        textCol.addView(title);
-        textCol.addView(sub);
-        row.addView(textCol, textLp);
+        row.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView chev = new TextView(activity);
+        chev.setText("\u203A");
+        chev.setTextColor(theme.onPrimaryContainer);
+        chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        row.addView(chev);
 
-        TextView pill = new TextView(activity);
-        pill.setText("Открыть");
-        pill.setTextColor(theme.heroButtonText);
-        pill.setTextSize(12f);
-        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        int pH = HerMaxShapes.dp(activity, 14);
-        int pV = HerMaxShapes.dp(activity, 7);
-        pill.setPadding(pH, pV, pH, pV);
-        pill.setBackground(HerMaxShapes.squircleCard(theme.heroButtonBg, 0, HerMaxShapes.dpf(activity, 16)));
-        row.addView(pill);
-
-        HerMotion.touch(row);
-        row.setOnClickListener(v -> {
-            HerMotion.hapticTick(v);
-            openStudio(activity);
-        });
-        HerMotion.rise(row);
-        return row;
+        row.setOnClickListener(v -> HerTokStudioActivity.launch(activity));
+        targetList.addView(row, 0, rlp);
     }
 
-    public static void openStudio(Activity activity) {
-        if (activity == null) return;
+    private static LinearLayout findScrollLinearLayout(ViewGroup vg, int depth) {
+        if (vg == null || depth > 10) return null;
+        if (vg instanceof LinearLayout && ((LinearLayout) vg).getOrientation() == LinearLayout.VERTICAL
+                && vg.getChildCount() >= 4) {
+            return (LinearLayout) vg;
+        }
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof ViewGroup) {
+                LinearLayout hit = findScrollLinearLayout((ViewGroup) ch, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static int getStatusBarHeight(Context ctx) {
         try {
-            Intent i = new Intent(activity, HerTokStudioActivity.class);
-            activity.startActivity(i);
+            int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) return ctx.getResources().getDimensionPixelSize(resId);
         } catch (Throwable ignored) {
         }
+        return Math.round(28 * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    private static Activity unwrapActivity(Context ctx) {
+        while (ctx instanceof ContextWrapper) {
+            if (ctx instanceof Activity) return (Activity) ctx;
+            ctx = ((ContextWrapper) ctx).getBaseContext();
+        }
+        return null;
     }
 }

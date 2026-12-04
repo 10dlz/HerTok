@@ -399,6 +399,11 @@ public final class HerTokFeedUI {
     // ---- Helpers ----
 
     private static Object resolveAssemPayload(Object holder) {
+        Object proxy = readField(holder, "cellProxy");
+        if (proxy != null) {
+            Object p = readField(proxy, "LL");
+            if (p != null) return p;
+        }
         Object f1 = readField(holder, "LLJJJJLIIL");
         Object payload = readField(f1, "LL");
         if (payload != null) return payload;

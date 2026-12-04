@@ -37,6 +37,14 @@ public final class HerTokTheme {
     public final int glassRimBottom;
     public final int seekAccent;
     public final boolean isDark;
+    public final boolean isLight;
+    public final int accent;
+    public final int onPrimaryContainer;
+    public final int secondaryContainer;
+    public final int onSecondaryContainer;
+    public final int ripple;
+    public final int hairline;
+    public final int success;
 
     // Expressive Material You 3 tokens
     public final int heroBg;
@@ -47,6 +55,20 @@ public final class HerTokTheme {
     public final int dividerColor;
     public final int[] categoryBg;
     public final int[] categoryFg;
+
+    public static final String[] PRESET_IDS = {
+        "system", "pixel", "sage", "blossom", "violet", "lavender",
+        "ocean", "coral", "mint", "amber", "crimson", "teal", "indigo", "mono"
+    };
+    public static final String[] PRESET_NAMES = {
+        "System You", "Pixel Blue", "Шалфей", "Сакура", "Фиолет", "Лаванда",
+        "Океан", "Коралл", "Мята", "Янтарь", "Рубин", "Бирюза", "Индиго", "Моно"
+    };
+    public static final int[] PRESET_SWATCHES = {
+        0xFF6750A4, 0xFF4C8DF6, 0xFF57A773, 0xFFE06D94, 0xFF9B7BFF, 0xFFB69DF8,
+        0xFF00A8E8, 0xFFFF6F61, 0xFF2EC4B6, 0xFFE5A93C, 0xFFE63946, 0xFF009688,
+        0xFF5C6BC0, 0xFF8E9199
+    };
 
     private HerTokTheme(
             String id,
@@ -101,6 +123,16 @@ public final class HerTokTheme {
         this.glassRimBottom = glassRimBottom;
         this.seekAccent = seekAccent;
         this.isDark = isDark;
+        this.isLight = !isDark;
+        this.accent = primaryAccent;
+        this.onPrimaryContainer = luminance(primaryContainer) > 0.48f ? 0xFF14161A : 0xFFF4F6FA;
+        this.secondaryContainer = isDark
+                ? blend(primaryContainer, surfaceElevated, 0.35f)
+                : blend(primaryContainer, surfaceCard, 0.25f);
+        this.onSecondaryContainer = luminance(this.secondaryContainer) > 0.48f ? 0xFF14161A : 0xFFF2F4F8;
+        this.ripple = (primaryAccent & 0x00FFFFFF) | 0x26000000;
+        this.hairline = dividerColor;
+        this.success = isDark ? 0xFF81C995 : 0xFF188038;
         this.heroBg = heroBg;
         this.heroTextPrimary = heroTextPrimary;
         this.heroTextSecondary = heroTextSecondary;
@@ -130,19 +162,29 @@ public final class HerTokTheme {
         HerTokTheme base;
         int customAccent = HerTokConfig.getCustomAccentRgb();
         if (customAccent != 0 && "custom".equals(preset)) {
-            base = fromAccentSeed("custom", "Свой", customAccent, dark);
-        } else if ("herstore".equals(preset)) {
-            base = dark ? herStoreDark() : herStoreLight();
+            base = fromAccentSeed("custom", "Свой цвет", customAccent, dark);
         } else if ("system".equals(preset)) {
             int sysSeed = resolveSystemSeedColor(ctx, dark);
             base = fromAccentSeed("system", "System You", sysSeed, dark);
+        } else if ("coral".equals(preset)) {
+            base = fromAccentSeed("coral", "Коралл", 0xFFFF6F61, dark);
+        } else if ("mint".equals(preset)) {
+            base = fromAccentSeed("mint", "Мята", 0xFF2EC4B6, dark);
+        } else if ("crimson".equals(preset)) {
+            base = fromAccentSeed("crimson", "Рубин", 0xFFE63946, dark);
+        } else if ("teal".equals(preset)) {
+            base = fromAccentSeed("teal", "Бирюза", 0xFF009688, dark);
+        } else if ("indigo".equals(preset)) {
+            base = fromAccentSeed("indigo", "Индиго", 0xFF5C6BC0, dark);
+        } else if ("herstore".equals(preset)) {
+            base = fromAccentSeed("pixel", "Pixel Blue", 0xFF4C8DF6, dark);
         } else if ("blossom".equals(preset) || "rose".equals(preset)) {
             base = dark ? blossomDark() : blossomLight();
         } else if ("ocean".equals(preset)) {
             base = dark ? oceanDark() : oceanLight();
         } else if ("lavender".equals(preset)) {
             base = dark ? lavenderDark() : lavenderLight();
-        } else if ("emerald".equals(preset)) {
+        } else if ("sage".equals(preset) || "emerald".equals(preset)) {
             base = dark ? sageDark() : sageLight();
         } else if ("amber".equals(preset)) {
             base = dark ? amberDark() : amberLight();
@@ -183,15 +225,16 @@ public final class HerTokTheme {
         if (seekClr == 0) seekClr = base.primaryAccent;
         else seekClr |= 0xFF000000;
 
-        int stroke = base.strokeSubtle;
+        // Genuine Material You 3 Expressive uses tonal surfaces, NOT harsh card strokes!
+        int stroke = 0x00000000;
         String contrast = HerTokConfig.getTonalContrast();
         if ("soft".equals(contrast)) {
-            card = blend(card, bg, 0.25f);
-            elev = blend(elev, card, 0.22f);
-            stroke = dark ? 0x10FFFFFF : 0x10000000;
+            card = blend(card, bg, 0.22f);
+            elev = blend(elev, card, 0.20f);
+            stroke = 0x00000000;
         } else if ("high".equals(contrast)) {
             elev = blend(elev, dark ? 0xFFFFFFFF : 0xFF000000, 0.08f);
-            stroke = (base.primaryAccent & 0x00FFFFFF) | (dark ? 0x62000000 : 0x52000000);
+            stroke = (base.primaryAccent & 0x00FFFFFF) | (dark ? 0x44000000 : 0x38000000);
         }
 
         boolean totalGlass = HerTokConfig.isTotalGlass();
@@ -343,7 +386,7 @@ public final class HerTokTheme {
         return Color.rgb(r, g, b);
     }
 
-    private static float luminance(int c) {
+    public static float luminance(int c) {
         return (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f;
     }
 

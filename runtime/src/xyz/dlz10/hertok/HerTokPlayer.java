@@ -188,11 +188,21 @@ public final class HerTokPlayer {
                 Object pm = HerSpeedControl.getPlayerManager(playerController);
                 if (pm != null) {
                     try {
-                        Method sv = pm.getClass().getMethod("setVolume", float.class, float.class);
-                        sv.invoke(pm, 0.22f, 0.22f);
-                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 0.52f), 140L);
-                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 0.80f), 280L);
-                        MAIN.postDelayed(() -> safeSetVol(sv, pm, 1.0f), 430L);
+                        Method sv = null;
+                        for (String name : new String[]{"LJL", "setVolume"}) {
+                            try {
+                                sv = pm.getClass().getMethod(name, float.class, float.class);
+                                break;
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        if (sv != null) {
+                            final Method fsv = sv;
+                            fsv.invoke(pm, 0.22f, 0.22f);
+                            MAIN.postDelayed(() -> safeSetVol(fsv, pm, 0.52f), 140L);
+                            MAIN.postDelayed(() -> safeSetVol(fsv, pm, 0.80f), 280L);
+                            MAIN.postDelayed(() -> safeSetVol(fsv, pm, 1.0f), 430L);
+                        }
                     } catch (Throwable ignored) {
                     }
                 }

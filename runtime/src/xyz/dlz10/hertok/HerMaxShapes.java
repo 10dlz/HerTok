@@ -6,7 +6,9 @@ package xyz.dlz10.hertok;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
@@ -18,6 +20,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.util.TypedValue;
+import android.view.MotionEvent;
+import android.view.View;
 
 /**
  * Material You 3 UI primitives, flat/tonal squircle containers, and crisp vector Canvas icons.
@@ -38,6 +42,61 @@ public final class HerMaxShapes {
     public static int rawDp(Context ctx, float dp) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, dp, ctx.getResources().getDisplayMetrics()));
+    }
+
+    public static final int POS_SINGLE = 0;
+    public static final int POS_TOP = 1;
+    public static final int POS_MID = 2;
+    public static final int POS_BOT = 3;
+
+    public static Drawable rounded(int bgColor, int strokeColor, float strokePx, float radiusPx) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(bgColor);
+        d.setCornerRadius(radiusPx);
+        if ((strokeColor >>> 24) > 0 && strokePx > 0f) {
+            d.setStroke(Math.max(1, Math.round(strokePx)), strokeColor);
+        }
+        return d;
+    }
+
+    public static Drawable corners(
+            int bgColor, int strokeColor, float strokePx,
+            float tl, float tr, float br, float bl) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setColor(bgColor);
+        d.setCornerRadii(new float[]{tl, tl, tr, tr, br, br, bl, bl});
+        if ((strokeColor >>> 24) > 0 && strokePx > 0f) {
+            d.setStroke(Math.max(1, Math.round(strokePx)), strokeColor);
+        }
+        return d;
+    }
+
+    public static Drawable pill(int bgColor, int strokeColor, float strokePx) {
+        return rounded(bgColor, strokeColor, strokePx, 999f);
+    }
+
+    public static Drawable ripplePill(int bgColor, int rippleColor, int strokeColor, float strokePx) {
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), pill(bgColor, strokeColor, strokePx), null);
+    }
+
+    public static Drawable rippleRounded(
+            int bgColor, int rippleColor, int strokeColor, float strokePx, float radiusPx) {
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor),
+                rounded(bgColor, strokeColor, strokePx, radiusPx), null);
+    }
+
+    /** Authentic Android 16 Material You 3 Expressive segmented grouped list item background. */
+    public static Drawable m3GroupItem(int bgColor, int rippleColor, int pos, float density) {
+        float big = 22f * density;
+        float small = 5f * density;
+        float tl = (pos == POS_SINGLE || pos == POS_TOP) ? big : small;
+        float tr = tl;
+        float bl = (pos == POS_SINGLE || pos == POS_BOT) ? big : small;
+        float br = bl;
+        Drawable base = corners(bgColor, 0, 0f, tl, tr, br, bl);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), base, null);
     }
 
     public static Drawable squircleCard(int bgColor, int strokeColor, float radiusPx) {
@@ -219,6 +278,7 @@ public final class HerMaxShapes {
         public static final int ICON_REFRESH = 39;
         public static final int ICON_LOCK = 40;
         public static final int ICON_CLOCK = 41;
+        public static final int ICON_COPY = 42;
 
         private final int type;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -631,6 +691,18 @@ public final class HerMaxShapes {
                     canvas.drawPath(fold, p);
                     break;
                 }
+                case ICON_COPY: {
+                    canvas.drawRoundRect(new RectF(cx - u * 0.25f, cy - u * 0.65f, cx + u * 0.65f, cy + u * 0.35f),
+                            u * 0.18f, u * 0.18f, p);
+                    Path back = new Path();
+                    back.moveTo(cx - u * 0.25f, cy - u * 0.28f);
+                    back.lineTo(cx - u * 0.58f, cy - u * 0.28f);
+                    back.lineTo(cx - u * 0.58f, cy + u * 0.65f);
+                    back.lineTo(cx + u * 0.28f, cy + u * 0.65f);
+                    back.lineTo(cx + u * 0.28f, cy + u * 0.35f);
+                    canvas.drawPath(back, p);
+                    break;
+                }
                 case ICON_PROFILE:
                 default: {
                     canvas.drawCircle(cx, cy - u * 0.32f, u * 0.34f, p);
@@ -651,6 +723,116 @@ public final class HerMaxShapes {
 
         @Override public int getOpacity() {
             return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /**
+     * Smooth Material You 3 Expressive Full-Spectrum Color Picker (Hue bar + Saturation/Value bar).
+     * Lets the user pick ANY color smoothly by dragging, with zero hex typing required.
+     */
+    public static final class ColorSpectrumBar extends View {
+        public interface OnColorPicked {
+            void onPick(int argb, boolean isFinal);
+        }
+
+        private static final int[] HUE_STOPS = {
+            0xFFFF3B30, 0xFFFF9500, 0xFFFFCC00, 0xFF34C759,
+            0xFF00C7BE, 0xFF007AFF, 0xFF5856D6, 0xFFAF52DE, 0xFFFF2D55, 0xFFFF3B30
+        };
+
+        private final float d;
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private float hue = 215f;
+        private float sat = 0.72f;
+        private float val = 0.94f;
+        private boolean satMode = false;
+        private OnColorPicked listener;
+
+        public ColorSpectrumBar(Context ctx, boolean satMode) {
+            super(ctx);
+            this.d = ctx.getResources().getDisplayMetrics().density;
+            this.satMode = satMode;
+            thumbStroke.setStyle(Paint.Style.STROKE);
+            thumbStroke.setColor(0xFFFFFFFF);
+            thumbStroke.setStrokeWidth(3f * d);
+        }
+
+        public void setOnColorPicked(OnColorPicked l) {
+            this.listener = l;
+        }
+
+        public void setColor(int argb) {
+            float[] hsv = new float[3];
+            Color.colorToHSV(argb | 0xFF000000, hsv);
+            hue = hsv[0];
+            sat = Math.max(0.08f, hsv[1]);
+            val = Math.max(0.45f, hsv[2]);
+            invalidate();
+        }
+
+        public void setHueOnly(float newHue) {
+            this.hue = newHue;
+            invalidate();
+        }
+
+        public int currentColor() {
+            return Color.HSVToColor(new float[]{hue, sat, val});
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 4 || h <= 4) return;
+            float pad = 14f * d;
+            float barH = 14f * d;
+            float cy = h * 0.5f;
+            trackRect.set(pad, cy - barH * 0.5f, w - pad, cy + barH * 0.5f);
+
+            if (!satMode) {
+                trackPaint.setShader(new LinearGradient(
+                        trackRect.left, 0f, trackRect.right, 0f,
+                        HUE_STOPS, null, Shader.TileMode.CLAMP));
+            } else {
+                int lo = Color.HSVToColor(new float[]{hue, 0.12f, 0.94f});
+                int hi = Color.HSVToColor(new float[]{hue, 0.95f, 0.96f});
+                trackPaint.setShader(new LinearGradient(
+                        trackRect.left, 0f, trackRect.right, 0f,
+                        lo, hi, Shader.TileMode.CLAMP));
+            }
+            canvas.drawRoundRect(trackRect, barH * 0.5f, barH * 0.5f, trackPaint);
+
+            float frac = !satMode ? (hue / 360f) : ((sat - 0.12f) / 0.83f);
+            frac = Math.max(0f, Math.min(1f, frac));
+            float tx = trackRect.left + frac * trackRect.width();
+            thumbFill.setColor(currentColor());
+            canvas.drawCircle(tx, cy, 12f * d, thumbFill);
+            canvas.drawCircle(tx, cy, 12f * d, thumbStroke);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE || act == MotionEvent.ACTION_UP) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                float pad = 14f * d;
+                float span = Math.max(1f, getWidth() - pad * 2f);
+                float frac = Math.max(0f, Math.min(1f, (ev.getX() - pad) / span));
+                if (!satMode) {
+                    hue = frac * 359.5f;
+                } else {
+                    sat = 0.12f + frac * 0.83f;
+                }
+                invalidate();
+                if (listener != null) {
+                    listener.onPick(currentColor(), act == MotionEvent.ACTION_UP);
+                }
+                return true;
+            }
+            return super.onTouchEvent(ev);
         }
     }
 }

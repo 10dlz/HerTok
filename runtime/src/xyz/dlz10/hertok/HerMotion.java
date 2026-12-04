@@ -84,6 +84,19 @@ public final class HerMotion {
         }
     }
 
+    public static void selectBounce(View view) {
+        if (view == null || !enabled(view.getContext())) return;
+        view.animate().cancel();
+        view.setScaleX(0.90f);
+        view.setScaleY(0.90f);
+        view.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(MD3_SPRING)
+                .start();
+    }
+
     public static void change(View view) {
         if (view == null || !enabled(view.getContext())) return;
         view.animate().cancel();
