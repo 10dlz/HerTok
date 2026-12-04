@@ -997,7 +997,7 @@ public final class HerTokStreaks {
                 return new SendResult(true, "Стикер отправлен");
             }
             if (delivered.get()) {
-                return new SendResult(true, "Стикер доставлен ✓");
+                return new SendResult(true, "Стикер доставлен");
             }
             String err = errRef.get();
             return new SendResult(false, err.isEmpty() ? "Не удалось доставить стикер" : err);
@@ -1054,7 +1054,7 @@ public final class HerTokStreaks {
                 return new SendResult(true, "Сообщение отправлено");
             }
             if (delivered.get()) {
-                return new SendResult(true, "Доставлено ✓");
+                return new SendResult(true, "Доставлено");
             }
             String err = errRef.get();
             return new SendResult(false, err.isEmpty() ? "Не доставлено сервером" : err);
@@ -1133,20 +1133,40 @@ public final class HerTokStreaks {
             peerName.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             nameCol.addView(peerName);
 
+            LinearLayout onlineRow = new LinearLayout(ctx);
+            onlineRow.setOrientation(LinearLayout.HORIZONTAL);
+            onlineRow.setGravity(Gravity.CENTER_VERTICAL);
+            View statusDot = new View(ctx);
+            statusDot.setBackground(HerMaxShapes.pill(theme.success, 0, 0f));
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams((int) (6.5f * d), (int) (6.5f * d));
+            dotLp.rightMargin = (int) (6 * d);
+            onlineRow.addView(statusDot, dotLp);
+
             TextView online = new TextView(ctx);
-            online.setText("\u25CF  В сети · Авто-огонёк");
+            online.setText("В сети · Авто-огонёк");
             online.setTextColor(theme.success);
             online.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            nameCol.addView(online);
+            onlineRow.addView(online);
+            nameCol.addView(onlineRow);
             hdr.addView(nameCol, ncLp);
 
-            TextView flamePill = new TextView(ctx);
-            flamePill.setText("\uD83D\uDD25 14");
-            flamePill.setTextColor(theme.onPrimaryContainer);
-            flamePill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            flamePill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            LinearLayout flamePill = new LinearLayout(ctx);
+            flamePill.setOrientation(LinearLayout.HORIZONTAL);
+            flamePill.setGravity(Gravity.CENTER_VERTICAL);
             flamePill.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
-            flamePill.setPadding((int) (10 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+            flamePill.setPadding((int) (9 * d), (int) (4 * d), (int) (10 * d), (int) (4 * d));
+            ImageView flameIcon = new ImageView(ctx);
+            flameIcon.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_FIRE, theme.onPrimaryContainer));
+            LinearLayout.LayoutParams fiLp = new LinearLayout.LayoutParams((int) (14 * d), (int) (14 * d));
+            fiLp.rightMargin = (int) (4 * d);
+            flamePill.addView(flameIcon, fiLp);
+            TextView flameCount = new TextView(ctx);
+            flameCount.setText("14 дн.");
+            flameCount.setTextColor(theme.onPrimaryContainer);
+            flameCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            flameCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            flamePill.addView(flameCount);
             hdr.addView(flamePill);
             root.addView(hdr);
 
@@ -1237,7 +1257,7 @@ public final class HerTokStreaks {
                     stickerFallback.setVisibility(View.VISIBLE);
                     stickerFallback.setText(sticker.title.isEmpty() ? "Стикер" : sticker.title);
                 }
-                stickerCaption.setText("Вы · " + (sticker.title.isEmpty() ? "Ваш стикер" : sticker.title) + "  ✓✓");
+                stickerCaption.setText("Вы · " + (sticker.title.isEmpty() ? "Ваш стикер" : sticker.title) + " · Доставлено");
             } else if (useSticker) {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
@@ -1247,7 +1267,7 @@ public final class HerTokStreaks {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
                 stickerFallback.setText(HerTokConfig.getStreakMsg());
-                stickerCaption.setText("Вы · текстовый режим  ✓✓");
+                stickerCaption.setText("Вы · текстовый режим · Доставлено");
             }
             if (animate) {
                 View target = stickerImg.getVisibility() == View.VISIBLE ? stickerImg : stickerFallback;

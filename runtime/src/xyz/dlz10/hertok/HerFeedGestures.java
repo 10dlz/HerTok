@@ -546,6 +546,8 @@ public final class HerFeedGestures {
     private static boolean handleEdgeTouch(Activity act, MotionEvent ev) {
         if (sEditMode) return false;
         if (sPocketLock) return handlePocketTouch(act, ev);
+        View focused = act.getCurrentFocus();
+        if (focused instanceof android.widget.EditText) return false;
         View root = act.findViewById(android.R.id.content);
         if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return false;
         int w = root.getWidth();
@@ -1123,7 +1125,7 @@ public final class HerFeedGestures {
         txtCol.addView(barCountTv);
         ctrlRow.addView(txtCol, tlp);
 
-        TextView undoBtn = HerMaxSheet.makePillBtn(act, theme, "↶", 2, v -> {
+        TextView undoBtn = HerMaxSheet.makePillBtn(act, theme, "Отмена", 2, v -> {
             if (performEditorUndo()) {
                 applyHiddenViews(act, true);
                 barCountTv.setText("Отменено · Правок: " + countHiddenRules());

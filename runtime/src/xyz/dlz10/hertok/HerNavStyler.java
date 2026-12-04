@@ -26,7 +26,9 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.Window;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -87,18 +89,31 @@ public final class HerNavStyler {
         // No-op: overlay pauses cleanly via onDetachedFromWindow
     }
 
+    private static boolean isMainHostActivity(String cls) {
+        if (cls == null || cls.isEmpty()) return false;
+        String low = cls.toLowerCase(Locale.ROOT);
+        if (low.contains("hertokstudio") || low.contains("setting") || low.contains("login")
+                || low.contains("chat") || low.contains("message") || low.contains("detail")
+                || low.contains("search") || low.contains("comment") || low.contains("profile")
+                || low.contains("live") || low.contains("record") || low.contains("publish")
+                || low.contains("edit")) {
+            return false;
+        }
+        return cls.contains("MainActivity") || cls.contains("SplashActivity");
+    }
+
     public static void onActivityResumed(Activity activity) {
         if (activity == null) return;
         String cls = activity.getClass().getName();
-        if (cls.contains("HerTokStudio") || cls.contains("Setting") || cls.contains("Login")) return;
+        if (!isMainHostActivity(cls)) return;
         sLastActivity = new WeakReference<>(activity);
         if (!sListenerRegistered) {
             sListenerRegistered = true;
             HerTokConfig.addChangeListener(CONFIG_REFRESH);
         }
         maybeLoadProfileAvatar();
-        MAIN.postDelayed(() -> applyToActivity(activity), 120L);
-        MAIN.postDelayed(() -> applyToActivity(activity), 650L);
+        MAIN.postDelayed(() -> applyToActivity(activity), 160L);
+        MAIN.postDelayed(() -> applyToActivity(activity), 700L);
     }
 
     public static void refreshActive() {
@@ -106,6 +121,10 @@ public final class HerNavStyler {
         if (a != null && !a.isFinishing()) {
             MAIN.post(() -> applyToActivity(a));
         }
+    }
+
+    public static Bitmap getCachedProfileAvatar() {
+        return sCachedProfileAvatar;
     }
 
     public static void onLiveBackdropUpdated() {
@@ -159,6 +178,15 @@ public final class HerNavStyler {
         installOrUpdateDock(activity, bar);
     }
 
+    private static void restoreTouchRecursive(ViewGroup vg, int depth) {
+        if (depth > 3) return;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            ch.setOnTouchListener(null);
+            if (ch instanceof ViewGroup) restoreTouchRecursive((ViewGroup) ch, depth + 1);
+        }
+    }
+
     private static void restoreOriginalBar(ViewGroup bar) {
         try {
             Object ov = bar.getTag(TAG_DOCK_OVERLAY);
@@ -174,6 +202,7 @@ public final class HerNavStyler {
                 ch.setAlpha(1f);
                 ch.setVisibility(View.VISIBLE);
                 ch.setOnTouchListener(null);
+                if (ch instanceof ViewGroup) restoreTouchRecursive((ViewGroup) ch, 0);
             }
             bar.setOnTouchListener(null);
             bar.setTag(TAG_DOCK_HOOKED, null);
@@ -381,16 +410,18 @@ public final class HerNavStyler {
     private static int classifyTab(View v, int index, int total) {
         String tag = v.getTag() != null ? String.valueOf(v.getTag()).toUpperCase(Locale.ROOT) : "";
         String desc = v.getContentDescription() != null ? v.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
-        String txt = extractLabel(v).toLowerCase(Locale.ROOT);
+        String txt = extractLabel(v).toLowerCase(Locale.ROOT).trim();
         String all = tag + " " + desc + " " + txt;
 
         if (all.contains("HOME") || all.contains("главн") || all.contains("for you")) return TAB_HOME;
         if (all.contains("PUBLISH") || all.contains("CREATE") || all.contains("созда") || all.contains("плюс") || all.contains("камер")) return TAB_CREATE;
         if (all.contains("NOTIFICATION") || all.contains("INBOX") || all.contains("входящ") || all.contains("сообщ")) return TAB_INBOX;
-        if (all.contains("USER") || all.contains("PROFILE") || all.contains("профил") || all.contains("я")) return TAB_PROFILE;
-        if (all.contains("FRIEND") || all.contains("DISCOVER") || all.contains("SHOP") || all.contains("друз") || all.contains("интерес") || all.contains("магазин")) {
+        if (all.contains("FRIEND") || all.contains("DISCOVER") || all.contains("SHOP")
+                || all.contains("друз") || all.contains("интерес") || all.contains("магазин")) {
             return all.contains("SHOP") || all.contains("магазин") ? TAB_OTHER : TAB_FRIENDS;
         }
+        if (all.contains("USER") || all.contains("PROFILE") || all.contains("профил")
+                || "я".equals(txt) || "me".equals(txt)) return TAB_PROFILE;
         if (total == 5) {
             if (index == 0) return TAB_HOME;
             if (index == 1) return TAB_FRIENDS;
@@ -452,7 +483,83 @@ public final class HerNavStyler {
         }
     }
 
+    private static boolean containsEditText(View v, int depth) {
+        if (v == null || depth > 6) return false;
+        if (v instanceof EditText) return true;
+        String cls = v.getClass().getName().toLowerCase(Locale.ROOT);
+        if (cls.contains("edittext") || cls.contains("mentionedit") || cls.contains("inputview")) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (containsEditText(vg.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasDisallowedAncestorOrSelf(View v) {
+        View cur = v;
+        for (int step = 0; cur != null && step < 5; step++) {
+            String cls = cur.getClass().getName().toLowerCase(Locale.ROOT);
+            if (cls.contains("chat") || cls.contains("input") || cls.contains("comment")
+                    || cls.contains("composer") || cls.contains("keyboard") || cls.contains("reply")
+                    || cls.contains("sticker") || cls.contains("emoji") || cls.contains("search")) {
+                return true;
+            }
+            try {
+                if (cur.getId() != View.NO_ID) {
+                    String idName = cur.getResources().getResourceEntryName(cur.getId()).toLowerCase(Locale.ROOT);
+                    if (idName.contains("chat") || idName.contains("input") || idName.contains("edit")
+                            || idName.contains("im_") || idName.contains("msg") || idName.contains("message")
+                            || idName.contains("comment") || idName.contains("composer") || idName.contains("reply")
+                            || idName.contains("keyboard") || idName.contains("sticker") || idName.contains("emoji")
+                            || idName.contains("send")) {
+                        return true;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            ViewParent p = cur.getParent();
+            cur = (p instanceof View) ? (View) p : null;
+        }
+        return false;
+    }
+
+    private static int countRecognizedMainTabs(ViewGroup vg) {
+        int recognized = 0;
+        int cnt = vg.getChildCount();
+        for (int i = 0; i < cnt; i++) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof LiquidDockOverlay) continue;
+            String tag = ch.getTag() != null ? String.valueOf(ch.getTag()).toUpperCase(Locale.ROOT) : "";
+            String desc = ch.getContentDescription() != null ? ch.getContentDescription().toString().toLowerCase(Locale.ROOT) : "";
+            String txt = extractLabel(ch).toLowerCase(Locale.ROOT);
+            String all = tag + " " + desc + " " + txt;
+            if (all.contains("HOME") || all.contains("главн") || all.contains("for you")
+                    || all.contains("PUBLISH") || all.contains("CREATE") || all.contains("созда")
+                    || all.contains("NOTIFICATION") || all.contains("INBOX") || all.contains("входящ")
+                    || all.contains("USER") || all.contains("PROFILE") || all.contains("профил")
+                    || all.contains("FRIEND") || all.contains("друз") || all.contains("DISCOVER")) {
+                recognized++;
+            }
+        }
+        return recognized;
+    }
+
+    private static boolean isImeVisible(Activity act) {
+        if (act == null || act.getWindow() == null) return false;
+        View decor = act.getWindow().getDecorView();
+        if (decor == null) return false;
+        int fullH = decor.getHeight();
+        if (fullH <= 0) return false;
+        Rect visible = new Rect();
+        decor.getWindowVisibleDisplayFrame(visible);
+        int obscured = fullH - visible.bottom;
+        return obscured > fullH * 0.16f;
+    }
+
     private static ViewGroup findBottomNavBar(ViewGroup root, Activity activity) {
+        if (isImeVisible(activity)) return null;
         int screenH = activity.getResources().getDisplayMetrics().heightPixels;
         int screenW = activity.getResources().getDisplayMetrics().widthPixels;
         ViewGroup[] best = new ViewGroup[1];
@@ -472,7 +579,16 @@ public final class HerNavStyler {
                 int[] loc = new int[2];
                 vg.getLocationOnScreen(loc);
                 if (loc[1] >= screenH * 0.76f) {
-                    int score = 10;
+                    // NEVER latch onto chat composer, comment input bar, or any EditText container!
+                    if (containsEditText(vg, 0) || hasDisallowedAncestorOrSelf(vg)) {
+                        return;
+                    }
+                    int recognizedTabs = countRecognizedMainTabs(vg);
+                    if (recognizedTabs < 2) {
+                        // Must genuinely contain TikTok's Home/Friends/Create/Inbox/Profile tabs
+                        return;
+                    }
+                    int score = 10 + recognizedTabs * 15;
                     String cls = vg.getClass().getName().toLowerCase(Locale.ROOT);
                     if (cls.contains("tab") || cls.contains("bottom") || cls.contains("nav")) score += 25;
                     String idName = "";
@@ -564,12 +680,30 @@ public final class HerNavStyler {
         private final Paint badgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
 
+        private static final Typeface TF_LABEL_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
+        private static final Typeface TF_LABEL_NORM = Typeface.create("sans-serif", Typeface.NORMAL);
+
+        // Cached shaped profile avatar (zero Bitmap allocations inside onDraw!)
+        private Bitmap cachedSrcAvatar;
+        private String cachedAvatarShape = "";
+        private int cachedAvatarSizePx = 0;
+        private Bitmap cachedShapedAvatar;
+
+        // Cached surface shaders
+        private float cachedGlassTop = -1f, cachedGlassBot = -1f;
+        private boolean cachedGlassLight = false;
+        private LinearGradient cachedSheenShader;
+        private LinearGradient cachedRimShader;
+
+        private final ViewTreeObserver.OnGlobalLayoutListener layoutSyncListener = () -> syncVisibilityWithHost();
+
         private final Runnable pollRunnable = new Runnable() {
             @Override
             public void run() {
                 if (!isAttachedToWindow()) return;
+                syncVisibilityWithHost();
                 syncSelectedFromNative();
-                postDelayed(this, 240L);
+                postDelayed(this, 220L);
             }
         };
 
@@ -617,13 +751,46 @@ public final class HerNavStyler {
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            if (!previewMode) postDelayed(pollRunnable, 200L);
+            if (!previewMode) {
+                syncVisibilityWithHost();
+                postDelayed(pollRunnable, 200L);
+                try {
+                    getViewTreeObserver().addOnGlobalLayoutListener(layoutSyncListener);
+                } catch (Throwable ignored) {
+                }
+            }
         }
 
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             removeCallbacks(pollRunnable);
+            try {
+                getViewTreeObserver().removeOnGlobalLayoutListener(layoutSyncListener);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void syncVisibilityWithHost() {
+            if (previewMode) return;
+            ViewGroup bar = hostBar.get();
+            Activity act = hostAct.get();
+            boolean shouldShow = bar != null
+                    && bar.isShown()
+                    && bar.getVisibility() == View.VISIBLE
+                    && bar.getAlpha() > 0.12f
+                    && Math.abs(bar.getTranslationY()) < 10f * d
+                    && !isImeVisible(act);
+            int targetVis = shouldShow ? View.VISIBLE : View.GONE;
+            if (getVisibility() != targetVis) {
+                setVisibility(targetVis);
+            }
+            if (shouldShow && bar != null) {
+                float ty = bar.getTranslationY();
+                if (Math.abs(getTranslationY() - ty) > 0.5f) setTranslationY(ty);
+                float a = bar.getAlpha();
+                if (Math.abs(getAlpha() - a) > 0.02f) setAlpha(a);
+            }
         }
 
         private void syncSelectedFromNative() {
@@ -671,7 +838,8 @@ public final class HerNavStyler {
         }
 
         boolean handleHostTouch(View touchedView, ViewGroup bar, MotionEvent ev) {
-            if (slots.isEmpty() || getWidth() <= 0) return false;
+            if (slots.isEmpty() || getWidth() <= 0 || getVisibility() != View.VISIBLE) return false;
+            if (bar == null || !bar.isShown() || isImeVisible(hostAct.get())) return false;
             float x = ev.getX();
             float y = ev.getY();
             // Map coordinates from any nested native child view cleanly into bar-local coordinates
@@ -1008,13 +1176,11 @@ public final class HerNavStyler {
                     canvas.drawCircle(bx, by, 3.6f * d, badgePaint);
                 }
 
-                // Clean SF-style label below icon
+                // Clean SF-style label below icon (pre-cached Typefaces, zero allocation)
                 if (showLabels && slot.label != null && !slot.label.isEmpty() && slot.kind != TAB_CREATE) {
                     labelPaint.setColor(color);
                     labelPaint.setTextSize(9.8f * d);
-                    labelPaint.setTypeface(selected
-                            ? Typeface.create("sans-serif-medium", Typeface.BOLD)
-                            : Typeface.create("sans-serif", Typeface.NORMAL));
+                    labelPaint.setTypeface(selected ? TF_LABEL_BOLD : TF_LABEL_NORM);
                     float ly = mainPillRect.bottom - 7.5f * d;
                     canvas.drawText(slot.label, cx, ly, labelPaint);
                 }
@@ -1058,29 +1224,38 @@ public final class HerNavStyler {
             bgPaint.setColor((baseAlpha << 24) | baseRgb);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
 
-            // Soft optical top-to-bottom liquid sheen (pure white, NO rainbow tint!)
-            int sheenTop = lightBg ? 0x66FFFFFF : 0x26FFFFFF;
-            int sheenMid = 0x00FFFFFF;
-            int sheenBot = lightBg ? 0x18FFFFFF : 0x0FFFFFFF;
-            glossPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.bottom,
-                    new int[]{sheenTop, sheenMid, sheenBot},
-                    new float[]{0f, 0.42f, 1f},
-                    Shader.TileMode.CLAMP));
+            // Soft optical top-to-bottom liquid sheen & razor-thin specular rim (cached shaders, zero GC)
+            if (cachedSheenShader == null || cachedRimShader == null
+                    || cachedGlassLight != lightBg
+                    || Math.abs(cachedGlassTop - rect.top) > 0.5f
+                    || Math.abs(cachedGlassBot - rect.bottom) > 0.5f) {
+                cachedGlassTop = rect.top;
+                cachedGlassBot = rect.bottom;
+                cachedGlassLight = lightBg;
+                int sheenTop = lightBg ? 0x66FFFFFF : 0x26FFFFFF;
+                int sheenMid = 0x00FFFFFF;
+                int sheenBot = lightBg ? 0x18FFFFFF : 0x0FFFFFFF;
+                cachedSheenShader = new LinearGradient(
+                        0f, rect.top, 0f, rect.bottom,
+                        new int[]{sheenTop, sheenMid, sheenBot},
+                        new float[]{0f, 0.42f, 1f},
+                        Shader.TileMode.CLAMP);
+                cachedRimShader = new LinearGradient(
+                        0f, rect.top, 0f, rect.bottom,
+                        new int[]{
+                            lightBg ? 0xCCFFFFFF : 0x54FFFFFF,
+                            lightBg ? 0x28000000 : 0x14FFFFFF,
+                            lightBg ? 0x55FFFFFF : 0x28FFFFFF
+                        },
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP);
+            }
+            glossPaint.setShader(cachedSheenShader);
             canvas.drawRoundRect(rect, radius, radius, glossPaint);
 
-            // Razor-thin specular glass rim (0.75dp, pure white optical reflection)
             float strokeW = Math.max(1f, 0.78f * d);
             rimPaint.setStrokeWidth(strokeW);
-            rimPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.bottom,
-                    new int[]{
-                        lightBg ? 0xCCFFFFFF : 0x54FFFFFF,
-                        lightBg ? 0x28000000 : 0x14FFFFFF,
-                        lightBg ? 0x55FFFFFF : 0x28FFFFFF
-                    },
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP));
+            rimPaint.setShader(cachedRimShader);
             tempRect.set(rect.left + strokeW * 0.5f, rect.top + strokeW * 0.5f,
                     rect.right - strokeW * 0.5f, rect.bottom - strokeW * 0.5f);
             canvas.drawRoundRect(tempRect, Math.max(1f, radius - strokeW * 0.5f),
@@ -1247,8 +1422,17 @@ public final class HerNavStyler {
             Bitmap av = sCachedProfileAvatar;
             if (av != null && !av.isRecycled()) {
                 String shape = HerTokConfig.getAvatarShape();
-                Bitmap shaped = HerAvatarShapes.cropBitmapToShape(av, shape, Math.max(24, Math.round(r * 2.2f)));
-                if (shaped != null) {
+                int targetSz = Math.max(24, Math.round(r * 2.2f));
+                if (cachedShapedAvatar == null || cachedShapedAvatar.isRecycled()
+                        || cachedSrcAvatar != av || !shape.equals(cachedAvatarShape)
+                        || cachedAvatarSizePx != targetSz) {
+                    cachedShapedAvatar = HerAvatarShapes.cropBitmapToShape(av, shape, targetSz);
+                    cachedSrcAvatar = av;
+                    cachedAvatarShape = shape;
+                    cachedAvatarSizePx = targetSz;
+                }
+                Bitmap shaped = cachedShapedAvatar;
+                if (shaped != null && !shaped.isRecycled()) {
                     float half = r * 1.02f;
                     tempRect.set(cx - half, cy - half, cx + half, cy + half);
                     bmpPaint.setAlpha(active ? 255 : 210);

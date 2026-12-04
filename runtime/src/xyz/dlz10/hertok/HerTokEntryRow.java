@@ -17,6 +17,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -242,11 +243,10 @@ public final class HerTokEntryRow {
         txtCol.addView(sub);
 
         row.addView(txtCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView chev = new TextView(activity);
-        chev.setText("\u203A");
-        chev.setTextColor(theme.onPrimaryContainer);
-        chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
-        row.addView(chev);
+        ImageView chev = new ImageView(activity);
+        chev.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                HerMaxShapes.GlyphDrawable.ICON_CHEVRON, theme.onPrimaryContainer));
+        row.addView(chev, new LinearLayout.LayoutParams(Math.round(20 * d), Math.round(20 * d)));
 
         row.setOnClickListener(v -> HerTokStudioActivity.launch(activity));
         targetList.addView(row, 0, rlp);

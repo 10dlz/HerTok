@@ -153,18 +153,34 @@ public final class HerTokTheme {
         return categoryFg[Math.abs(index) % categoryFg.length];
     }
 
+    private static volatile String sCacheKey = "";
+    private static volatile HerTokTheme sCachedTheme = null;
+
     public static HerTokTheme resolve(Context ctx) {
         String preset = HerTokConfig.getThemePreset();
         String mode = HerTokConfig.getThemeMode();
         boolean amoled = "amoled".equals(mode);
         boolean dark = amoled || isDarkResolved(ctx, mode);
+        int customAccent = HerTokConfig.getCustomAccentRgb();
+        int customSurf = HerTokConfig.getCustomSurfaceRgb();
+        int customTxt = HerTokConfig.getCustomTextAccentRgb();
+        int seekClr = HerTokConfig.getCustomSeekRgb();
+        String contrast = HerTokConfig.getTonalContrast();
+        boolean totalGlass = HerTokConfig.isTotalGlass();
+        int glassAlpha = totalGlass ? HerTokConfig.getGlassAlpha() : 0;
+        int sysSeed = "system".equals(preset) ? resolveSystemSeedColor(ctx, dark) : 0;
+
+        String cacheKey = preset + "|" + mode + "|" + dark + "|" + customAccent + "|" + customSurf
+                + "|" + customTxt + "|" + seekClr + "|" + contrast + "|" + totalGlass + "|" + glassAlpha + "|" + sysSeed;
+        HerTokTheme cached = sCachedTheme;
+        if (cached != null && cacheKey.equals(sCacheKey)) {
+            return cached;
+        }
 
         HerTokTheme base;
-        int customAccent = HerTokConfig.getCustomAccentRgb();
         if (customAccent != 0 && "custom".equals(preset)) {
             base = fromAccentSeed("custom", "Свой цвет", customAccent, dark);
         } else if ("system".equals(preset)) {
-            int sysSeed = resolveSystemSeedColor(ctx, dark);
             base = fromAccentSeed("system", "System You", sysSeed, dark);
         } else if ("coral".equals(preset)) {
             base = fromAccentSeed("coral", "Коралл", 0xFFFF6F61, dark);
@@ -203,7 +219,6 @@ public final class HerTokTheme {
         int bg = base.bgCanvas;
         int card = base.surfaceCard;
         int elev = base.surfaceElevated;
-        int customSurf = HerTokConfig.getCustomSurfaceRgb();
         if (customSurf != 0) {
             int opaque = customSurf | 0xFF000000;
             bg = blend(opaque, dark ? 0xFF000000 : 0xFFFFFFFF, 0.28f);
@@ -216,18 +231,14 @@ public final class HerTokTheme {
         }
 
         int txtPri = base.textPrimary;
-        int customTxt = HerTokConfig.getCustomTextAccentRgb();
         if (customTxt != 0) {
             txtPri = customTxt | 0xFF000000;
         }
 
-        int seekClr = HerTokConfig.getCustomSeekRgb();
-        if (seekClr == 0) seekClr = base.primaryAccent;
-        else seekClr |= 0xFF000000;
+        int resolvedSeek = seekClr == 0 ? base.primaryAccent : (seekClr | 0xFF000000);
 
         // Genuine Material You 3 Expressive uses tonal surfaces, NOT harsh card strokes!
         int stroke = 0x00000000;
-        String contrast = HerTokConfig.getTonalContrast();
         if ("soft".equals(contrast)) {
             card = blend(card, bg, 0.22f);
             elev = blend(elev, card, 0.20f);
@@ -237,24 +248,26 @@ public final class HerTokTheme {
             stroke = (base.primaryAccent & 0x00FFFFFF) | (dark ? 0x44000000 : 0x38000000);
         }
 
-        boolean totalGlass = HerTokConfig.isTotalGlass();
         if (totalGlass) {
-            int alphaByte = Math.round(HerTokConfig.getGlassAlpha() * 2.55f);
+            int alphaByte = Math.round(glassAlpha * 2.55f);
             card = (card & 0x00FFFFFF) | (Math.min(238, Math.max(96, alphaByte + 42)) << 24);
             elev = (elev & 0x00FFFFFF) | (Math.min(242, Math.max(115, alphaByte + 58)) << 24);
         }
 
-        return new HerTokTheme(
+        HerTokTheme built = new HerTokTheme(
                 base.id, base.name,
                 bg, card, elev,
                 base.primaryContainer, base.primaryAccent, base.onPrimaryAccent, base.secondarySoft,
                 txtPri, base.textSecondary, base.badgeTint, base.badgeBg,
                 amoled ? 0xD208090B : base.dockBg, base.dockPillBg, stroke,
                 base.glassTint, base.glassActivePill, base.glassRimTop, base.glassRimBottom,
-                seekClr, dark,
+                resolvedSeek, dark,
                 base.heroBg, base.heroTextPrimary, base.heroTextSecondary,
                 base.heroButtonBg, base.heroButtonText,
                 base.dividerColor, base.categoryBg, base.categoryFg);
+        sCacheKey = cacheKey;
+        sCachedTheme = built;
+        return built;
     }
 
     public static HerTokTheme fromAccentSeed(String id, String name, int seedColor, boolean dark) {

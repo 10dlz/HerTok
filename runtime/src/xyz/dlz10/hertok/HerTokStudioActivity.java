@@ -396,7 +396,7 @@ public final class HerTokStudioActivity extends Activity {
                 addNavRow(dynamicHost, HerMaxShapes.POS_SINGLE, HerMaxShapes.GlyphDrawable.ICON_TUNE,
                         theme.catBg(2), theme.catFg(2),
                         "Редактор экрана v3, регион и пресеты",
-                        "Регион: " + HerTokConfig.flagEmoji(HerTokConfig.getRegionIso()) + " " + HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT) + " · Редактор и бэкап",
+                        "Регион: " + HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT) + " · Редактор и бэкап",
                         () -> renderPage(PAGE_SYSTEM, 1f));
 
                 if (HerTokConfig.isPendingRestart()) {
@@ -441,6 +441,8 @@ public final class HerTokStudioActivity extends Activity {
             av.setLetterColor(theme.onPrimaryContainer);
             String handle = HerTokConfig.getCurHandle();
             av.setInitials(handle.isEmpty() ? "H" : handle.substring(0, 1).toUpperCase(Locale.ROOT));
+            android.graphics.Bitmap cachedAv = HerNavStyler.getCachedProfileAvatar();
+            if (cachedAv != null && !cachedAv.isRecycled()) av.setBitmap(cachedAv);
             top.addView(av, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
 
             LinearLayout meta = new LinearLayout(ctx);
@@ -723,6 +725,8 @@ public final class HerTokStudioActivity extends Activity {
                 av.setFillColor(active ? theme.primaryAccent : theme.secondaryContainer);
                 av.setLetterColor(active ? theme.onPrimaryAccent : theme.onSecondaryContainer);
                 av.setInitials(initLetter);
+                android.graphics.Bitmap shapeAv = HerNavStyler.getCachedProfileAvatar();
+                if (shapeAv != null && !shapeAv.isRecycled()) av.setBitmap(shapeAv);
                 tile.addView(av, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
 
                 TextView tv = new TextView(ctx);

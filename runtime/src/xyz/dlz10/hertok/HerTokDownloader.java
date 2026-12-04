@@ -182,8 +182,20 @@ public final class HerTokDownloader {
             });
 
     private static volatile CapturedMedia sLatest;
+    private static final ThreadLocal<Boolean> IN_EXTRACT = new ThreadLocal<>();
+    private static final Map<Integer, Long> RECENT_VIDEO_OBS =
+            Collections.synchronizedMap(new LinkedHashMap<Integer, Long>(32, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Integer, Long> eldest) {
+                    return size() > 32;
+                }
+            });
 
     private HerTokDownloader() {}
+
+    public static boolean isExtracting() {
+        return Boolean.TRUE.equals(IN_EXTRACT.get());
+    }
 
     public static CapturedMedia buildMediaSnapshot(Aweme aweme) {
         if (aweme == null) return null;
@@ -284,7 +296,14 @@ public final class HerTokDownloader {
     }
 
     public static void observeVideoStream(Video video, VideoUrlModel urlModel) {
-        if (video == null) return;
+        if (video == null || Boolean.TRUE.equals(IN_EXTRACT.get())) return;
+        int vidId = System.identityHashCode(video);
+        long now = System.currentTimeMillis();
+        Long lastTs = RECENT_VIDEO_OBS.get(vidId);
+        if (lastTs != null && (now - lastTs) < 4000L) return;
+        RECENT_VIDEO_OBS.put(vidId, now);
+
+        IN_EXTRACT.set(Boolean.TRUE);
         try {
             int rawDur = video.getDuration();
             int durSec = rawDur > 1000 ? Math.round(rawDur / 1000f) : rawDur;
@@ -303,7 +322,7 @@ public final class HerTokDownloader {
             String vUrl = vUrls.isEmpty() ? firstUrl(urlModel) : vUrls.get(0);
             if (vUrl.isEmpty()) return;
 
-            String key = "vid_" + Integer.toHexString(System.identityHashCode(video));
+            String key = "vid_" + Integer.toHexString(vidId);
             CapturedMedia prev = sLatest;
             if (prev != null && vUrl.equals(prev.videoUrl) && !prev.videoTracks.isEmpty()) return;
             if (tracks.isEmpty()) {
@@ -331,6 +350,8 @@ public final class HerTokDownloader {
             RECENT_MEDIA.put(key, item);
             sLatest = item;
         } catch (Throwable ignored) {
+        } finally {
+            IN_EXTRACT.remove();
         }
     }
 
@@ -356,6 +377,8 @@ public final class HerTokDownloader {
     public static List<VideoTrack> extractVideoTracks(Video video, int durationSec) {
         List<VideoTrack> out = new ArrayList<>();
         if (video == null) return out;
+        boolean enteredHere = !Boolean.TRUE.equals(IN_EXTRACT.get());
+        if (enteredHere) IN_EXTRACT.set(Boolean.TRUE);
         try {
             int rawDur = durationSec > 0 ? durationSec
                     : (video.getDuration() > 1000 ? Math.round(video.getDuration() / 1000f) : video.getDuration());
@@ -459,6 +482,8 @@ public final class HerTokDownloader {
                 }
             }
         } catch (Throwable ignored) {
+        } finally {
+            if (enteredHere) IN_EXTRACT.remove();
         }
         return out;
     }
@@ -681,7 +706,7 @@ public final class HerTokDownloader {
                 final VideoTrack tr = target.videoTracks.get(i);
                 final boolean best = (i == 0);
                 StringBuilder title = new StringBuilder(tr.label).append(" · ").append(tr.codec);
-                if (best) title.append(" ★");
+                if (best) title.append(" · Лучшее");
                 StringBuilder sub = new StringBuilder();
                 if (tr.width > 0 && tr.height > 0) sub.append(tr.width).append("×").append(tr.height);
                 if (tr.bitrateKbps > 0) {

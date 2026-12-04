@@ -321,7 +321,7 @@ public final class HerTokConfig {
 
     private static volatile boolean sNavCapsule = true;
     private static volatile boolean sNavGlass = true;
-    private static volatile boolean sLiveGlass = true;
+    private static volatile boolean sLiveGlass = false;
     private static volatile boolean sTotalGlass = false;
     private static volatile int sGlassAlpha = 68;
     private static volatile int sGlassRadius = 22;
@@ -386,11 +386,21 @@ public final class HerTokConfig {
 
     private HerTokConfig() {}
 
+    private static volatile Method sCurrentAppMethod;
+    private static volatile long sLastEnsureTryMs = 0L;
+
     public static void ensureInit() {
         if (sPrefs != null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - sLastEnsureTryMs < 120L) return;
+        sLastEnsureTryMs = now;
         try {
-            Class<?> at = Class.forName("android.app.ActivityThread");
-            Method m = at.getMethod("currentApplication");
+            Method m = sCurrentAppMethod;
+            if (m == null) {
+                Class<?> at = Class.forName("android.app.ActivityThread");
+                m = at.getMethod("currentApplication");
+                sCurrentAppMethod = m;
+            }
             Object app = m.invoke(null);
             if (app instanceof Application) {
                 init((Application) app);
@@ -514,7 +524,7 @@ public final class HerTokConfig {
 
         sNavCapsule = p.getBoolean(KEY_NAV_CAPSULE, true);
         sNavGlass = p.getBoolean(KEY_NAV_GLASS, true);
-        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, true);
+        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, false);
         sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, false);
         sGlassAlpha = Math.max(20, Math.min(95, p.getInt(KEY_GLASS_ALPHA, 68)));
         sGlassRadius = Math.max(8, Math.min(34, p.getInt(KEY_GLASS_RADIUS, 22)));
@@ -613,6 +623,14 @@ public final class HerTokConfig {
                     .putString(KEY_THEME_PRESET, sThemePreset)
                     .putString(KEY_DESIGN_MODE, sDesignMode)
                     .putBoolean("ui_v23_m3_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v231_perf_migrated", false)) {
+            // Keep hardware SurfaceView video decoding active by default for zero frame drops
+            sLiveGlass = false;
+            p.edit()
+                    .putBoolean(KEY_LIVE_GLASS, false)
+                    .putBoolean("ui_v231_perf_migrated", true)
                     .apply();
         }
         sBadgesEnabled = p.getBoolean(KEY_BADGES_ENABLED, true);

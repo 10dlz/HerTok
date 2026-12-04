@@ -6,17 +6,49 @@ package xyz.dlz10.hertok;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * TikTok 47.2.41 A/B SettingsManager, Experiment Reader, and PlayerSettingService override table.
- * Returns null when a key is not explicitly overridden so TikTok's default server logic runs intact.
+ * TikTok 48.0.3 A/B SettingsManager, Experiment Reader, and PlayerSettingService override table.
+ * Returns null in O(1) when a key is not explicitly overridden so TikTok's default server logic runs intact.
  */
 public final class HerTokFlags {
     private static final String TELEPROMPTER_LIGHT_JSON =
             "{\"support_selfie_light_adjust\":true,\"selfie_fill_light_persist_memory\":true,"
                     + "\"selfie_fill_light_tab_memory\":true,\"selfie_fill_light_shutter_ring_shadow_order_fix\":true,"
                     + "\"lazy_load_flash_front_scene\":true,\"auto_adjust_full_brightness\":true}";
+
+    private static final Set<String> OVERRIDE_KEYS = new HashSet<>(Arrays.asList(
+            "enable_normal_splash_ad",
+            "enable_normal_splash_ad_ab",
+            "splash_ad_enable",
+            "enable_live_splash",
+            "search_ad_refactor_enable",
+            "search_enable_mix_adgap",
+            "commerce_enable",
+            "profile_left_align",
+            "profile_bg_in_allow_list",
+            "profile_bg_enable_consumption_group",
+            "long_press_speed_up_lock",
+            "audio_comment_publish",
+            "comment_multi_photo_group",
+            "tt_comment_repost",
+            "tt_comment_repost_interaction",
+            "tt_audio_comment_repost",
+            "enable_self_repost",
+            "comment_auto_translation_enabled",
+            "comment_auto_translation_display_button_under_dnt",
+            "comment_auto_translation_consumer_style",
+            "comment_auto_translation_creator_style",
+            "tt_comment_auto_translation_v2",
+            "studio_publish_limit_hashtag_switch",
+            "camera_teleprompter_mode",
+            "circle_search_block",
+            "studio_selfie_fill_light_config"
+    ));
 
     private static final ConcurrentHashMap<String, Object> BUILT_OBJECTS = new ConcurrentHashMap<>();
     private static volatile Object sGson;
@@ -25,7 +57,7 @@ public final class HerTokFlags {
     private HerTokFlags() {}
 
     public static Object resolveOverride(String key) {
-        if (key == null) return null;
+        if (key == null || !OVERRIDE_KEYS.contains(key)) return null;
 
         // 1. Splash, Search & Commerce ad suppression
         if (HerTokConfig.isAdBlockEnabled()) {

@@ -440,7 +440,7 @@ public final class HerTokHooks {
     }
 
     public static VideoUrlModel observePlayAddr(Video video, VideoUrlModel result) {
-        if (video != null && result != null) {
+        if (video != null && result != null && !HerTokDownloader.isExtracting()) {
             HerTokDownloader.observeVideoStream(video, result);
         }
         return result;
@@ -717,18 +717,30 @@ public final class HerTokHooks {
 
     // ---- Account & Avatar Observation ----
 
+    private static final ThreadLocal<Boolean> IN_CUR_USER = new ThreadLocal<>();
+
     public static User onCurUserReturned(User u) {
+        if (u == null || Boolean.TRUE.equals(IN_CUR_USER.get())) return u;
+        IN_CUR_USER.set(Boolean.TRUE);
         try {
-            if (u != null) {
-                String uid = u.getUid();
+            String uid = u.getUid();
+            if (uid != null && !uid.isEmpty()) {
                 String handle = u.getUniqueId();
-                String nick = u.getNickname();
-                String avatar = firstValidHttpsUrl(u.getAvatarLarger());
-                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatar300());
-                if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatarMedium());
-                HerTokConfig.updateCurrentUser(uid, null, handle, nick, avatar);
+                String prevUid = HerTokConfig.getCurUid();
+                String prevHandle = HerTokConfig.getCurHandle();
+                String prevAv = HerTokConfig.getCurAvatar();
+                if (!uid.equals(prevUid) || (handle != null && !handle.isEmpty() && !handle.equals(prevHandle))
+                        || prevAv == null || prevAv.isEmpty()) {
+                    String nick = u.nickname != null ? HerTokBadges.stripMarkers(u.nickname) : null;
+                    String avatar = firstValidHttpsUrl(u.getAvatarLarger());
+                    if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatar300());
+                    if (avatar == null) avatar = firstValidHttpsUrl(u.getAvatarMedium());
+                    HerTokConfig.updateCurrentUser(uid, null, handle, nick, avatar);
+                }
             }
         } catch (Throwable ignored) {
+        } finally {
+            IN_CUR_USER.remove();
         }
         return u;
     }
@@ -845,8 +857,9 @@ public final class HerTokHooks {
             String me = HerTokConfig.getCurUid();
             if (uid == null || uid.isEmpty() || (!me.isEmpty() && !uid.equals(me))) return;
             String url = firstValidHttpsUrl(model);
-            if (url != null) {
-                HerTokConfig.updateCurrentUser(uid, null, u.getUniqueId(), u.getNickname(), url);
+            if (url != null && !url.equals(HerTokConfig.getCurAvatar())) {
+                String nick = u.nickname != null ? HerTokBadges.stripMarkers(u.nickname) : null;
+                HerTokConfig.updateCurrentUser(uid, null, u.getUniqueId(), nick, url);
             }
         } catch (Throwable ignored) {
         }

@@ -71,7 +71,6 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/feed/longvideo/edgespeedup/EdgeSpeedupAssem;": "edge_speedup",
     "Lcom/ss/android/ugc/aweme/video/simplayer/PlayerConfigImpl;": "player_config",
     "Lcom/ss/android/ugc/aweme/video/simplayer/PlayerSettingServiceImpl;": "player_settings",
-    "Lcom/ss/android/ugc/playerkit/exp/PlayerSettingService;": "player_settings",
     "LX/06of;": "player_view_config",
     "LX/04w7;": "account_impl",
     "LX/06Qw;": "custom_seekbar",
@@ -911,21 +910,8 @@ def patch_user_smali(text: str) -> tuple[str, int]:
         ],
     )
     total += n2
-    out, nn = _inject_before_return(
-        out,
-        method_sig="getNickname()Ljava/lang/String;",
-        hook_fn=lambda reg, total_regs: (
-            [
-                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onNicknameRead("
-                "Lcom/ss/android/ugc/aweme/profile/model/User;"
-                "Ljava/lang/String;)Ljava/lang/String;",
-                f"    move-result-object {reg}",
-            ]
-            if (total_regs <= 16 and reg and reg != "p0")
-            else []
-        ),
-    )
-    total += nn
+    # Note: User.nickname iget-object is already hooked by TARGET_FIELDS -> onNicknameFieldRead;
+    # avoid double-decorating inside getNickname() which calls onNicknameFieldRead + onNicknameRead back-to-back.
     for sig in (
         "getAvatarLarger()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
         "getAvatar300()Lcom/ss/android/ugc/aweme/base/model/UrlModel;",
@@ -1707,26 +1693,28 @@ def patch_player_settings_smali(text: str) -> tuple[str, int]:
             body, i = _collect_method_body(lines, i + 1)
             if not any("->resolvePlayerFlag(" in b for b in body):
                 rc = _read_register_count(body)
-                if rc <= 15:
-                    hook = [
-                        f"    invoke-static {{p1, p2}}, {HERTOK_HOOKS_DESC}->resolvePlayerFlag("
-                        "Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;",
-                        "    move-result-object v0",
-                        "    if-eqz v0, :ht_player_flag",
-                        "    return-object v0",
-                        "    :ht_player_flag",
-                    ]
-                else:
-                    hook = [
-                        f"    invoke-static/range {{p1 .. p2}}, {HERTOK_HOOKS_DESC}->resolvePlayerFlag("
-                        "Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;",
-                        "    move-result-object v0",
-                        "    if-eqz v0, :ht_player_flag",
-                        "    return-object v0",
-                        "    :ht_player_flag",
-                    ]
-                body = _insert_at_first_insn(body, hook)
-                hits += 1
+                # sig_48 has 6 params (this + 5 args): requires >= 7 registers so v0 does not clobber p0 (this)
+                if rc >= 7:
+                    if rc <= 15:
+                        hook = [
+                            f"    invoke-static {{p1, p2}}, {HERTOK_HOOKS_DESC}->resolvePlayerFlag("
+                            "Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;",
+                            "    move-result-object v0",
+                            "    if-eqz v0, :ht_player_flag",
+                            "    return-object v0",
+                            "    :ht_player_flag",
+                        ]
+                    else:
+                        hook = [
+                            f"    invoke-static/range {{p1 .. p2}}, {HERTOK_HOOKS_DESC}->resolvePlayerFlag("
+                            "Ljava/lang/String;Ljava/lang/reflect/Type;)Ljava/lang/Object;",
+                            "    move-result-object v0",
+                            "    if-eqz v0, :ht_player_flag",
+                            "    return-object v0",
+                            "    :ht_player_flag",
+                        ]
+                    body = _insert_at_first_insn(body, hook)
+                    hits += 1
             out_lines.extend(body)
             if i < len(lines):
                 out_lines.append(lines[i])
