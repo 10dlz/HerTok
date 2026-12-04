@@ -222,6 +222,8 @@ public final class HerTokStudioActivity extends Activity {
             root.setBackgroundColor(theme.bgCanvas);
             if (!embedded && activity instanceof HerTokStudioActivity) {
                 ((HerTokStudioActivity) activity).applyWindowBars();
+            } else if (embedded) {
+                HerTokEntryRow.refreshEmbeddedChrome();
             }
             if (animate) {
                 HerMotion.change(root);
@@ -442,7 +444,11 @@ public final class HerTokStudioActivity extends Activity {
             String handle = HerTokConfig.getCurHandle();
             av.setInitials(handle.isEmpty() ? "H" : handle.substring(0, 1).toUpperCase(Locale.ROOT));
             android.graphics.Bitmap cachedAv = HerNavStyler.getCachedProfileAvatar();
-            if (cachedAv != null && !cachedAv.isRecycled()) av.setBitmap(cachedAv);
+            if (cachedAv != null && !cachedAv.isRecycled()) {
+                av.setBitmap(cachedAv);
+            } else {
+                HerTokStreaks.loadAvatarBitmapAsync(HerTokConfig.getCurAvatar(), av);
+            }
             top.addView(av, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
 
             LinearLayout meta = new LinearLayout(ctx);
@@ -675,9 +681,9 @@ public final class HerTokStudioActivity extends Activity {
             addToggleRow(body, HerMaxShapes.POS_MID, "Тонировать системные бары",
                     "Адаптивные статус-бар и навигация под твою палитру",
                     HerTokConfig.isSysBars(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_SYS_BARS, v));
-            addToggleRow(body, HerMaxShapes.POS_BOT, "Сбросить свой цвет",
+            addActionRow(body, HerMaxShapes.POS_BOT, "Сбросить свой цвет",
                     "Вернуться к системной палитре обоев Android",
-                    false, v -> {
+                    () -> {
                         HerTokConfig.setInt(HerTokConfig.KEY_CUSTOM_ACCENT_RGB, 0);
                         HerTokConfig.setInt(HerTokConfig.KEY_CUSTOM_SURFACE_RGB, 0);
                         HerTokConfig.setString(HerTokConfig.KEY_THEME_PRESET, "system");
@@ -726,7 +732,11 @@ public final class HerTokStudioActivity extends Activity {
                 av.setLetterColor(active ? theme.onPrimaryAccent : theme.onSecondaryContainer);
                 av.setInitials(initLetter);
                 android.graphics.Bitmap shapeAv = HerNavStyler.getCachedProfileAvatar();
-                if (shapeAv != null && !shapeAv.isRecycled()) av.setBitmap(shapeAv);
+                if (shapeAv != null && !shapeAv.isRecycled()) {
+                    av.setBitmap(shapeAv);
+                } else {
+                    HerTokStreaks.loadAvatarBitmapAsync(HerTokConfig.getCurAvatar(), av);
+                }
                 tile.addView(av, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
 
                 TextView tv = new TextView(ctx);
@@ -930,11 +940,13 @@ public final class HerTokStudioActivity extends Activity {
 
                 if (stickers.isEmpty()) {
                     TextView empty = new TextView(ctx);
+                    String diag = HerTokStreaks.getLastStickerDiag();
                     empty.setText(autoSynced[0]
-                            ? "Избранные стикеры и наборы не найдены. Добавь любой стикер в избранное в чате TikTok и нажми «Обновить»."
-                            : "Синхронизируем избранные стикеры и наборы через IMStickerApi...");
+                            ? ("Избранные стикеры и наборы не найдены. Добавь любой стикер в избранное в чате TikTok и нажми «Обновить»."
+                                    + (diag.isEmpty() ? "" : ("\n" + diag)))
+                            : "Загружаем твои избранные стикеры и наборы из TikTok...");
                     empty.setTextColor(theme.textSecondary);
-                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                    empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
                     empty.setPadding(0, Math.round(8 * d), 0, Math.round(4 * d));
                     stickerCard.addView(empty);
                     if (!autoSynced[0]) {
@@ -954,6 +966,7 @@ public final class HerTokStudioActivity extends Activity {
                 grid.setPadding(0, Math.round(10 * d), 0, Math.round(2 * d));
 
                 final List<LinearLayout> cells = new ArrayList<>();
+                final List<TextView> cellTags = new ArrayList<>();
                 for (int i = 0; i < stickers.size(); i++) {
                     final HerTokStreaks.UserSticker st = stickers.get(i);
                     boolean active = selected != null && st.key.equals(selected.key);
@@ -974,26 +987,28 @@ public final class HerTokStudioActivity extends Activity {
                     fb.setTextSize(11f);
                     fb.setTextColor(theme.textSecondary);
                     fb.setText(st.title.isEmpty() ? "Стикер" : st.title);
-                    imgBox.addView(iv, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
-                    imgBox.addView(fb, new FrameLayout.LayoutParams(Math.round(60 * d), Math.round(60 * d), Gravity.CENTER));
-                    if (!st.thumbUrl.isEmpty()) {
-                        HerTokStreaks.loadBitmapInto(st.thumbUrl, iv, fb, st.title);
+                    imgBox.addView(iv, new FrameLayout.LayoutParams(Math.round(66 * d), Math.round(66 * d), Gravity.CENTER));
+                    imgBox.addView(fb, new FrameLayout.LayoutParams(Math.round(66 * d), Math.round(66 * d), Gravity.CENTER));
+                    if (!st.thumbUrls.isEmpty()) {
+                        HerTokStreaks.loadBitmapInto(st.thumbUrls, iv, fb, st.title);
                     } else {
                         iv.setVisibility(View.GONE);
                     }
-                    cell.addView(imgBox, new LinearLayout.LayoutParams(Math.round(64 * d), Math.round(64 * d)));
+                    cell.addView(imgBox, new LinearLayout.LayoutParams(Math.round(70 * d), Math.round(70 * d)));
 
                     TextView tag = new TextView(ctx);
                     tag.setText(st.sourceTag);
-                    tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+                    tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
                     tag.setTextColor(active ? theme.onPrimaryContainer : theme.textSecondary);
-                    tag.setPadding(0, Math.round(4 * d), 0, 0);
+                    tag.setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
+                    tag.setPadding(0, Math.round(5 * d), 0, 0);
                     cell.addView(tag);
 
                     LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                            Math.round(82 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
+                            Math.round(88 * d), ViewGroup.LayoutParams.WRAP_CONTENT);
                     clp.rightMargin = Math.round(8 * d);
                     cells.add(cell);
+                    cellTags.add(tag);
                     final int idx = i;
                     cell.setOnClickListener(v -> {
                         HerMotion.hapticTick(v);
@@ -1005,6 +1020,9 @@ public final class HerTokStudioActivity extends Activity {
                             cells.get(j).setBackground(HerMaxShapes.rippleRounded(
                                     sel ? theme.primaryContainer : theme.surfaceElevated,
                                     theme.ripple, 0, 0f, 18 * d));
+                            cellTags.get(j).setTextColor(sel ? theme.onPrimaryContainer : theme.textSecondary);
+                            cellTags.get(j).setTypeface(Typeface.create("sans-serif-medium",
+                                    sel ? Typeface.BOLD : Typeface.NORMAL));
                         }
                         Toast.makeText(ctx, "Выбран стикер: " + st.title, Toast.LENGTH_SHORT).show();
                     });
@@ -1012,6 +1030,16 @@ public final class HerTokStudioActivity extends Activity {
                 }
                 hsv.addView(grid);
                 stickerCard.addView(hsv);
+                if (!autoSynced[0]) {
+                    autoSynced[0] = true;
+                    final int prevCount = stickers.size();
+                    HerTokStreaks.refreshStickersAsync(false, refreshed -> {
+                        if (refreshed != null && refreshed.size() > prevCount) {
+                            populateRef[0].run();
+                            chatPreview.update(HerTokStreaks.getSelectedSticker(), false);
+                        }
+                    });
+                }
             };
             populateRef[0].run();
 

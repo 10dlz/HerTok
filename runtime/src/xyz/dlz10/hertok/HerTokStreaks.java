@@ -8,7 +8,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.LruCache;
@@ -22,20 +24,26 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -160,17 +168,37 @@ public final class HerTokStreaks {
         public final long setId;
         public final String title;
         public final String thumbUrl;
+        public final List<String> thumbUrls;
         public final String sourceTag;
         public final Object rawObject;
 
         public UserSticker(String key, String kind, long id, long setId,
                 String title, String thumbUrl, String sourceTag, Object rawObject) {
+            this(key, kind, id, setId, title,
+                    thumbUrl == null || thumbUrl.isEmpty()
+                            ? Collections.emptyList()
+                            : Collections.singletonList(thumbUrl),
+                    sourceTag, rawObject);
+        }
+
+        public UserSticker(String key, String kind, long id, long setId,
+                String title, List<String> urls, String sourceTag, Object rawObject) {
             this.key = key;
             this.kind = kind;
             this.id = id;
             this.setId = setId;
             this.title = title == null ? "" : title;
-            this.thumbUrl = thumbUrl == null ? "" : thumbUrl;
+            List<String> clean = new ArrayList<>();
+            if (urls != null) {
+                for (String u : urls) {
+                    if (u != null && u.startsWith("http") && !clean.contains(u)) {
+                        clean.add(u);
+                        if (clean.size() >= 4) break;
+                    }
+                }
+            }
+            this.thumbUrls = Collections.unmodifiableList(clean);
+            this.thumbUrl = clean.isEmpty() ? "" : clean.get(0);
             this.sourceTag = sourceTag == null ? "" : sourceTag;
             this.rawObject = rawObject;
         }
@@ -184,6 +212,11 @@ public final class HerTokStreaks {
                 o.put("sid", setId);
                 o.put("t", title);
                 o.put("u", thumbUrl);
+                if (!thumbUrls.isEmpty()) {
+                    JSONArray arr = new JSONArray();
+                    for (String u : thumbUrls) arr.put(u);
+                    o.put("us", arr);
+                }
                 o.put("src", sourceTag);
                 return o.toString();
             } catch (Throwable ignored) {
@@ -197,13 +230,25 @@ public final class HerTokStreaks {
                 JSONObject o = new JSONObject(raw);
                 String k = o.optString("k", "");
                 if (k.isEmpty()) return null;
+                List<String> urls = new ArrayList<>();
+                JSONArray arr = o.optJSONArray("us");
+                if (arr != null) {
+                    for (int i = 0; i < arr.length(); i++) {
+                        String u = arr.optString(i, "");
+                        if (u.startsWith("http")) urls.add(u);
+                    }
+                }
+                String primary = o.optString("u", "");
+                if (primary.startsWith("http") && !urls.contains(primary)) {
+                    urls.add(0, primary);
+                }
                 return new UserSticker(
                         k,
                         o.optString("kind", "item"),
                         o.optLong("id", 0L),
                         o.optLong("sid", 0L),
                         o.optString("t", ""),
-                        o.optString("u", ""),
+                        urls,
                         o.optString("src", ""),
                         null);
             } catch (Throwable ignored) {
@@ -222,6 +267,12 @@ public final class HerTokStreaks {
 
     private static final Map<String, StreakSnapshot> CACHE = new ConcurrentHashMap<>();
     private static final Map<String, UserSticker> LIVE_STICKERS = new ConcurrentHashMap<>();
+    private static volatile String sLastStickerUid = "";
+    private static volatile String sLastStickerDiag = "";
+
+    public static String getLastStickerDiag() {
+        return sLastStickerDiag;
+    }
 
     private HerTokStreaks() {}
 
@@ -304,13 +355,24 @@ public final class HerTokStreaks {
         }
     }
 
-    // ---- User's Own TikTok Stickers (48.0.3 IMStickerApi -> X.18X8) ----
+    // ---- User's Own TikTok Stickers (48.0.3 X.0Ais.LLLLZIL -> X.0Hfe + X.18X8) ----
+
+    private static void syncStickerAccountCache() {
+        String uid = HerTokConfig.getCurUid();
+        if (uid != null && !uid.isEmpty() && !uid.equals(sLastStickerUid)) {
+            if (!sLastStickerUid.isEmpty()) {
+                LIVE_STICKERS.clear();
+            }
+            sLastStickerUid = uid;
+        }
+    }
 
     public static UserSticker getSelectedSticker() {
+        syncStickerAccountCache();
         UserSticker saved = UserSticker.fromJson(HerTokConfig.getStreakStickerJson());
         if (saved != null) {
             UserSticker live = LIVE_STICKERS.get(saved.key);
-            if (live != null) return live;
+            if (live != null && live.rawObject != null) return live;
         }
         List<UserSticker> all = loadUserStickers();
         if (saved != null) {
@@ -336,13 +398,13 @@ public final class HerTokStreaks {
     }
 
     /**
-     * Triggers TikTok 48.0.3's BasicStickerRepository (X.18X8) to fetch user's
-     * favorites and added sticker sets from API/DB, polls briefly until populated,
-     * and invokes callback on main thread.
+     * Triggers TikTok 48.0.3's unified IMStickerRepository (X.0Ais.LLLLZIL -> X.0Hff / X.0Hfe)
+     * AND base BasicStickerRepository (X.18X8) to fetch the user's real favorites and added
+     * sticker sets from TikTok's API/DB, polls briefly until populated, and delivers on main thread.
      */
     public static void refreshStickersAsync(boolean forceRemote, StickersCallback cb) {
         EXEC.execute(() -> {
-            List<UserSticker> loaded = refreshStickersBlocking(forceRemote, 4500L);
+            List<UserSticker> loaded = refreshStickersBlocking(forceRemote, 5500L);
             if (cb != null) {
                 MAIN.post(() -> cb.onLoaded(loaded));
             }
@@ -350,19 +412,22 @@ public final class HerTokStreaks {
     }
 
     public static List<UserSticker> refreshStickersBlocking(boolean forceRemote, long maxWaitMs) {
-        try {
-            Object api = resolveStickerApi();
-            Object store = api != null ? resolveStickerStore(api) : null;
-            if (store != null) {
-                triggerRepoRefresh(store, forceRemote);
-            }
-        } catch (Throwable ignored) {
+        syncStickerAccountCache();
+        List<Object> repos = resolveStickerRepos();
+        for (Object repo : repos) {
+            triggerRepoRefresh(repo, forceRemote);
         }
         List<UserSticker> list = loadUserStickers();
         long deadline = System.currentTimeMillis() + Math.max(0L, maxWaitMs);
-        while (list.isEmpty() && System.currentTimeMillis() < deadline) {
+        int stableEmptyPolls = 0;
+        while (System.currentTimeMillis() < deadline) {
+            if (!list.isEmpty()) {
+                // Give one brief extra tick (350ms) on forced remote sync so both favorites and sets settle
+                if (!forceRemote || stableEmptyPolls >= 1) break;
+                stableEmptyPolls++;
+            }
             try {
-                Thread.sleep(450L);
+                Thread.sleep(320L);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
@@ -372,99 +437,131 @@ public final class HerTokStreaks {
         return list;
     }
 
-    private static void triggerRepoRefresh(Object store, boolean force) {
-        if (store == null) return;
+    private static void triggerRepoRefresh(Object repo, boolean force) {
+        if (repo == null) return;
         try {
-            Method mFav = store.getClass().getMethod("refreshFavouriteStickers", boolean.class, boolean.class, String.class);
-            mFav.invoke(store, Boolean.TRUE, Boolean.valueOf(force), "chat");
+            Method mFav = repo.getClass().getMethod("refreshFavouriteStickers", boolean.class, boolean.class, String.class);
+            mFav.setAccessible(true);
+            mFav.invoke(repo, Boolean.FALSE, Boolean.valueOf(force), "chat");
         } catch (Throwable ignored) {
         }
         try {
-            Method mSets = store.getClass().getMethod("refreshAddedStickerSets", boolean.class, boolean.class, String.class);
-            mSets.invoke(store, Boolean.TRUE, Boolean.valueOf(force), "chat");
+            Method mSets = repo.getClass().getMethod("refreshAddedStickerSets", boolean.class, boolean.class, String.class);
+            mSets.setAccessible(true);
+            mSets.invoke(repo, Boolean.FALSE, Boolean.valueOf(force), "chat");
         } catch (Throwable ignored) {
         }
     }
 
     /**
-     * Reads the user's real TikTok stickers (favorites, recents, and sticker sets)
-     * from IMStickerApi -> LX/18Y6.LJIJJLI() -> LX/18X8 (BasicStickerRepository).
+     * Reads the user's real TikTok stickers (favorites, added sticker sets, and recents)
+     * across BOTH TikTok 48.0.3's unified IMStickerRepository (`X.0Ais.LLLLZIL()` -> `X.0Hff`/`X.0Hfe`)
+     * and the built-in base `BasicStickerRepository` (`X.0Ais.LLLZLL(X.0Ais.LLLZL())` -> `X.18X8`).
      */
     public static List<UserSticker> loadUserStickers() {
+        syncStickerAccountCache();
         Map<String, UserSticker> out = new LinkedHashMap<>();
+        int favCount = 0;
+        int setCount = 0;
+        int recCount = 0;
+        StringBuilder repoNames = new StringBuilder();
         try {
-            Object api = resolveStickerApi();
-            if (api != null) {
-                Object store = resolveStickerStore(api);
-                if (store != null) {
-                    // 1. Favorites: X.18X8.LJIIJ (getFavouriteStickersFlow -> StateFlow<LX/0Hii<List<StickerItem>>>)
-                    Object favFlow = invokeNoArg(store, "getFavouriteStickersFlow");
-                    if (favFlow == null) favFlow = readFieldObj(store, "LJIIJ");
-                    Object favList = unwrapFlowList(favFlow);
-                    collectStickerItems(favList, "Избранное", out);
+            List<Object> repos = resolveStickerRepos();
+            for (Object repo : repos) {
+                if (repo == null) continue;
+                if (repoNames.length() > 0) repoNames.append("+");
+                repoNames.append(repo.getClass().getSimpleName());
 
-                    // 2. Recents: X.18X8.LJI (LX/0fvg -> LIZ: StateFlow<List<StickerItem>>)
-                    Object recHolder = readFieldObj(store, "LJI");
-                    if (recHolder != null) {
-                        Object recFlow = readFieldObj(recHolder, "LIZ");
-                        Object recList = unwrapFlowList(recFlow != null ? recFlow : recHolder);
-                        collectStickerItems(recList, "Недавние", out);
-                    }
+                // 1. Favorites: LX/0Hfe.getFavouriteStickersFlow() -> StateFlow<LX/0Hii<List<StickerItem>>>
+                int beforeFav = out.size();
+                Object favFlow = invokeNoArg(repo, "getFavouriteStickersFlow");
+                if (favFlow == null) favFlow = readFieldObj(repo, "LJIIJ");
+                Object favList = unwrapFlowList(favFlow);
+                collectStickerItems(favList, "Избранное", out);
+                favCount += (out.size() - beforeFav);
 
-                    // 3. Sticker Sets: X.18X8.LJIIL (Map<Long, StateFlow<LX/0Hii<List<SetSticker>>>>)
-                    //    + LJIILIIL, LJIILJJIL, LJIILL (Map<..., List<SetSticker>>)
-                    for (String mapField : new String[]{"LJIIL", "LJIILIIL", "LJIILJJIL", "LJIILL"}) {
-                        Object mObj = readFieldObj(store, mapField);
-                        if (mObj instanceof Map<?, ?>) {
-                            for (Map.Entry<?, ?> e : ((Map<?, ?>) mObj).entrySet()) {
-                                Object v = e.getValue();
-                                Object listObj = (v instanceof List<?>) ? v : unwrapFlowList(v);
-                                if (listObj instanceof List<?>) {
-                                    collectSetStickers((List<?>) listObj, "Набор", out);
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. If user has added sticker sets in LJIIIZ (getAddedStickerSetsFlow) whose items aren't fetched yet,
-                    //    trigger refreshSetStickers(setIds, "chat") and also read any inline stickers.
-                    Object setsFlow = invokeNoArg(store, "getAddedStickerSetsFlow");
-                    if (setsFlow == null) setsFlow = readFieldObj(store, "LJIIIZ");
-                    Object setsList = unwrapFlowList(setsFlow);
-                    if (setsList instanceof List<?> && !((List<?>) setsList).isEmpty()) {
-                        List<Long> missingSetIds = new ArrayList<>();
-                        for (Object info : (List<?>) setsList) {
-                            if (info == null) continue;
-                            long sid = invokeLong(info, "getSetId", 0L);
-                            if (sid <= 0L) sid = invokeLong(info, "getId", 0L);
-                            if (sid > 0L) {
-                                Object sf = null;
-                                try {
-                                    Method gsf = store.getClass().getMethod("getSetStickersFlow", long.class);
-                                    sf = gsf.invoke(store, sid);
-                                } catch (Throwable ignored) {
-                                }
-                                Object sl = unwrapFlowList(sf);
-                                if (sl instanceof List<?> && !((List<?>) sl).isEmpty()) {
-                                    collectSetStickers((List<?>) sl, "Набор", out);
-                                } else {
-                                    missingSetIds.add(sid);
-                                }
-                            }
-                        }
-                        if (!missingSetIds.isEmpty()) {
+                // 2. Added Sticker Sets: LX/0Hfe.getAddedStickerSetsFlow() -> List<StickerSetInfo>
+                //    + getSetStickersFlow(setId) -> StateFlow<LX/0Hii<List<SetSticker>>>
+                int beforeSet = out.size();
+                Object setsFlow = invokeNoArg(repo, "getAddedStickerSetsFlow");
+                if (setsFlow == null) setsFlow = readFieldObj(repo, "LJIIIZ");
+                Object setsList = unwrapFlowList(setsFlow);
+                if (setsList instanceof List<?> && !((List<?>) setsList).isEmpty()) {
+                    List<Long> missingSetIds = new ArrayList<>();
+                    for (Object info : (List<?>) setsList) {
+                        if (info == null) continue;
+                        long sid = readLongField(info, "setId", 0L);
+                        if (sid <= 0L) sid = invokeLong(info, "getSetId", 0L);
+                        if (sid <= 0L) sid = readLongField(info, "id", 0L);
+                        if (sid <= 0L) sid = invokeLong(info, "getId", 0L);
+                        if (sid > 0L) {
+                            Object sf = null;
                             try {
-                                Method mRef = store.getClass().getMethod("refreshSetStickers", List.class, String.class);
-                                mRef.invoke(store, missingSetIds, "chat");
+                                Method gsf = repo.getClass().getMethod("getSetStickersFlow", long.class);
+                                gsf.setAccessible(true);
+                                sf = gsf.invoke(repo, sid);
                             } catch (Throwable ignored) {
+                            }
+                            Object sl = unwrapFlowList(sf);
+                            if (sl instanceof List<?> && !((List<?>) sl).isEmpty()) {
+                                collectSetStickers((List<?>) sl, "Набор", out);
+                            } else {
+                                missingSetIds.add(sid);
+                            }
+                        }
+                    }
+                    if (!missingSetIds.isEmpty()) {
+                        try {
+                            Method mRef = repo.getClass().getMethod("refreshSetStickers", List.class, String.class);
+                            mRef.setAccessible(true);
+                            mRef.invoke(repo, missingSetIds, "chat");
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+
+                // 3. Also inspect BasicStickerRepository (X.18X8) internal set maps if present
+                for (String mapField : new String[]{"LJIIL", "LJIILIIL", "LJIILJJIL", "LJIILL"}) {
+                    Object mObj = readFieldObj(repo, mapField);
+                    if (mObj instanceof Map<?, ?>) {
+                        for (Map.Entry<?, ?> e : ((Map<?, ?>) mObj).entrySet()) {
+                            Object v = e.getValue();
+                            Object listObj = (v instanceof List<?>) ? v : unwrapFlowList(v);
+                            if (listObj instanceof List<?>) {
+                                collectSetStickers((List<?>) listObj, "Набор", out);
                             }
                         }
                     }
                 }
+                setCount += (out.size() - beforeSet);
+
+                // 4. Recents attached to X.18X8.LJI (LX/0fvg)
+                int beforeRec = out.size();
+                Object recHolder = readFieldObj(repo, "LJI");
+                if (recHolder != null) {
+                    Object recFlow = readFieldObj(recHolder, "LIZ");
+                    Object recList = unwrapFlowList(recFlow != null ? recFlow : recHolder);
+                    collectStickerItems(recList, "Недавние", out);
+                }
+                recCount += (out.size() - beforeRec);
+            }
+
+            // 5. Direct singleton RecentStickers holder: X.0Ais.LLLZL() -> X.0fvg.LIZ
+            try {
+                int beforeRec2 = out.size();
+                Object fvg = Class.forName("X.0Ais").getMethod("LLLZL").invoke(null);
+                if (fvg != null) {
+                    Object recFlow = readFieldObj(fvg, "LIZ");
+                    Object recList = unwrapFlowList(recFlow != null ? recFlow : fvg);
+                    collectStickerItems(recList, "Недавние", out);
+                }
+                recCount += (out.size() - beforeRec2);
+            } catch (Throwable ignored) {
             }
         } catch (Throwable ignored) {
         }
-        // Keep previously cached live stickers if still relevant
+
+        // Preserve live stickers already hydrated in this session
         for (UserSticker cached : LIVE_STICKERS.values()) {
             if (!out.containsKey(cached.key) && cached.rawObject != null) {
                 out.put(cached.key, cached);
@@ -473,12 +570,16 @@ public final class HerTokStreaks {
         for (UserSticker st : out.values()) {
             LIVE_STICKERS.put(st.key, st);
         }
+        sLastStickerDiag = "Репо: " + (repoNames.length() > 0 ? repoNames.toString() : "нет")
+                + " · Избранные: " + favCount
+                + " · Наборы: " + setCount
+                + " · Недавние: " + recCount;
         return new ArrayList<>(out.values());
     }
 
     private static Object unwrapFlowList(Object obj) {
         Object cur = obj;
-        for (int step = 0; cur != null && step < 4; step++) {
+        for (int step = 0; cur != null && step < 6; step++) {
             if (cur instanceof List<?>) return cur;
             Object next = invokeNoArg(cur, "getValue");
             if (next != null && next != cur) {
@@ -490,12 +591,22 @@ public final class HerTokStreaks {
                 cur = next;
                 continue;
             }
+            next = readFieldObj(cur, "LLJJIJI");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
             next = readFieldObj(cur, "_state");
             if (next != null && next != cur) {
                 cur = next;
                 continue;
             }
             next = readFieldObj(cur, "LIZ");
+            if (next != null && next != cur) {
+                cur = next;
+                continue;
+            }
+            next = readFieldObj(cur, "data");
             if (next != null && next != cur) {
                 cur = next;
                 continue;
@@ -511,39 +622,87 @@ public final class HerTokStreaks {
             Field f = apiCls.getField("LIZ");
             Object comp = f.get(null);
             if (comp != null) {
-                return comp.getClass().getMethod("LIZ").invoke(comp);
+                Object api = invokeNoArg(comp, "LIZ");
+                if (api != null && !isStubStickerApi(api)) return api;
+                api = invokeNoArg(comp, "LIZIZ");
+                if (api != null && !isStubStickerApi(api)) return api;
             }
+        } catch (Throwable ignored) {
+        }
+        try {
+            return Class.forName("com.ss.android.ugc.aweme.im.sticker.basic.provider.BasicIMStickerImpl")
+                    .getDeclaredConstructor().newInstance();
         } catch (Throwable ignored) {
         }
         return null;
     }
 
-    private static Object resolveStickerStore(Object api) {
-        // Primary in TikTok 48.0.3: IMStickerApi.getImStickerMessageService() -> LX/18Y6.LJIJJLI() -> LX/18X8
+    private static boolean isStubStickerApi(Object api) {
+        if (api == null) return true;
+        String cn = api.getClass().getName();
+        return "X.18ZU".equals(cn) || cn.endsWith(".18ZU");
+    }
+
+    private static boolean isStubStickerRepo(Object repo) {
+        if (repo == null) return true;
+        String cn = repo.getClass().getName();
+        return "X.0Hid".equals(cn) || cn.endsWith(".0Hid");
+    }
+
+    private static void addRepoIfNew(List<Object> dst, Object candidate) {
+        if (candidate == null || isStubStickerRepo(candidate)) return;
+        for (Object existing : dst) {
+            if (existing == candidate) return;
+        }
+        dst.add(candidate);
+    }
+
+    /**
+     * Collects ALL active, non-stub TikTok 48.0.3 sticker repositories:
+     * 1) `X.0Ais.LLLLZIL()` -> `X.0Hff` (delegates to live `df_im_sticker` OR `BasicStickerRepository`)
+     * 2) `X.0Hfd.LJI()` -> live underlying `LX/0Hfe` implementation
+     * 3) `X.0Ais.LLLZLL(X.0Ais.LLLZL())` -> built-in base APK `X.18X8` (`BasicStickerRepository`),
+     *    which directly talks to TikTok's authenticated `StickerApiV2` (`im/sticker/favorites`)!
+     */
+    private static List<Object> resolveStickerRepos() {
+        List<Object> repos = new ArrayList<>();
+        // 1. Live underlying LX/0Hfe from X.0Hfd.LJI()
         try {
-            Object msgSvc = invokeNoArg(api, "getImStickerMessageService");
-            if (msgSvc != null) {
-                Object cache = invokeNoArg(msgSvc, "LJIJJLI");
-                if (cache != null) return cache;
-                cache = readFieldObj(msgSvc, "LIZIZ");
-                if (cache != null) return cache;
+            Object live = Class.forName("X.0Hfd").getMethod("LJI").invoke(null);
+            addRepoIfNew(repos, live);
+        } catch (Throwable ignored) {
+        }
+        // 2. Official unified repository getter audited against BasicFavouriteStickerPageCell: X.0Ais.LLLLZIL()
+        try {
+            Object unified = Class.forName("X.0Ais").getMethod("LLLLZIL").invoke(null);
+            addRepoIfNew(repos, unified);
+        } catch (Throwable ignored) {
+        }
+        // 3. Built-in base APK BasicStickerRepository (X.18X8) via X.0Ais.LLLZLL(X.0Ais.LLLZL())
+        try {
+            Class<?> ais = Class.forName("X.0Ais");
+            Object fvg = ais.getMethod("LLLZL").invoke(null);
+            if (fvg != null) {
+                Method mBasic = ais.getMethod("LLLZLL", fvg.getClass());
+                Object basic = mBasic.invoke(null, fvg);
+                addRepoIfNew(repos, basic);
             }
         } catch (Throwable ignored) {
         }
+        // 4. Legacy fallback via IMStickerApi.getImStickerMessageService().LJIJJLI()
         try {
-            Object storeSvc = invokeNoArg(api, "getImStickerStoreService");
-            if (storeSvc != null) {
-                for (Method m : storeSvc.getClass().getMethods()) {
-                    if (m.getParameterTypes().length == 0
-                            && m.getReturnType().getName().endsWith("18X8")) {
-                        Object cache = m.invoke(storeSvc);
-                        if (cache != null) return cache;
-                    }
+            Object api = resolveStickerApi();
+            if (api != null) {
+                Object msgSvc = invokeNoArg(api, "getImStickerMessageService");
+                if (msgSvc != null) {
+                    Object cache = invokeNoArg(msgSvc, "LJIJJLI");
+                    if (cache == null) cache = readFieldObj(msgSvc, "LIZIZ");
+                    addRepoIfNew(repos, cache);
                 }
             }
         } catch (Throwable ignored) {
         }
-        return null;
+        return repos;
     }
 
     private static void collectStickerItems(Object listObj, String source, Map<String, UserSticker> out) {
@@ -561,15 +720,16 @@ public final class HerTokStreaks {
                     title = readStrField(base, "title");
                     if (title.isEmpty()) title = invokeStr(base, "getTitle");
                 }
-                if (id <= 0L) id = Math.abs(item.hashCode());
-                String url = extractStickerItemUrl(item, base);
+                if (id <= 0L) id = Math.abs((long) item.hashCode());
+                List<String> urls = extractStickerItemUrls(item, base);
                 String key = "item:" + id;
-                if (!out.containsKey(key)) {
+                UserSticker existing = out.get(key);
+                if (existing == null || (existing.thumbUrl.isEmpty() && !urls.isEmpty())) {
                     out.put(key, new UserSticker(key, "item", id, 0L,
-                            title.isEmpty() ? ("Стикер #" + (id % 10000)) : title,
-                            url, source, item));
+                            title.isEmpty() ? ("Стикер #" + (Math.abs(id) % 10000)) : title,
+                            urls, source, item));
                 }
-                if (out.size() >= 48) return;
+                if (out.size() >= 64) return;
             } catch (Throwable ignored) {
             }
         }
@@ -580,65 +740,136 @@ public final class HerTokStreaks {
             if (st == null) continue;
             try {
                 long id = invokeLong(st, "getStickerId", 0L);
+                if (id <= 0L) id = readLongField(st, "stickerId", 0L);
                 long setId = invokeLong(st, "getSetId", 0L);
-                if (id <= 0L) id = Math.abs(st.hashCode());
+                if (setId <= 0L) setId = readLongField(st, "setId", 0L);
+                if (id <= 0L) id = Math.abs((long) st.hashCode());
                 String title = invokeStr(st, "getName");
-                String url = extractSetStickerUrl(st);
+                if (title.isEmpty()) title = readStrField(st, "name");
+                List<String> urls = extractSetStickerUrls(st);
                 String key = "set:" + setId + ":" + id;
-                if (!out.containsKey(key)) {
+                UserSticker existing = out.get(key);
+                if (existing == null || (existing.thumbUrl.isEmpty() && !urls.isEmpty())) {
                     out.put(key, new UserSticker(key, "set", id, setId,
-                            title.isEmpty() ? ("Стикер #" + (id % 10000)) : title,
-                            url, source, st));
+                            title.isEmpty() ? ("Стикер #" + (Math.abs(id) % 10000)) : title,
+                            urls, source, st));
                 }
-                if (out.size() >= 64) return;
+                if (out.size() >= 80) return;
             } catch (Throwable ignored) {
             }
         }
     }
 
-    private static String extractStickerItemUrl(Object item, Object base) {
-        String u = firstUrlFromObject(invokeNoArg(item, "currentThumbnail"));
-        if (!u.isEmpty()) return u;
+    private static List<String> extractStickerItemUrls(Object item, Object base) {
+        Set<String> found = new LinkedHashSet<>();
+        collectUrlsFromObject(invokeNoArg(item, "currentThumbnail"), found);
+        collectUrlsFromObject(invokeNoArg(item, "currentImage"), found);
         if (base != null) {
-            u = firstUrlFromObject(readFieldObj(base, "image"));
-            if (!u.isEmpty()) return u;
-            u = firstUrlFromObject(invokeNoArg(base, "getImage"));
-            if (!u.isEmpty()) return u;
+            collectUrlsFromObject(readFieldObj(base, "thumbnail"), found);
+            collectUrlsFromObject(readFieldObj(base, "image"), found);
+            collectUrlsFromObject(invokeNoArg(base, "getThumbnail"), found);
+            collectUrlsFromObject(invokeNoArg(base, "getImage"), found);
         }
-        return "";
+        if (found.isEmpty()) {
+            deepCollectHttpUrls(item, Collections.newSetFromMap(new IdentityHashMap<>()), found, 0);
+        }
+        return rankStickerUrls(found);
     }
 
-    private static String extractSetStickerUrl(Object st) {
-        for (String m : new String[]{"getStaticUrl", "getAnimateUrl"}) {
-            Object holder = invokeNoArg(st, m);
+    private static List<String> extractSetStickerUrls(Object st) {
+        Set<String> found = new LinkedHashSet<>();
+        Object[] holders = new Object[]{
+            invokeNoArg(st, "getStaticUrl"),
+            invokeNoArg(st, "getAnimateUrl"),
+            readFieldObj(st, "staticUrl"),
+            readFieldObj(st, "animateUrl")
+        };
+        for (Object holder : holders) {
             if (holder == null) continue;
             for (String f : new String[]{"midResolutionUrl", "lowResolutionUrl", "highResolutionUrl"}) {
-                Object um = readFieldObj(holder, f);
-                String u = firstUrlFromObject(um);
-                if (!u.isEmpty()) return u;
+                collectUrlsFromObject(readFieldObj(holder, f), found);
             }
-            String u = firstUrlFromObject(holder);
-            if (!u.isEmpty()) return u;
+            collectUrlsFromObject(holder, found);
         }
-        return "";
+        if (found.isEmpty()) {
+            deepCollectHttpUrls(st, Collections.newSetFromMap(new IdentityHashMap<>()), found, 0);
+        }
+        return rankStickerUrls(found);
     }
 
-    private static String firstUrlFromObject(Object obj) {
-        if (obj == null) return "";
+    private static void collectUrlsFromObject(Object obj, Set<String> dst) {
+        if (obj == null || dst.size() >= 8) return;
         if (obj instanceof String) {
-            String s = (String) obj;
-            return s.startsWith("http") ? s : "";
+            String s = ((String) obj).trim();
+            if (s.startsWith("http://") || s.startsWith("https://")) dst.add(s);
+            return;
         }
         Object listObj = invokeNoArg(obj, "getUrlList");
         if (!(listObj instanceof List<?>)) listObj = readFieldObj(obj, "urlList");
         if (listObj instanceof List<?>) {
             for (Object u : (List<?>) listObj) {
-                if (u instanceof String && ((String) u).startsWith("http")) {
-                    return (String) u;
+                if (u instanceof String) {
+                    String s = ((String) u).trim();
+                    if (s.startsWith("http://") || s.startsWith("https://")) {
+                        dst.add(s);
+                        if (dst.size() >= 8) return;
+                    }
                 }
             }
         }
-        return "";
+    }
+
+    private static void deepCollectHttpUrls(Object obj, Set<Object> seen, Set<String> dst, int depth) {
+        if (obj == null || depth > 3 || dst.size() >= 6) return;
+        if (obj instanceof String) {
+            String s = ((String) obj).trim();
+            if (s.startsWith("http://") || s.startsWith("https://")) dst.add(s);
+            return;
+        }
+        if (obj instanceof Number || obj instanceof Boolean || obj instanceof Character || obj instanceof Enum<?>) return;
+        if (!seen.add(obj)) return;
+        if (obj instanceof Iterable<?>) {
+            int n = 0;
+            for (Object el : (Iterable<?>) obj) {
+                deepCollectHttpUrls(el, seen, dst, depth + 1);
+                if (++n >= 8 || dst.size() >= 6) return;
+            }
+            return;
+        }
+        Class<?> c = obj.getClass();
+        String cn = c.getName();
+        if (cn.startsWith("java.") || cn.startsWith("android.") || cn.startsWith("kotlin.")) return;
+        while (c != null && c != Object.class) {
+            for (Field f : c.getDeclaredFields()) {
+                if ((f.getModifiers() & java.lang.reflect.Modifier.STATIC) != 0) continue;
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(obj);
+                    if (v != null) {
+                        deepCollectHttpUrls(v, seen, dst, depth + 1);
+                        if (dst.size() >= 6) return;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            c = c.getSuperclass();
+        }
+    }
+
+    private static List<String> rankStickerUrls(Set<String> urls) {
+        List<String> preferred = new ArrayList<>();
+        List<String> secondary = new ArrayList<>();
+        for (String u : urls) {
+            String low = u.toLowerCase(Locale.US);
+            // Prefer PNG/WebP/JPEG over HEIC/AVIF so BitmapFactory decodes instantaneously on all devices
+            if (low.contains(".heic") || low.contains("heic") || low.contains(".avif")) {
+                secondary.add(u);
+            } else {
+                preferred.add(u);
+            }
+        }
+        preferred.addAll(secondary);
+        return preferred;
     }
 
     // ---- Conversation Discovery (48.0.3 X.0DT9 -> X.0CBX -> X.0Bir) ----
@@ -964,7 +1195,7 @@ public final class HerTokStreaks {
                 long left = s.hoursLeft();
                 boolean due = (left < 0L || left <= 6L);
                 if (s.count > 0 && due && !isExtendedToday(s.convId, today)) {
-                    SendResult r = sendStreakPayloadBlocking(s.convId, "", msgText);
+                    SendResult r = sendStreakPayloadBlocking(s.convId, "", msgText, true);
                     if (r.ok) {
                         markExtendedToday(s.convId, today);
                         sent++;
@@ -982,7 +1213,7 @@ public final class HerTokStreaks {
             if (!p.active || p.daysDone >= 3) continue;
             if (today.equals(p.lastSentYmd)) continue;
 
-            SendResult r = sendStreakPayloadBlocking(p.convId, p.peerUid, msgText);
+            SendResult r = sendStreakPayloadBlocking(p.convId, p.peerUid, msgText, true);
             plansDirty = true;
             if (r.ok) {
                 p.daysDone = Math.min(3, p.daysDone + 1);
@@ -1027,7 +1258,8 @@ public final class HerTokStreaks {
         EXEC.execute(() -> {
             String fallbackText = (msgText == null || msgText.trim().isEmpty())
                     ? HerTokConfig.getStreakMsg() : msgText.trim();
-            SendResult r = sendStreakPayloadBlocking(convId, peerUid, fallbackText);
+            // Manual send: when Sticker mode is ON, report sticker result directly instead of silently sending text
+            SendResult r = sendStreakPayloadBlocking(convId, peerUid, fallbackText, false);
             if (cb != null) {
                 MAIN.post(() -> cb.onResult(r.ok, r.detail));
             }
@@ -1043,7 +1275,8 @@ public final class HerTokStreaks {
         }
     }
 
-    private static SendResult sendStreakPayloadBlocking(String convId, String peerUid, String textFallback) {
+    private static SendResult sendStreakPayloadBlocking(
+            String convId, String peerUid, String textFallback, boolean allowTextFallback) {
         long myUid = parseLong(HerTokConfig.getCurUid(), 0L);
         String targetConvId = convId != null ? convId.trim() : "";
         if (targetConvId.isEmpty() && peerUid != null && !peerUid.isEmpty()) {
@@ -1053,16 +1286,26 @@ public final class HerTokStreaks {
             return new SendResult(false, "Не найден чат — открой диалог в ЛС один раз");
         }
 
-        // Primary path: send user's selected TikTok sticker via IMStickerApi (X.18Y6)
+        // Primary path: send user's selected TikTok sticker via IMStickerApi / X.18Y6
         if (HerTokConfig.isStreakUseSticker()) {
             UserSticker st = getSelectedSticker();
             if (st == null || st.rawObject == null) {
-                refreshStickersBlocking(false, 2800L);
+                refreshStickersBlocking(true, 4000L);
                 st = getSelectedSticker();
             }
             if (st != null && st.rawObject != null) {
                 SendResult sr = sendNativeStickerBlocking(targetConvId, st);
                 if (sr.ok) return sr;
+                if (!allowTextFallback) return sr;
+                // Auto-extend mode: preserve the streak with text fallback if sticker delivery fails
+                String body = (textFallback == null || textFallback.trim().isEmpty()) ? "+" : textFallback.trim();
+                SendResult tr = sendNativeTextBlocking(targetConvId, peerUid, body);
+                return tr.ok
+                        ? new SendResult(true, "Доставлен текст (стикер: " + sr.detail + ")")
+                        : sr;
+            }
+            if (!allowTextFallback) {
+                return new SendResult(false, "Стикер не загружен — нажми «Обновить» выше");
             }
         }
 
@@ -1071,31 +1314,78 @@ public final class HerTokStreaks {
         return sendNativeTextBlocking(targetConvId, peerUid, body);
     }
 
-    private static SendResult sendNativeStickerBlocking(String convId, UserSticker sticker) {
+    private static boolean isStubStickerSender(Object svc) {
+        if (svc == null) return true;
+        String cn = svc.getClass().getName();
+        return "X.18Xi".equals(cn) || cn.endsWith(".18Xi");
+    }
+
+    private static List<Object> resolveStickerMessageSenders() {
+        List<Object> senders = new ArrayList<>();
         try {
             Object api = resolveStickerApi();
-            if (api == null) return new SendResult(false, "IMStickerApi недоступен");
-            Object msgSvc = invokeNoArg(api, "getImStickerMessageService");
-            if (msgSvc == null) return new SendResult(false, "StickerMessageService недоступен");
+            if (api != null) {
+                Object msgSvc = invokeNoArg(api, "getImStickerMessageService");
+                if (!isStubStickerSender(msgSvc)) {
+                    senders.add(msgSvc);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        // Guaranteed built-in TikTok 48.0.3 sender (X.18Y6 in classes33.dex):
+        // builds StickerTemplate via X.18Xi.LJIILJJIL/LJIILIIL and sends via official MessageSender (X.0NYP.LIZ -> X.0pMW)
+        try {
+            boolean has18Y6 = false;
+            for (Object s : senders) {
+                if ("X.18Y6".equals(s.getClass().getName())) {
+                    has18Y6 = true;
+                    break;
+                }
+            }
+            if (!has18Y6) {
+                Object builtin = Class.forName("X.18Y6").getDeclaredConstructor().newInstance();
+                if (builtin != null) senders.add(builtin);
+            }
+        } catch (Throwable ignored) {
+        }
+        return senders;
+    }
 
-            Context ctx = HerTokConfig.getAppContext();
+    private static SendResult sendNativeStickerBlocking(String convId, UserSticker sticker) {
+        List<Object> senders = resolveStickerMessageSenders();
+        if (senders.isEmpty()) {
+            return new SendResult(false, "StickerMessageService недоступен");
+        }
+        String lastErr = "Не удалось отправить стикер";
+        for (int i = 0; i < senders.size(); i++) {
+            SendResult r = invokeStickerSenderOnce(senders.get(i), convId, sticker);
+            if (r.ok) return r;
+            lastErr = r.detail;
+        }
+        return new SendResult(false, lastErr);
+    }
+
+    private static SendResult invokeStickerSenderOnce(Object msgSvc, String convId, UserSticker sticker) {
+        try {
+            Activity topAct = HerTokProvider.getTopActivity();
+            Context ctx = topAct != null ? topAct : HerTokConfig.getAppContext();
             ClassLoader cl = msgSvc.getClass().getClassLoader();
             Class<?> cbCls = Class.forName("X.0E6W", false, cl);
             Class<?> enterCls = Class.forName("X.18Y8", false, cl);
 
             CountDownLatch latch = new CountDownLatch(1);
+            AtomicBoolean callbackFired = new AtomicBoolean(false);
             AtomicBoolean delivered = new AtomicBoolean(false);
             AtomicReference<String> errRef = new AtomicReference<>("");
 
-            Object cbProxy = createSendCallbackProxy(cl, cbCls, latch, delivered, errRef);
+            Object cbProxy = createSendCallbackProxy(cl, cbCls, latch, callbackFired, delivered, errRef);
             Object enterProxy = Proxy.newProxyInstance(cl, new Class<?>[]{enterCls}, (p, m, args) -> {
                 if ("getValue".equals(m.getName())) return "chat";
                 if ("toString".equals(m.getName())) return "chat";
                 return null;
             });
 
-            // CRITICAL: TikTok 48.0.3 LX/18Y6.LJIJ & LJIIJ dereference both Map params (new LinkedHashMap(map) / map.get(...))!
-            // Passing null throws NullPointerException — always pass mutable non-null HashMaps!
+            // CRITICAL: TikTok 48.0.3 LX/18Y6.LJIJ & LJIIJ dereference both Map params!
             java.util.Map<String, String> extMap = new java.util.HashMap<>();
             extMap.put("enter_from", "chat");
             extMap.put("enter_method", "click_sticker");
@@ -1104,7 +1394,7 @@ public final class HerTokStreaks {
             Method targetMethod = null;
             Object[] invokeArgs = null;
             if ("item".equals(sticker.kind)) {
-                // X.18Y6.LJIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, StickerItem, X.0a2G, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
+                // X.18Xj.LJIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, StickerItem, X.0a2G, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
                 for (Method m : msgSvc.getClass().getMethods()) {
                     if (!"LJIJ".equals(m.getName())) continue;
                     Class<?>[] pts = m.getParameterTypes();
@@ -1118,7 +1408,7 @@ public final class HerTokStreaks {
                     }
                 }
             } else {
-                // X.18Y6.LJIIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, SetSticker, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
+                // X.18Xj.LJIIJ(Context, X.0E6W, ReferenceInfo, X.18Y8, SetSticker, Attachment, Header, String convId, Map ext, Map localExt, ByteString, boolean)
                 for (Method m : msgSvc.getClass().getMethods()) {
                     if (!"LJIIJ".equals(m.getName())) continue;
                     Class<?>[] pts = m.getParameterTypes();
@@ -1134,13 +1424,14 @@ public final class HerTokStreaks {
             }
 
             if (targetMethod == null) {
-                return new SendResult(false, "Метод отправки стикера не найден");
+                return new SendResult(false, "Метод отправки стикера не найден (" + msgSvc.getClass().getSimpleName() + ")");
             }
+            targetMethod.setAccessible(true);
             targetMethod.invoke(msgSvc, invokeArgs);
 
-            boolean finished = latch.await(8, TimeUnit.SECONDS);
-            if (!finished) {
-                return new SendResult(true, "Стикер отправлен");
+            boolean finished = latch.await(7, TimeUnit.SECONDS);
+            if (!finished || !callbackFired.get()) {
+                return new SendResult(false, "Таймаут доставки (" + msgSvc.getClass().getSimpleName() + ")");
             }
             if (delivered.get()) {
                 return new SendResult(true, "Стикер доставлен");
@@ -1149,7 +1440,11 @@ public final class HerTokStreaks {
             return new SendResult(false, err.isEmpty() ? "Не удалось доставить стикер" : err);
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
-            return new SendResult(false, "Ошибка стикера: " + cause.getClass().getSimpleName());
+            String msg = cause.getMessage();
+            String extra = (msg != null && !msg.isEmpty())
+                    ? (": " + (msg.length() > 40 ? msg.substring(0, 40) : msg))
+                    : "";
+            return new SendResult(false, "Ошибка стикера: " + cause.getClass().getSimpleName() + extra);
         }
     }
 
@@ -1210,9 +1505,10 @@ public final class HerTokStreaks {
             ClassLoader cl = sender.getClass().getClassLoader();
             Class<?> cbCls = Class.forName("X.0E6W", false, cl);
             CountDownLatch latch = new CountDownLatch(1);
+            AtomicBoolean callbackFired = new AtomicBoolean(false);
             AtomicBoolean delivered = new AtomicBoolean(false);
             AtomicReference<String> errRef = new AtomicReference<>("");
-            Object cbProxy = createSendCallbackProxy(cl, cbCls, latch, delivered, errRef);
+            Object cbProxy = createSendCallbackProxy(cl, cbCls, latch, callbackFired, delivered, errRef);
 
             sender.getClass().getMethod("LJIILL", cbCls).invoke(sender, cbProxy);
 
@@ -1235,14 +1531,17 @@ public final class HerTokStreaks {
             ClassLoader cl,
             Class<?> cbCls,
             CountDownLatch latch,
+            AtomicBoolean callbackFired,
             AtomicBoolean delivered,
             AtomicReference<String> errRef) {
         return Proxy.newProxyInstance(cl, new Class<?>[]{cbCls}, (proxy, method, args) -> {
             String mn = method.getName();
-            if ("LJ".equals(mn) || "LJFF".equals(mn)) {
+            if ("LJ".equals(mn) || "LJFF".equals(mn) || "LIZ".equals(mn)) {
+                callbackFired.set(true);
                 delivered.set(true);
                 latch.countDown();
             } else if ("LIZJ".equals(mn)) {
+                callbackFired.set(true);
                 delivered.set(false);
                 if (args != null && args.length >= 3 && args[2] != null) {
                     String msg = invokeStr(args[2], "getStatusMsg");
@@ -1416,10 +1715,10 @@ public final class HerTokStreaks {
             peerAvatar.setShape(HerTokConfig.getAvatarShape());
             boolean useSticker = HerTokConfig.isStreakUseSticker();
             if (useSticker && sticker != null) {
-                if (!sticker.thumbUrl.isEmpty()) {
+                if (!sticker.thumbUrls.isEmpty()) {
                     stickerImg.setVisibility(View.VISIBLE);
                     stickerFallback.setVisibility(View.GONE);
-                    loadBitmapInto(sticker.thumbUrl, stickerImg, stickerFallback, sticker.title);
+                    loadBitmapInto(sticker.thumbUrls, stickerImg, stickerFallback, sticker.title);
                 } else {
                     stickerImg.setVisibility(View.GONE);
                     stickerFallback.setVisibility(View.VISIBLE);
@@ -1430,7 +1729,7 @@ public final class HerTokStreaks {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
                 stickerFallback.setText("Выбери свой стикер ниже");
-                stickerCaption.setText("Открой любой чат в TikTok, чтобы загрузить свои стикеры");
+                stickerCaption.setText("Нажми «Обновить» или добавь стикер в избранное в TikTok");
             } else {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
@@ -1456,31 +1755,67 @@ public final class HerTokStreaks {
     }
 
     public static void loadBitmapInto(String url, ImageView iv, TextView fallbackView, String fallbackText) {
-        if (url == null || url.isEmpty() || iv == null) return;
-        Bitmap cached = STICKER_BMP_CACHE.get(url);
+        if (url == null || url.isEmpty()) return;
+        loadBitmapInto(Collections.singletonList(url), iv, fallbackView, fallbackText);
+    }
+
+    public static void loadBitmapInto(List<String> urls, ImageView iv, TextView fallbackView, String fallbackText) {
+        if (urls == null || urls.isEmpty() || iv == null) return;
+        String cacheKey = urls.get(0);
+        if (cacheKey == null || cacheKey.isEmpty()) return;
+        Bitmap cached = STICKER_BMP_CACHE.get(cacheKey);
         if (cached != null && !cached.isRecycled()) {
             iv.setImageBitmap(cached);
+            iv.setVisibility(View.VISIBLE);
             if (fallbackView != null) fallbackView.setVisibility(View.GONE);
             return;
         }
-        iv.setTag(url);
+        iv.setTag(cacheKey);
+        final List<String> candidates = new ArrayList<>(urls);
         IMG_EXEC.execute(() -> {
-            Bitmap bmp = fetchBitmap(url);
+            Bitmap bmp = null;
+            for (String u : candidates) {
+                if (u == null || !u.startsWith("http")) continue;
+                bmp = fetchBitmap(u);
+                if (bmp != null) break;
+            }
             if (bmp != null) {
-                STICKER_BMP_CACHE.put(url, bmp);
+                STICKER_BMP_CACHE.put(cacheKey, bmp);
+                final Bitmap ready = bmp;
                 MAIN.post(() -> {
-                    if (url.equals(iv.getTag())) {
-                        iv.setImageBitmap(bmp);
+                    if (cacheKey.equals(iv.getTag())) {
+                        iv.setImageBitmap(ready);
                         iv.setVisibility(View.VISIBLE);
                         if (fallbackView != null) fallbackView.setVisibility(View.GONE);
                     }
                 });
             } else if (fallbackView != null) {
                 MAIN.post(() -> {
-                    if (url.equals(iv.getTag())) {
+                    if (cacheKey.equals(iv.getTag())) {
                         iv.setVisibility(View.GONE);
                         fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : "Стикер");
                         fallbackView.setVisibility(View.VISIBLE);
+                    }
+                });
+            }
+        });
+    }
+
+    public static void loadAvatarBitmapAsync(String url, HerAvatarShapes.ShapedAvatarView target) {
+        if (url == null || !url.startsWith("http") || target == null) return;
+        Bitmap cached = STICKER_BMP_CACHE.get(url);
+        if (cached != null && !cached.isRecycled()) {
+            target.setBitmap(cached);
+            return;
+        }
+        target.setTag(url);
+        IMG_EXEC.execute(() -> {
+            Bitmap bmp = fetchBitmap(url);
+            if (bmp != null) {
+                STICKER_BMP_CACHE.put(url, bmp);
+                MAIN.post(() -> {
+                    if (url.equals(target.getTag())) {
+                        target.setBitmap(bmp);
                     }
                 });
             }
@@ -1491,19 +1826,52 @@ public final class HerTokStreaks {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setInstanceFollowRedirects(true);
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(8000);
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-            if (conn.getResponseCode() == 200) {
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36");
+            conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8");
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 300) {
                 try (InputStream is = conn.getInputStream()) {
-                    BitmapFactory.Options opts = new BitmapFactory.Options();
-                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-                    return BitmapFactory.decodeStream(is, null, opts);
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int read;
+                    int total = 0;
+                    while ((read = is.read(buf)) != -1) {
+                        total += read;
+                        if (total > 4 * 1024 * 1024) return null;
+                        baos.write(buf, 0, read);
+                    }
+                    byte[] bytes = baos.toByteArray();
+                    if (bytes.length == 0) return null;
+                    return decodeImageBytes(bytes);
                 }
             }
         } catch (Throwable ignored) {
         } finally {
             if (conn != null) conn.disconnect();
+        }
+        return null;
+    }
+
+    private static Bitmap decodeImageBytes(byte[] bytes) {
+        try {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+            if (bmp != null) return bmp;
+        } catch (Throwable ignored) {
+        }
+        // Fallback for HEIC / animated WebP / AVIF on Android 9+ (API 28+)
+        if (Build.VERSION.SDK_INT >= 28) {
+            try {
+                ImageDecoder.Source src = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+                return ImageDecoder.decodeBitmap(src, (decoder, info, s) ->
+                        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE));
+            } catch (Throwable ignored) {
+            }
         }
         return null;
     }

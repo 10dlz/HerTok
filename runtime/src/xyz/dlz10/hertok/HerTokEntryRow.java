@@ -15,6 +15,7 @@ import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -30,8 +31,16 @@ import android.widget.TextView;
 public final class HerTokEntryRow {
     private static final int TAG_LEGACY_ROW = 0x7F108851;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile Runnable sActiveChromeRefresher;
 
     private HerTokEntryRow() {}
+
+    public static void refreshEmbeddedChrome() {
+        Runnable r = sActiveChromeRefresher;
+        if (r != null) {
+            MAIN.post(r);
+        }
+    }
 
     /**
      * Bytecode-hooked wrapper for `SettingsComposeRvmpFragment.onCreateView`.
@@ -115,12 +124,27 @@ public final class HerTokEntryRow {
 
             final boolean[] hertokBuilt = {false};
             final boolean[] onHerTok = {false};
+            final HerTokTheme[] themeRef = {theme};
+
+            Runnable applyChromeTheme = () -> {
+                HerTokTheme t = HerTokTheme.resolve(uiCtx);
+                themeRef[0] = t;
+                root.setBackgroundColor(t.bgCanvas);
+                tabHeader.setBackgroundColor(t.bgCanvas);
+                hertokPane.setBackgroundColor(t.bgCanvas);
+                segPill.setBackground(HerMaxShapes.pill(t.surfaceElevated, 0, 0f));
+                styleTabButton(tabTikTok, !onHerTok[0], t);
+                styleTabButton(tabHerTok, onHerTok[0], t);
+                applyEmbeddedWindowBars(act, t);
+            };
+            sActiveChromeRefresher = applyChromeTheme;
+            applyEmbeddedWindowBars(act, theme);
 
             Runnable showTikTok = () -> {
                 if (!onHerTok[0]) return;
                 onHerTok[0] = false;
-                styleTabButton(tabTikTok, true, theme);
-                styleTabButton(tabHerTok, false, theme);
+                styleTabButton(tabTikTok, true, themeRef[0]);
+                styleTabButton(tabHerTok, false, themeRef[0]);
                 hertokPane.setVisibility(View.GONE);
                 composeView.setVisibility(View.VISIBLE);
                 composeView.setAlpha(0f);
@@ -130,8 +154,7 @@ public final class HerTokEntryRow {
             Runnable showHerTok = () -> {
                 if (onHerTok[0]) return;
                 onHerTok[0] = true;
-                styleTabButton(tabTikTok, false, theme);
-                styleTabButton(tabHerTok, true, theme);
+                applyChromeTheme.run();
                 if (!hertokBuilt[0]) {
                     hertokBuilt[0] = true;
                     try {
@@ -275,6 +298,26 @@ public final class HerTokEntryRow {
         } catch (Throwable ignored) {
         }
         return Math.round(28 * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    private static void applyEmbeddedWindowBars(Activity act, HerTokTheme t) {
+        if (act == null || t == null) return;
+        try {
+            Window w = act.getWindow();
+            if (w == null) return;
+            w.setStatusBarColor(t.bgCanvas);
+            if (Build.VERSION.SDK_INT >= 23) {
+                View decor = w.getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                if (t.isLight) {
+                    flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                } else {
+                    flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                }
+                decor.setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private static Activity unwrapActivity(Context ctx) {
