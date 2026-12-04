@@ -88,7 +88,7 @@ public final class HerTokEntryRow {
                 });
             }
 
-            // Segmented pill switcher: [ Настройки TikTok | Настройки HerTok ]
+            // Segmented pill switcher: [ TikTok | <spark> Настройки HerTok ]
             LinearLayout segPill = new LinearLayout(uiCtx);
             segPill.setOrientation(LinearLayout.HORIZONTAL);
             segPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -96,17 +96,23 @@ public final class HerTokEntryRow {
             int segPad = Math.round(4 * d);
             segPill.setPadding(segPad, segPad, segPad, segPad);
 
-            TextView tabTikTok = buildTabButton(uiCtx, "TikTok", true, theme, d);
-            TextView tabHerTok = buildTabButton(uiCtx, "Настройки HerTok", false, theme, d);
+            TabItem tabTikTok = buildTabButton(uiCtx, "TikTok", 0, true, theme, d);
+            TabItem tabHerTok = buildTabButton(uiCtx, "Настройки HerTok",
+                    HerMaxShapes.GlyphDrawable.ICON_SPARK, false, theme, d);
 
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                     0, Math.round(38 * d), 1f);
-            segPill.addView(tabTikTok, tLp);
-            segPill.addView(tabHerTok, tLp);
+            segPill.addView(tabTikTok.root, tLp);
+            segPill.addView(tabHerTok.root, tLp);
             tabHeader.addView(segPill, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             root.addView(tabHeader, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            View headerDivider = new View(uiCtx);
+            headerDivider.setBackgroundColor(theme.hairline);
+            root.addView(headerDivider, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(0.7f * d))));
 
             // Content container swapping seamlessly between TikTok Settings and Embedded HerTok Settings
             FrameLayout contentHost = new FrameLayout(uiCtx);
@@ -131,6 +137,7 @@ public final class HerTokEntryRow {
                 themeRef[0] = t;
                 root.setBackgroundColor(t.bgCanvas);
                 tabHeader.setBackgroundColor(t.bgCanvas);
+                headerDivider.setBackgroundColor(t.hairline);
                 hertokPane.setBackgroundColor(t.bgCanvas);
                 segPill.setBackground(HerMaxShapes.pill(t.surfaceElevated, 0, 0f));
                 styleTabButton(tabTikTok, !onHerTok[0], t);
@@ -174,11 +181,11 @@ public final class HerTokEntryRow {
                 hertokPane.animate().alpha(1f).translationX(0f).setDuration(220L).start();
             };
 
-            tabTikTok.setOnClickListener(v -> {
+            tabTikTok.root.setOnClickListener(v -> {
                 if (HerTokConfig.isHapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 showTikTok.run();
             });
-            tabHerTok.setOnClickListener(v -> {
+            tabHerTok.root.setOnClickListener(v -> {
                 if (HerTokConfig.isHapticsEnabled()) v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                 showHerTok.run();
             });
@@ -189,26 +196,50 @@ public final class HerTokEntryRow {
         }
     }
 
-    private static TextView buildTabButton(
-            Context ctx, String label, boolean selected, HerTokTheme theme, float d) {
+    private static final class TabItem {
+        final LinearLayout root;
+        final ImageView icon;
+        final TextView label;
+        final int iconType;
+        TabItem(LinearLayout root, ImageView icon, TextView label, int iconType) {
+            this.root = root;
+            this.icon = icon;
+            this.label = label;
+            this.iconType = iconType;
+        }
+    }
+
+    private static TabItem buildTabButton(
+            Context ctx, String label, int iconType, boolean selected, HerTokTheme theme, float d) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER);
+        ImageView iv = null;
+        if (iconType != 0) {
+            iv = new ImageView(ctx);
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Math.round(15 * d), Math.round(15 * d));
+            iLp.rightMargin = Math.round(6 * d);
+            row.addView(iv, iLp);
+        }
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setGravity(Gravity.CENTER);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tv.setSingleLine(true);
-        styleTabButton(tv, selected, theme);
-        return tv;
+        row.addView(tv);
+        TabItem item = new TabItem(row, iv, tv, iconType);
+        styleTabButton(item, selected, theme);
+        return item;
     }
 
-    private static void styleTabButton(TextView tv, boolean selected, HerTokTheme theme) {
-        if (selected) {
-            tv.setTextColor(theme.onPrimaryContainer);
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            tv.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
-        } else {
-            tv.setTextColor(theme.textSecondary);
-            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            tv.setBackground(null);
+    private static void styleTabButton(TabItem item, boolean selected, HerTokTheme theme) {
+        int fg = selected ? theme.onPrimaryContainer : theme.textSecondary;
+        item.label.setTextColor(fg);
+        item.label.setTypeface(Typeface.create("sans-serif-medium", selected ? Typeface.BOLD : Typeface.NORMAL));
+        item.root.setBackground(selected ? HerMaxShapes.pill(theme.primaryContainer, 0, 0f) : null);
+        if (item.icon != null && item.iconType != 0) {
+            item.icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    item.iconType, selected ? theme.primaryAccent : theme.textSecondary));
         }
     }
 

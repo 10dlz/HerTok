@@ -11,7 +11,6 @@ import android.content.ContextWrapper;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -30,24 +29,26 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Genuine Google Material You 3 Expressive Settings Hub for HerTok v2.3.0.
+ * Genuine Google Material You 3 Expressive Settings Hub for HerTok v2.4.0.
  *
  * Works BOTH natively embedded inside TikTok Settings' "Настройки HerTok" tab
  * (`buildEmbeddedSettingsView`) AND as a standalone Activity (`launch`).
  *
  * Design principles (Pixel Android 16 Material 3 Expressive):
+ * - Radial-glow Hero Bento containers + 2x2 Expressive Quick-Action Bento grid.
  * - Pure tonal container elevation (surface -> surfaceContainer -> surfaceContainerHigh).
- * - Segmented grouped list items (22dp outer / 5dp inner corners with 2.5dp gaps, zero harsh borders).
+ * - Segmented grouped list items (22dp outer / 5dp inner corners with 2.5dp gaps) + ExpressiveSlider.
  * - Live animated previews for Themes/All Colors, Material You Avatar Shapes,
- *   iPhone Liquid Glass Dock, and `dlz10.xyz` ("АГАНЕК!!") Auto-Streak stickers.
+ *   iPhone Liquid Glass Dock, and `dlz10.xyz` ("АГАНЕК!!") Auto-Streak Scheduler.
  */
 public final class HerTokStudioActivity extends Activity {
 
@@ -135,6 +136,7 @@ public final class HerTokStudioActivity extends Activity {
         final LinearLayout root;
         final LinearLayout topBar;
         final ImageView backIcon;
+        final ImageView themeQuickBtn;
         final TextView titleTv;
         final TextView subtitleTv;
         final ScrollView scroll;
@@ -143,6 +145,7 @@ public final class HerTokStudioActivity extends Activity {
         HerTokTheme theme;
         int currentPage = PAGE_HOME;
         String searchQuery = "";
+        String activeStickerFilter = "Все";
         final List<SearchEntry> searchIndex = new ArrayList<>();
 
         StudioHost(Context ctx, boolean embedded, Runnable onExit) {
@@ -190,6 +193,28 @@ public final class HerTokStudioActivity extends Activity {
             subtitleTv.setEllipsize(TextUtils.TruncateAt.END);
             titleCol.addView(subtitleTv);
             topBar.addView(titleCol, tlp);
+
+            // Quick Light / Dark / AMOLED polarity switcher pill in Top App Bar
+            themeQuickBtn = new ImageView(ctx);
+            themeQuickBtn.setPadding(Math.round(10 * d), Math.round(10 * d), Math.round(10 * d), Math.round(10 * d));
+            HerMotion.touch(themeQuickBtn);
+            themeQuickBtn.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                HerMotion.selectBounce(themeQuickBtn);
+                String cur = HerTokConfig.getThemeMode();
+                String next;
+                if ("dark".equals(cur)) {
+                    next = "amoled";
+                } else if ("amoled".equals(cur)) {
+                    next = "light";
+                } else {
+                    next = "dark";
+                }
+                HerTokConfig.setString(HerTokConfig.KEY_THEME_MODE, next);
+                Toast.makeText(ctx, "Тема: " + polarityLabel(next), Toast.LENGTH_SHORT).show();
+                refreshThemeAndPage(true);
+            });
+            topBar.addView(themeQuickBtn, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
 
             root.addView(topBar, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -243,6 +268,12 @@ public final class HerTokStudioActivity extends Activity {
                     HerMaxShapes.GlyphDrawable.ICON_BACK, theme.textPrimary));
             backIcon.setBackground(HerMaxShapes.ripplePill(Color.TRANSPARENT, theme.ripple, 0, 0f));
 
+            themeQuickBtn.setVisibility(page == PAGE_HOME ? View.VISIBLE : View.GONE);
+            themeQuickBtn.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    theme.isDark ? HerMaxShapes.GlyphDrawable.ICON_SUN : HerMaxShapes.GlyphDrawable.ICON_MOON,
+                    theme.primaryAccent));
+            themeQuickBtn.setBackground(HerMaxShapes.ripplePill(theme.surfaceElevated, theme.ripple, 0, 0f));
+
             titleTv.setTextColor(theme.textPrimary);
             subtitleTv.setTextColor(theme.textSecondary);
             updateHeaderForPage(page);
@@ -262,6 +293,9 @@ public final class HerTokStudioActivity extends Activity {
                     case PAGE_HOME:
                     default: buildHomePage(); break;
                 }
+                if (dir != 0f) {
+                    HerMotion.staggerChildren(body);
+                }
             };
 
             if (dir != 0f) {
@@ -277,14 +311,14 @@ public final class HerTokStudioActivity extends Activity {
             switch (page) {
                 case PAGE_THEME: t = "Оформление и цвета"; s = "Material You 3 · все цвета и формы аватарок"; break;
                 case PAGE_DOCK: t = "Нижняя панель"; s = "iPhone Liquid Glass · стиль, высота и вкладки"; break;
-                case PAGE_STREAKS: t = "Авто-огоньки и стикеры"; s = "Отправка твоих стикеров · превью dlz10.xyz"; break;
+                case PAGE_STREAKS: t = "Авто-огоньки и стикеры"; s = "Расписание, стикеры и превью dlz10.xyz"; break;
                 case PAGE_PROFILE: t = "Профиль и значки"; s = "Облачные бейджи, рамки, ник и аватары"; break;
                 case PAGE_FEED: t = "Лента и скачивание"; s = "Без водяного знака, выбор качества, AdBlock"; break;
                 case PAGE_PLAYER: t = "Плеер и комфорт"; s = "120 Гц, скорость, перемотка и защита глаз"; break;
                 case PAGE_PRIVACY: t = "Приватность Ghost"; s = "Невидимка в ЛС, историях, профилях и комментах"; break;
                 case PAGE_SYSTEM: t = "Редактор, регион и система"; s = "Редактор экрана v3, 60+ стран и пресеты"; break;
                 case PAGE_HOME:
-                default: t = "Настройки HerTok"; s = "v" + HerTokUpdater.CURRENT_VERSION + " · Material You 3"; break;
+                default: t = "Настройки HerTok"; s = "v" + HerTokUpdater.CURRENT_VERSION + " · Material You 3 Expressive"; break;
             }
             titleTv.setText(t);
             subtitleTv.setText(s);
@@ -349,56 +383,49 @@ public final class HerTokStudioActivity extends Activity {
                     return;
                 }
 
-                // Compact Live Material You Preview Card at top of Home
+                // Flagship Radial-Glow Material You Hero Card + Live Dock Preview
                 dynamicHost.addView(buildCompactLivePreviewCard(true));
 
-                // Group 1: Visual & Personalization
-                addSectionHeader(dynamicHost, "Оформление и интерфейс");
-                addNavRow(dynamicHost, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_PALETTE,
-                        theme.catBg(1), theme.catFg(1),
-                        "Темы, все цвета и формы аватарок",
-                        theme.name + " · " + polarityLabel(HerTokConfig.getThemeMode()) + " · " + HerAvatarShapes.labelFor(HerTokConfig.getAvatarShape()),
-                        () -> renderPage(PAGE_THEME, 1f));
-                addNavRow(dynamicHost, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_DOCK,
-                        theme.catBg(2), theme.catFg(2),
-                        "Нижняя панель (iPhone Liquid Glass)",
-                        dockModeLabel(HerTokConfig.getDesignMode()) + " · " + HerTokConfig.getDockHeightDp() + " dp",
-                        () -> renderPage(PAGE_DOCK, 1f));
-                addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_BADGE,
+                // 2x2 Expressive Quick-Action Bento Grid
+                addSectionHeader(dynamicHost, "Быстрый доступ");
+                addHomeBentoGrid(dynamicHost);
+
+                // Group 1: Core TikTok Modules (with live status pills)
+                addSectionHeader(dynamicHost, "Функции и персонализация");
+                addNavRow(dynamicHost, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_BADGE,
                         theme.catBg(0), theme.catFg(0),
                         "Профиль, значки и рамки",
                         HerTokConfig.getCurHandle().isEmpty() ? "Облачные значки и декор профиля" : "@" + HerTokConfig.getCurHandle(),
+                        HerTokConfig.isBadgesEnabled() ? "Значки" : null,
                         () -> renderPage(PAGE_PROFILE, 1f));
-
-                // Group 2: Core TikTok Enhancements
-                addSectionHeader(dynamicHost, "Функции TikTok");
-                addNavRow(dynamicHost, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_FIRE,
-                        theme.catBg(5), theme.catFg(5),
-                        "Авто-огоньки и свои стикеры",
-                        HerTokConfig.isStreakAutoExtend() ? "Автопродление активно · превью dlz10.xyz" : "Выбери свой стикер и настрой отправку",
-                        () -> renderPage(PAGE_STREAKS, 1f));
                 addNavRow(dynamicHost, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD,
                         theme.catBg(3), theme.catFg(3),
                         "Лента, фильтры и скачивание",
                         "Без водяного знака, выбор качества/MP3, AdBlock",
+                        HerTokConfig.isWatermarkFree() ? "Без знака" : null,
                         () -> renderPage(PAGE_FEED, 1f));
                 addNavRow(dynamicHost, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_PLAY,
                         theme.catBg(4), theme.catFg(4),
                         "Плеер, 120 Гц и комфорт глаз",
                         "Скорость, автоскролл, волновая полоса, HDR",
+                        HerTokConfig.isLockHighHz() ? "120 Гц" : null,
                         () -> renderPage(PAGE_PLAYER, 1f));
+                boolean ghostAny = HerTokConfig.isGhostRead() || HerTokConfig.isGhostTyping()
+                        || HerTokConfig.isGhostStory() || HerTokConfig.isGhostProfile();
                 addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_SHIELD,
                         theme.catBg(6), theme.catFg(6),
                         "Приватность Ghost и комментарии",
                         "Скрыть прочтение, набор, визиты и антиудаление",
+                        ghostAny ? "Ghost" : null,
                         () -> renderPage(PAGE_PRIVACY, 1f));
 
-                // Group 3: Editor, Region & System
-                addSectionHeader(dynamicHost, "Инструменты и система");
+                // Group 2: Region, Presets & System
+                addSectionHeader(dynamicHost, "Регион и система");
                 addNavRow(dynamicHost, HerMaxShapes.POS_SINGLE, HerMaxShapes.GlyphDrawable.ICON_TUNE,
                         theme.catBg(2), theme.catFg(2),
                         "Редактор экрана v3, регион и пресеты",
-                        "Регион: " + HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT) + " · Редактор и бэкап",
+                        "Страна, бэкап настроек, обновления и слабый телефон",
+                        HerTokConfig.isRegionEnabled() ? HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT) : "Выкл",
                         () -> renderPage(PAGE_SYSTEM, 1f));
 
                 if (HerTokConfig.isPendingRestart()) {
@@ -418,6 +445,120 @@ public final class HerTokStudioActivity extends Activity {
             renderHomeContent.run();
         }
 
+        private void addHomeBentoGrid(LinearLayout parent) {
+            LinearLayout row1 = new LinearLayout(ctx);
+            row1.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            r1Lp.bottomMargin = Math.round(8 * d);
+
+            String streakSub = HerTokConfig.isStreakSchedEnabled()
+                    ? ("В " + HerTokConfig.formatStreakSchedTime() + " · " + HerTokStreaks.formatSelectedDaysShort())
+                    : (HerTokConfig.isStreakAutoExtend() ? "Автопродление активно" : "Выбрать время и стикер");
+            View tileStreaks = buildBentoTile(
+                    true, HerMaxShapes.GlyphDrawable.ICON_FIRE,
+                    theme.primaryAccent, theme.onPrimaryAccent,
+                    "Авто-огоньки", streakSub,
+                    () -> renderPage(PAGE_STREAKS, 1f));
+            View tileTheme = buildBentoTile(
+                    false, HerMaxShapes.GlyphDrawable.ICON_PALETTE,
+                    theme.catBg(1), theme.catFg(1),
+                    "Темы и цвета",
+                    polarityLabel(HerTokConfig.getThemeMode()) + " · " + HerAvatarShapes.labelFor(HerTokConfig.getAvatarShape()),
+                    () -> renderPage(PAGE_THEME, 1f));
+
+            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            leftLp.rightMargin = Math.round(4 * d);
+            LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            rightLp.leftMargin = Math.round(4 * d);
+            row1.addView(tileStreaks, leftLp);
+            row1.addView(tileTheme, rightLp);
+            parent.addView(row1, r1Lp);
+
+            LinearLayout row2 = new LinearLayout(ctx);
+            row2.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            r2Lp.bottomMargin = Math.round(4 * d);
+
+            View tileDock = buildBentoTile(
+                    false, HerMaxShapes.GlyphDrawable.ICON_DOCK,
+                    theme.catBg(2), theme.catFg(2),
+                    "Панель iPhone",
+                    dockModeLabel(HerTokConfig.getDesignMode()) + " · " + HerTokConfig.getDockHeightDp() + " dp",
+                    () -> renderPage(PAGE_DOCK, 1f));
+            View tileEditor = buildBentoTile(
+                    false, HerMaxShapes.GlyphDrawable.ICON_EDIT,
+                    theme.catBg(5), theme.catFg(5),
+                    "Редактор UI v3",
+                    "Скрыть и двигать элементы",
+                    this::launchUiEditor);
+
+            LinearLayout.LayoutParams leftLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            leftLp2.rightMargin = Math.round(4 * d);
+            LinearLayout.LayoutParams rightLp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            rightLp2.leftMargin = Math.round(4 * d);
+            row2.addView(tileDock, leftLp2);
+            row2.addView(tileEditor, rightLp2);
+            parent.addView(row2, r2Lp);
+        }
+
+        private View buildBentoTile(
+                boolean featured, int iconType, int icoBg, int icoFg,
+                String title, String subtitle, Runnable onClick) {
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            int bg = featured ? theme.primaryContainer : theme.surfaceCard;
+            card.setBackground(HerMaxShapes.rippleRounded(bg, theme.ripple, 0, 0f, 22 * d));
+            card.setPadding(Math.round(14 * d), Math.round(14 * d), Math.round(14 * d), Math.round(14 * d));
+
+            FrameLayout icoBox = new FrameLayout(ctx);
+            icoBox.setBackground(HerMaxShapes.pill(icoBg, 0, 0f));
+            ImageView iv = new ImageView(ctx);
+            iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, icoFg));
+            icoBox.addView(iv, new FrameLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Math.round(38 * d), Math.round(38 * d));
+            iLp.bottomMargin = Math.round(10 * d);
+            card.addView(icoBox, iLp);
+
+            TextView t = new TextView(ctx);
+            t.setText(title);
+            t.setTextColor(featured ? theme.onPrimaryContainer : theme.textPrimary);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(t);
+
+            TextView s = new TextView(ctx);
+            s.setText(subtitle);
+            s.setTextColor(featured ? theme.onPrimaryContainer : theme.textSecondary);
+            if (featured) s.setAlpha(0.82f);
+            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            s.setMaxLines(2);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setPadding(0, Math.round(3 * d), 0, 0);
+            card.addView(s);
+
+            HerMotion.touch(card);
+            card.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                if (onClick != null) onClick.run();
+            });
+            return card;
+        }
+
+        private void launchUiEditor() {
+            if (activity != null) {
+                HerFeedGestures.requestEditModeFromStudio(embedded ? null : activity);
+                if (embedded && onExit != null) onExit.run();
+                main.postDelayed(() -> {
+                    Activity top = HerTokProvider.getTopActivity();
+                    if (top != null) HerFeedGestures.mountEditModeOverlay(top);
+                }, 350L);
+            }
+        }
+
         // =====================================================================
         // Live Material You 3 + Avatar Shape + Interactive Dock Preview Card
         // =====================================================================
@@ -425,14 +566,15 @@ public final class HerTokStudioActivity extends Activity {
         private View buildCompactLivePreviewCard(boolean clickableToTheme) {
             LinearLayout card = new LinearLayout(ctx);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(HerMaxShapes.rounded(theme.surfaceCard, 0, 0f, 26 * d));
+            card.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                    ctx, theme.surfaceCard, theme.primaryAccent, theme.secondaryContainer, theme.strokeSubtle, 28 * d));
             card.setPadding(Math.round(16 * d), Math.round(16 * d), Math.round(16 * d), Math.round(14 * d));
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cLp.bottomMargin = Math.round(8 * d);
+            cLp.bottomMargin = Math.round(6 * d);
             card.setLayoutParams(cLp);
 
-            // Top mini-profile row with expressive shaped avatar + live theme chips
+            // Top mini-profile row with expressive shaped avatar + version pill
             LinearLayout top = new LinearLayout(ctx);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
@@ -449,44 +591,73 @@ public final class HerTokStudioActivity extends Activity {
             } else {
                 HerTokStreaks.loadAvatarBitmapAsync(HerTokConfig.getCurAvatar(), av);
             }
-            top.addView(av, new LinearLayout.LayoutParams(Math.round(48 * d), Math.round(48 * d)));
+            top.addView(av, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(52 * d)));
 
             LinearLayout meta = new LinearLayout(ctx);
             meta.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             mLp.leftMargin = Math.round(12 * d);
+            mLp.rightMargin = Math.round(8 * d);
 
             TextView name = new TextView(ctx);
-            name.setText(handle.isEmpty() ? "Превью оформления" : ("@" + handle));
+            name.setText(handle.isEmpty() ? "HerTok Studio" : ("@" + handle));
             name.setTextColor(theme.textPrimary);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
             name.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
             meta.addView(name);
 
             TextView detail = new TextView(ctx);
             detail.setText(theme.name + " · " + HerAvatarShapes.labelFor(HerTokConfig.getAvatarShape())
-                    + " · " + dockModeLabel(HerTokConfig.getDesignMode()));
+                    + " · " + polarityLabel(HerTokConfig.getThemeMode()));
             detail.setTextColor(theme.textSecondary);
             detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            detail.setSingleLine(true);
+            detail.setEllipsize(TextUtils.TruncateAt.END);
             meta.addView(detail);
             top.addView(meta, mLp);
 
-            // Tonal accent badge
+            // Version tonal pill
             TextView pill = new TextView(ctx);
-            pill.setText(polarityLabel(HerTokConfig.getThemeMode()));
+            pill.setText("v" + HerTokUpdater.CURRENT_VERSION);
             pill.setTextColor(theme.onPrimaryContainer);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             pill.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
-            pill.setPadding(Math.round(12 * d), Math.round(5 * d), Math.round(12 * d), Math.round(5 * d));
+            pill.setPadding(Math.round(11 * d), Math.round(5 * d), Math.round(11 * d), Math.round(5 * d));
             top.addView(pill);
             card.addView(top);
+
+            if (clickableToTheme) {
+                // 3-Tile Live Status Bento Strip inside Hero Card
+                LinearLayout statStrip = new LinearLayout(ctx);
+                statStrip.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams ssLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ssLp.topMargin = Math.round(14 * d);
+
+                String streakStat = HerTokConfig.isStreakSchedEnabled()
+                        ? HerTokConfig.formatStreakSchedTime()
+                        : (HerTokConfig.isStreakAutoExtend() ? "Авто" : "Выкл");
+                String regStat = HerTokConfig.isRegionEnabled()
+                        ? HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT)
+                        : "Выкл";
+
+                statStrip.addView(buildHeroStatChip(HerMaxShapes.GlyphDrawable.ICON_FIRE, "Огоньки", streakStat,
+                        () -> renderPage(PAGE_STREAKS, 1f)), makeStatChipLp(0, 4));
+                statStrip.addView(buildHeroStatChip(HerMaxShapes.GlyphDrawable.ICON_PALETTE, "Стиль", theme.name,
+                        () -> renderPage(PAGE_THEME, 1f)), makeStatChipLp(4, 4));
+                statStrip.addView(buildHeroStatChip(HerMaxShapes.GlyphDrawable.ICON_GLOBE, "Регион", regStat,
+                        () -> renderPage(PAGE_SYSTEM, 1f)), makeStatChipLp(4, 0));
+                card.addView(statStrip, ssLp);
+            }
 
             // Embedded live interactive dock preview (tap or drag tabs right here!)
             View dockPreview = HerNavStyler.createInteractivePreview(ctx);
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Math.round(HerTokConfig.getDockHeightDp() * d));
-            dLp.topMargin = Math.round(14 * d);
+            dLp.topMargin = Math.round(12 * d);
             card.addView(dockPreview, dLp);
 
             if (clickableToTheme) {
@@ -496,6 +667,55 @@ public final class HerTokStudioActivity extends Activity {
                 });
             }
             return card;
+        }
+
+        private LinearLayout.LayoutParams makeStatChipLp(int leftDp, int rightDp) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.leftMargin = Math.round(leftDp * d);
+            lp.rightMargin = Math.round(rightDp * d);
+            return lp;
+        }
+
+        private View buildHeroStatChip(int iconType, String label, String value, Runnable onClick) {
+            LinearLayout chip = new LinearLayout(ctx);
+            chip.setOrientation(LinearLayout.VERTICAL);
+            chip.setBackground(HerMaxShapes.rippleRounded(theme.surfaceElevated, theme.ripple, 0, 0f, 16 * d));
+            chip.setPadding(Math.round(10 * d), Math.round(9 * d), Math.round(10 * d), Math.round(9 * d));
+
+            LinearLayout top = new LinearLayout(ctx);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView iv = new ImageView(ctx);
+            iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, theme.primaryAccent));
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Math.round(14 * d), Math.round(14 * d));
+            iLp.rightMargin = Math.round(5 * d);
+            top.addView(iv, iLp);
+
+            TextView lTv = new TextView(ctx);
+            lTv.setText(label);
+            lTv.setTextColor(theme.textSecondary);
+            lTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            lTv.setSingleLine(true);
+            lTv.setEllipsize(TextUtils.TruncateAt.END);
+            top.addView(lTv);
+            chip.addView(top);
+
+            TextView vTv = new TextView(ctx);
+            vTv.setText(value);
+            vTv.setTextColor(theme.textPrimary);
+            vTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            vTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            vTv.setSingleLine(true);
+            vTv.setEllipsize(TextUtils.TruncateAt.END);
+            vTv.setPadding(0, Math.round(3 * d), 0, 0);
+            chip.addView(vTv);
+
+            HerMotion.touch(chip);
+            chip.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                if (onClick != null) onClick.run();
+            });
+            return chip;
         }
 
         // =====================================================================
@@ -887,18 +1107,49 @@ public final class HerTokStudioActivity extends Activity {
         }
 
         // =====================================================================
-        // PAGE 3: AUTO-STREAK + USER'S OWN STICKERS + `dlz10.xyz` CHAT PREVIEW
+        // PAGE 3: AUTO-STREAK SCHEDULER + USER'S STICKERS + `dlz10.xyz` PREVIEW
         // =====================================================================
 
         private void buildStreaksPage() {
-            // 1. Live Interactive Chat Preview (`dlz10.xyz`: "АГАНЕК!!" -> user's selected sticker!)
+            // 1. Live Interactive Chat Preview (`dlz10.xyz`: "АГАНЕК!!" -> user's selected sticker + time!)
             final HerTokStreaks.StreakChatPreview chatPreview = HerTokStreaks.createChatPreview(ctx, theme);
             LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cpLp.bottomMargin = Math.round(10 * d);
+            cpLp.bottomMargin = Math.round(12 * d);
             body.addView(chatPreview.root, cpLp);
 
-            // 2. User's Own TikTok Stickers Picker
+            // 2. Expressive Time & Schedule Hero Card
+            body.addView(buildStreakScheduleCard(chatPreview));
+
+            // 3. Schedule Fine-Tuning Parameters
+            addSectionHeader(body, "Параметры расписания");
+            String schedMode = HerTokConfig.getStreakSchedMode();
+            boolean showExpiry = !"daily".equals(schedMode);
+            if (showExpiry) {
+                addSliderRow(body, HerMaxShapes.POS_TOP, "Порог до сгорания",
+                        HerTokConfig.getStreakExpiryHours() + " ч.",
+                        2, 12, HerTokConfig.getStreakExpiryHours(), val -> {
+                            HerTokConfig.setInt(HerTokConfig.KEY_STREAK_EXPIRY_HOURS, val);
+                            return val + " ч.";
+                        });
+            }
+            addToggleRow(body, showExpiry ? HerMaxShapes.POS_MID : HerMaxShapes.POS_TOP,
+                    "Естественная задержка (+1–3 мин)",
+                    "Случайный сдвиг времени запуска, чтобы отправка выглядела естественно",
+                    HerTokConfig.isStreakSchedJitter(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_SCHED_JITTER, v);
+                        HerTokStreaks.syncScheduleAlarm(ctx);
+                    });
+            addToggleRow(body, HerMaxShapes.POS_MID, "Уведомление после отправки",
+                    "Тихий отчёт в шторке о том, скольким друзьям отправлен огонёк",
+                    HerTokConfig.isStreakSchedNotify(),
+                    v -> HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_SCHED_NOTIFY, v));
+            addToggleRow(body, HerMaxShapes.POS_BOT, "Напоминать об истекающих огоньках",
+                    "Предупреждает при входе в TikTok, если огонёк скоро погаснет",
+                    HerTokConfig.isStreakRemind(),
+                    v -> HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_REMIND, v));
+
+            // 4. User's Own TikTok Stickers Showcase (with source filter chips + check badge!)
             addSectionHeader(body, "Твои стикеры для авто-огонька");
             final LinearLayout stickerCard = new LinearLayout(ctx);
             stickerCard.setOrientation(LinearLayout.VERTICAL);
@@ -910,16 +1161,16 @@ public final class HerTokStudioActivity extends Activity {
             final Runnable[] populateRef = new Runnable[1];
             populateRef[0] = () -> {
                 stickerCard.removeAllViews();
-                List<HerTokStreaks.UserSticker> stickers = HerTokStreaks.loadUserStickers();
+                List<HerTokStreaks.UserSticker> allStickers = HerTokStreaks.loadUserStickers();
                 HerTokStreaks.UserSticker selected = HerTokStreaks.getSelectedSticker();
 
                 LinearLayout topRow = new LinearLayout(ctx);
                 topRow.setOrientation(LinearLayout.HORIZONTAL);
                 topRow.setGravity(Gravity.CENTER_VERTICAL);
                 TextView stTitle = new TextView(ctx);
-                stTitle.setText(stickers.isEmpty()
+                stTitle.setText(allStickers.isEmpty()
                         ? (autoSynced[0] ? "Стикеры не найдены в аккаунте" : "Загружаем твои стикеры из TikTok...")
-                        : ("Найдено твоих стикеров: " + stickers.size()));
+                        : ("Найдено твоих стикеров: " + allStickers.size()));
                 stTitle.setTextColor(theme.textPrimary);
                 stTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
                 stTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -938,7 +1189,7 @@ public final class HerTokStudioActivity extends Activity {
                 topRow.addView(refBtn);
                 stickerCard.addView(topRow);
 
-                if (stickers.isEmpty()) {
+                if (allStickers.isEmpty()) {
                     TextView empty = new TextView(ctx);
                     String diag = HerTokStreaks.getLastStickerDiag();
                     empty.setText(autoSynced[0]
@@ -959,6 +1210,55 @@ public final class HerTokStudioActivity extends Activity {
                     return;
                 }
 
+                // Collect distinct source tags for filter chips
+                Set<String> tags = new LinkedHashSet<>();
+                tags.add("Все");
+                for (HerTokStreaks.UserSticker s : allStickers) {
+                    if (s.sourceTag != null && !s.sourceTag.trim().isEmpty()) {
+                        tags.add(s.sourceTag.trim());
+                    }
+                }
+                if (!tags.contains(activeStickerFilter)) {
+                    activeStickerFilter = "Все";
+                }
+                if (tags.size() > 2) {
+                    HorizontalScrollView fHsv = new HorizontalScrollView(ctx);
+                    fHsv.setHorizontalScrollBarEnabled(false);
+                    LinearLayout fRow = new LinearLayout(ctx);
+                    fRow.setOrientation(LinearLayout.HORIZONTAL);
+                    fRow.setPadding(0, Math.round(10 * d), 0, Math.round(2 * d));
+                    for (final String tagName : tags) {
+                        boolean sel = tagName.equals(activeStickerFilter);
+                        TextView chip = new TextView(ctx);
+                        chip.setText(tagName);
+                        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                        chip.setTypeface(Typeface.create("sans-serif-medium", sel ? Typeface.BOLD : Typeface.NORMAL));
+                        chip.setTextColor(sel ? theme.onPrimaryAccent : theme.textSecondary);
+                        chip.setBackground(HerMaxShapes.ripplePill(
+                                sel ? theme.primaryAccent : theme.surfaceElevated, theme.ripple, 0, 0f));
+                        chip.setPadding(Math.round(12 * d), Math.round(6 * d), Math.round(12 * d), Math.round(6 * d));
+                        HerMotion.touch(chip);
+                        chip.setOnClickListener(v -> {
+                            HerMotion.hapticTick(v);
+                            activeStickerFilter = tagName;
+                            populateRef[0].run();
+                        });
+                        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        fLp.rightMargin = Math.round(6 * d);
+                        fRow.addView(chip, fLp);
+                    }
+                    fHsv.addView(fRow);
+                    stickerCard.addView(fHsv);
+                }
+
+                List<HerTokStreaks.UserSticker> visibleStickers = new ArrayList<>();
+                for (HerTokStreaks.UserSticker s : allStickers) {
+                    if ("Все".equals(activeStickerFilter) || activeStickerFilter.equals(s.sourceTag)) {
+                        visibleStickers.add(s);
+                    }
+                }
+
                 HorizontalScrollView hsv = new HorizontalScrollView(ctx);
                 hsv.setHorizontalScrollBarEnabled(false);
                 LinearLayout grid = new LinearLayout(ctx);
@@ -967,8 +1267,9 @@ public final class HerTokStudioActivity extends Activity {
 
                 final List<LinearLayout> cells = new ArrayList<>();
                 final List<TextView> cellTags = new ArrayList<>();
-                for (int i = 0; i < stickers.size(); i++) {
-                    final HerTokStreaks.UserSticker st = stickers.get(i);
+                final List<FrameLayout> cellChecks = new ArrayList<>();
+                for (int i = 0; i < visibleStickers.size(); i++) {
+                    final HerTokStreaks.UserSticker st = visibleStickers.get(i);
                     boolean active = selected != null && st.key.equals(selected.key);
 
                     LinearLayout cell = new LinearLayout(ctx);
@@ -977,7 +1278,7 @@ public final class HerTokStudioActivity extends Activity {
                     cell.setPadding(Math.round(8 * d), Math.round(8 * d), Math.round(8 * d), Math.round(8 * d));
                     cell.setBackground(HerMaxShapes.rippleRounded(
                             active ? theme.primaryContainer : theme.surfaceElevated,
-                            theme.ripple, 0, 0f, 18 * d));
+                            theme.ripple, active ? theme.primaryAccent : 0, active ? 1.5f * d : 0f, 18 * d));
 
                     FrameLayout imgBox = new FrameLayout(ctx);
                     ImageView iv = new ImageView(ctx);
@@ -994,6 +1295,18 @@ public final class HerTokStudioActivity extends Activity {
                     } else {
                         iv.setVisibility(View.GONE);
                     }
+
+                    // Crisp corner check badge on selected sticker
+                    FrameLayout chkBadge = new FrameLayout(ctx);
+                    chkBadge.setBackground(HerMaxShapes.pill(theme.primaryAccent, 0, 0f));
+                    ImageView chkIv = new ImageView(ctx);
+                    chkIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                            HerMaxShapes.GlyphDrawable.ICON_CHECK, theme.onPrimaryAccent));
+                    chkBadge.addView(chkIv, new FrameLayout.LayoutParams(Math.round(11 * d), Math.round(11 * d), Gravity.CENTER));
+                    chkBadge.setVisibility(active ? View.VISIBLE : View.GONE);
+                    imgBox.addView(chkBadge, new FrameLayout.LayoutParams(
+                            Math.round(18 * d), Math.round(18 * d), Gravity.TOP | Gravity.END));
+
                     cell.addView(imgBox, new LinearLayout.LayoutParams(Math.round(70 * d), Math.round(70 * d)));
 
                     TextView tag = new TextView(ctx);
@@ -1009,6 +1322,7 @@ public final class HerTokStudioActivity extends Activity {
                     clp.rightMargin = Math.round(8 * d);
                     cells.add(cell);
                     cellTags.add(tag);
+                    cellChecks.add(chkBadge);
                     final int idx = i;
                     cell.setOnClickListener(v -> {
                         HerMotion.hapticTick(v);
@@ -1019,10 +1333,11 @@ public final class HerTokStudioActivity extends Activity {
                             boolean sel = (j == idx);
                             cells.get(j).setBackground(HerMaxShapes.rippleRounded(
                                     sel ? theme.primaryContainer : theme.surfaceElevated,
-                                    theme.ripple, 0, 0f, 18 * d));
+                                    theme.ripple, sel ? theme.primaryAccent : 0, sel ? 1.5f * d : 0f, 18 * d));
                             cellTags.get(j).setTextColor(sel ? theme.onPrimaryContainer : theme.textSecondary);
                             cellTags.get(j).setTypeface(Typeface.create("sans-serif-medium",
                                     sel ? Typeface.BOLD : Typeface.NORMAL));
+                            cellChecks.get(j).setVisibility(sel ? View.VISIBLE : View.GONE);
                         }
                         Toast.makeText(ctx, "Выбран стикер: " + st.title, Toast.LENGTH_SHORT).show();
                     });
@@ -1032,7 +1347,7 @@ public final class HerTokStudioActivity extends Activity {
                 stickerCard.addView(hsv);
                 if (!autoSynced[0]) {
                     autoSynced[0] = true;
-                    final int prevCount = stickers.size();
+                    final int prevCount = allStickers.size();
                     HerTokStreaks.refreshStickersAsync(false, refreshed -> {
                         if (refreshed != null && refreshed.size() > prevCount) {
                             populateRef[0].run();
@@ -1043,20 +1358,17 @@ public final class HerTokStudioActivity extends Activity {
             };
             populateRef[0].run();
 
-            // 3. Auto-Streak Settings
-            addSectionHeader(body, "Автопродление и доставка");
+            // 5. Delivery Mode & Quick Send CTA
+            addSectionHeader(body, "Способ доставки");
             addToggleRow(body, HerMaxShapes.POS_TOP, "Отправлять стикер (а не текст)",
                     "Использует официальный IMStickerApi TikTok 48.0.3 с проверкой доставки",
                     HerTokConfig.isStreakUseSticker(), v -> {
                         HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_USE_STICKER, v);
                         chatPreview.update(HerTokStreaks.getSelectedSticker(), true);
                     });
-            addToggleRow(body, HerMaxShapes.POS_MID, "Автопродление огоньков",
-                    "Автоматически продлевает огоньки, которым осталось ≤ 6 часов",
+            addToggleRow(body, HerMaxShapes.POS_MID, "Автопродление при входе в TikTok",
+                    "Проверяет истекающие огоньки каждый раз при открытии приложения",
                     HerTokConfig.isStreakAutoExtend(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_AUTO_EXTEND, v));
-            addToggleRow(body, HerMaxShapes.POS_MID, "Напоминать об истекающих огоньках",
-                    "Предупреждает при входе в TikTok, если огонёк скоро погаснет",
-                    HerTokConfig.isStreakRemind(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_REMIND, v));
             addActionRow(body, HerMaxShapes.POS_BOT, "Резервный текст (если нет стикера)",
                     "Текущий текст: «" + HerTokConfig.getStreakMsg() + "»", () -> promptTextInput(
                             "Резервный текст", "Используется, если режим стикера выключен", HerTokConfig.getStreakMsg(),
@@ -1075,24 +1387,21 @@ public final class HerTokStudioActivity extends Activity {
                 });
             });
 
-            // 4. "Авто 3 дня" Planner & Friend Picker
-            addSectionHeader(body, "Авто-старт огонька (3 дня) и тест доставки");
+            // 6. Friends Auto-Send Targets (Daily Forever / 3-Day Starter) & Quick 1-Tap Send
+            addSectionHeader(body, "Друзья для авто-отправки и тест");
             List<HerTokStreaks.ThreeDayPlan> plans = HerTokStreaks.getThreeDayPlans();
             addActionRow(body, plans.isEmpty() ? HerMaxShapes.POS_SINGLE : HerMaxShapes.POS_TOP,
                     "Выбрать друга из чатов ЛС",
-                    "Добавить в автоотправку или отправить стикер прямо сейчас",
+                    "Добавить в автоотправку по расписанию или отправить стикер сейчас",
                     () -> showFriendPickerSheet());
 
             for (int i = 0; i < plans.size(); i++) {
                 final HerTokStreaks.ThreeDayPlan p = plans.get(i);
                 int pos = (i == plans.size() - 1) ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID;
-                addActionRow(body, pos,
-                        p.displayName + " (" + p.daysDone + "/3)",
-                        p.lastStatus.isEmpty() ? "Нажми для отправки или удаления" : p.lastStatus,
-                        () -> showPlanOptions(p));
+                addFriendPlanRow(body, pos, p);
             }
 
-            // 5. Tracked active streaks
+            // 7. Tracked active streaks
             List<HerTokStreaks.StreakSnapshot> tracked = HerTokStreaks.getTrackedStreaks();
             if (!tracked.isEmpty()) {
                 addSectionHeader(body, "Отслеженные огоньки (" + tracked.size() + ")");
@@ -1111,6 +1420,306 @@ public final class HerTokStudioActivity extends Activity {
             }
         }
 
+        private View buildStreakScheduleCard(HerTokStreaks.StreakChatPreview chatPreview) {
+            LinearLayout card = new LinearLayout(ctx);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                    ctx, theme.surfaceCard, theme.primaryAccent, theme.secondaryContainer, theme.strokeSubtle, 26 * d));
+            card.setPadding(Math.round(16 * d), Math.round(16 * d), Math.round(16 * d), Math.round(16 * d));
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.bottomMargin = Math.round(6 * d);
+            card.setLayoutParams(cLp);
+
+            boolean schedEnabled = HerTokConfig.isStreakSchedEnabled();
+
+            // Header row: Clock emblem + title + master toggle
+            LinearLayout hdr = new LinearLayout(ctx);
+            hdr.setOrientation(LinearLayout.HORIZONTAL);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+            FrameLayout clockCircle = new FrameLayout(ctx);
+            clockCircle.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+            ImageView clockIv = new ImageView(ctx);
+            clockIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_CLOCK, theme.onPrimaryContainer));
+            clockCircle.addView(clockIv, new FrameLayout.LayoutParams(Math.round(20 * d), Math.round(20 * d), Gravity.CENTER));
+            hdr.addView(clockCircle, new LinearLayout.LayoutParams(Math.round(40 * d), Math.round(40 * d)));
+
+            LinearLayout hMeta = new LinearLayout(ctx);
+            hMeta.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams hmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            hmLp.leftMargin = Math.round(12 * d);
+            hmLp.rightMargin = Math.round(10 * d);
+
+            TextView hTitle = new TextView(ctx);
+            hTitle.setText("Отправка по расписанию");
+            hTitle.setTextColor(theme.textPrimary);
+            hTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+            hTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            hMeta.addView(hTitle);
+
+            TextView hSub = new TextView(ctx);
+            hSub.setText("Точное время запуска каждый день в фоне");
+            hSub.setTextColor(theme.textSecondary);
+            hSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+            hMeta.addView(hSub);
+            hdr.addView(hMeta, hmLp);
+
+            final HerMaxSwitch masterSw = new HerMaxSwitch(ctx, theme, schedEnabled);
+            masterSw.setOnToggleListener(checked -> {
+                HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_SCHED_ENABLED, checked);
+                HerTokStreaks.syncScheduleAlarm(ctx);
+                chatPreview.update(HerTokStreaks.getSelectedSticker(), false);
+                renderPage(PAGE_STREAKS, 0f);
+            });
+            hdr.addView(masterSw, new LinearLayout.LayoutParams(Math.round(52 * d), Math.round(32 * d)));
+            card.addView(hdr);
+
+            // Big Interactive Time Pill + Live Next-Run Countdown
+            LinearLayout timeRow = new LinearLayout(ctx);
+            timeRow.setOrientation(LinearLayout.HORIZONTAL);
+            timeRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            trLp.topMargin = Math.round(14 * d);
+
+            LinearLayout timeBtn = new LinearLayout(ctx);
+            timeBtn.setOrientation(LinearLayout.VERTICAL);
+            timeBtn.setGravity(Gravity.CENTER);
+            timeBtn.setBackground(HerMaxShapes.rippleRounded(
+                    schedEnabled ? theme.primaryContainer : theme.surfaceElevated,
+                    theme.ripple, schedEnabled ? theme.primaryAccent : 0, schedEnabled ? 1.2f * d : 0f, 20 * d));
+            timeBtn.setPadding(Math.round(18 * d), Math.round(10 * d), Math.round(18 * d), Math.round(10 * d));
+
+            TextView timeBig = new TextView(ctx);
+            timeBig.setText(HerTokConfig.formatStreakSchedTime());
+            timeBig.setTextColor(schedEnabled ? theme.onPrimaryContainer : theme.textSecondary);
+            timeBig.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
+            timeBig.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            timeBtn.addView(timeBig);
+
+            TextView timeHint = new TextView(ctx);
+            timeHint.setText("Изменить время");
+            timeHint.setTextColor(schedEnabled ? theme.onPrimaryContainer : theme.textSecondary);
+            timeHint.setAlpha(0.8f);
+            timeHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+            timeBtn.addView(timeHint);
+
+            HerMotion.touch(timeBtn);
+            timeBtn.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                if (activity == null) return;
+                HerMaxSheet.showTimePickerSheet(
+                        activity, theme,
+                        HerTokConfig.getStreakSchedHour(),
+                        HerTokConfig.getStreakSchedMinute(),
+                        (h, m) -> {
+                            HerTokConfig.setInt(HerTokConfig.KEY_STREAK_SCHED_HOUR, h);
+                            HerTokConfig.setInt(HerTokConfig.KEY_STREAK_SCHED_MINUTE, m);
+                            HerTokConfig.setBoolean(HerTokConfig.KEY_STREAK_SCHED_ENABLED, true);
+                            HerTokConfig.setString(HerTokConfig.KEY_STREAK_LAST_RUN_YMD, "");
+                            HerTokStreaks.syncScheduleAlarm(ctx);
+                            Toast.makeText(ctx,
+                                    "Время отправки: " + HerTokConfig.formatStreakSchedTime(),
+                                    Toast.LENGTH_SHORT).show();
+                            renderPage(PAGE_STREAKS, 0f);
+                        });
+            });
+            timeRow.addView(timeBtn, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout nextCol = new LinearLayout(ctx);
+            nextCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams ncLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            ncLp.leftMargin = Math.round(14 * d);
+
+            TextView nextLbl = new TextView(ctx);
+            nextLbl.setText("Ближайший запуск");
+            nextLbl.setTextColor(theme.textSecondary);
+            nextLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            nextCol.addView(nextLbl);
+
+            final TextView nextVal = new TextView(ctx);
+            nextVal.setText(HerTokStreaks.formatNextScheduledRun());
+            nextVal.setTextColor(schedEnabled ? theme.textPrimary : theme.textSecondary);
+            nextVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            nextVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            nextVal.setPadding(0, Math.round(2 * d), 0, Math.round(4 * d));
+            nextCol.addView(nextVal);
+
+            final TextView daysVal = new TextView(ctx);
+            daysVal.setText(HerTokStreaks.formatSelectedDaysShort());
+            daysVal.setTextColor(theme.primaryAccent);
+            daysVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            daysVal.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            nextCol.addView(daysVal);
+
+            timeRow.addView(nextCol, ncLp);
+            card.addView(timeRow, trLp);
+
+            // 7-Day Interactive Weekday Chips (Пн - Вс)
+            final String[] dayNames = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+            LinearLayout daysRow = new LinearLayout(ctx);
+            daysRow.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            drLp.topMargin = Math.round(14 * d);
+
+            final TextView[] dayBtns = new TextView[7];
+            for (int i = 0; i < 7; i++) {
+                final int dayIdx = i;
+                boolean on = HerTokConfig.isStreakSchedDayEnabled(dayIdx);
+                TextView db = new TextView(ctx);
+                db.setText(dayNames[dayIdx]);
+                db.setGravity(Gravity.CENTER);
+                db.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                db.setTypeface(Typeface.create("sans-serif-medium", on ? Typeface.BOLD : Typeface.NORMAL));
+                db.setTextColor(on ? theme.onPrimaryAccent : theme.textSecondary);
+                db.setBackground(HerMaxShapes.rippleRounded(
+                        on ? theme.primaryAccent : theme.surfaceElevated, theme.ripple, 0, 0f, 12 * d));
+                dayBtns[i] = db;
+                db.setOnClickListener(v -> {
+                    HerMotion.hapticTick(v);
+                    HerMotion.selectBounce(db);
+                    int mask = HerTokConfig.getStreakSchedDays() & 127;
+                    if (mask == 0) mask = 127;
+                    int toggled = mask ^ (1 << dayIdx);
+                    if (toggled == 0) {
+                        Toast.makeText(ctx, "Должен быть выбран хотя бы 1 день", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    HerTokConfig.setInt(HerTokConfig.KEY_STREAK_SCHED_DAYS, toggled);
+                    HerTokStreaks.syncScheduleAlarm(ctx);
+                    for (int j = 0; j < 7; j++) {
+                        boolean isOn = (toggled & (1 << j)) != 0;
+                        dayBtns[j].setTextColor(isOn ? theme.onPrimaryAccent : theme.textSecondary);
+                        dayBtns[j].setTypeface(Typeface.create("sans-serif-medium", isOn ? Typeface.BOLD : Typeface.NORMAL));
+                        dayBtns[j].setBackground(HerMaxShapes.rippleRounded(
+                                isOn ? theme.primaryAccent : theme.surfaceElevated, theme.ripple, 0, 0f, 12 * d));
+                    }
+                    nextVal.setText(HerTokStreaks.formatNextScheduledRun());
+                    daysVal.setText(HerTokStreaks.formatSelectedDaysShort());
+                });
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, Math.round(36 * d), 1f);
+                if (i > 0) dlp.leftMargin = Math.round(4 * d);
+                daysRow.addView(db, dlp);
+            }
+            card.addView(daysRow, drLp);
+
+            // 3-Mode Segmented Switcher: По времени | До сгорания | Оба
+            String[] mKeys = {"daily", "expiring", "both"};
+            String[] mLabels = {"По времени", "До сгорания", "Оба"};
+            View modeBar = buildSegmentedPills(mKeys, mLabels, HerTokConfig.getStreakSchedMode(), key -> {
+                HerTokConfig.setString(HerTokConfig.KEY_STREAK_SCHED_MODE, key);
+                HerTokStreaks.syncScheduleAlarm(ctx);
+                renderPage(PAGE_STREAKS, 0f);
+            });
+            modeBar.setBackground(HerMaxShapes.pill(theme.surfaceElevated, 0, 0f));
+            LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mbLp.topMargin = Math.round(12 * d);
+            card.addView(modeBar, mbLp);
+
+            // Last Run Status Strip (if any)
+            String lastRun = HerTokConfig.getStreakLastRunSummary();
+            if (!lastRun.isEmpty()) {
+                LinearLayout lrRow = new LinearLayout(ctx);
+                lrRow.setOrientation(LinearLayout.HORIZONTAL);
+                lrRow.setGravity(Gravity.CENTER_VERTICAL);
+                lrRow.setBackground(HerMaxShapes.rounded(theme.surfaceElevated, 0, 0f, 14 * d));
+                lrRow.setPadding(Math.round(10 * d), Math.round(7 * d), Math.round(12 * d), Math.round(7 * d));
+                ImageView lrIco = new ImageView(ctx);
+                lrIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                        HerMaxShapes.GlyphDrawable.ICON_CHECK, theme.success));
+                LinearLayout.LayoutParams liLp = new LinearLayout.LayoutParams(Math.round(14 * d), Math.round(14 * d));
+                liLp.rightMargin = Math.round(7 * d);
+                lrRow.addView(lrIco, liLp);
+                TextView lrTv = new TextView(ctx);
+                lrTv.setText("Последний запуск: " + lastRun);
+                lrTv.setTextColor(theme.textSecondary);
+                lrTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                lrTv.setSingleLine(true);
+                lrTv.setEllipsize(TextUtils.TruncateAt.END);
+                lrRow.addView(lrTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams lrLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lrLp.topMargin = Math.round(10 * d);
+                card.addView(lrRow, lrLp);
+            }
+            return card;
+        }
+
+        private void addFriendPlanRow(LinearLayout parent, int pos, HerTokStreaks.ThreeDayPlan p) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(HerMaxShapes.m3GroupItem(theme.surfaceCard, theme.ripple, pos, d));
+            row.setPadding(Math.round(16 * d), Math.round(12 * d), Math.round(12 * d), Math.round(12 * d));
+
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.rightMargin = Math.round(8 * d);
+
+            TextView t = new TextView(ctx);
+            t.setText(p.displayName);
+            t.setTextColor(theme.textPrimary);
+            t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+            t.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            col.addView(t);
+
+            String modeStr = p.continuous ? "Каждый день" : ("Старт " + p.daysDone + "/3");
+            String sub = p.lastStatus.isEmpty() ? (modeStr + " · нажми для настроек") : (modeStr + " · " + p.lastStatus);
+            TextView s = new TextView(ctx);
+            s.setText(sub);
+            s.setTextColor(theme.textSecondary);
+            s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            s.setSingleLine(true);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            s.setPadding(0, Math.round(2 * d), 0, 0);
+            col.addView(s);
+            row.addView(col, clp);
+
+            // Mode tonal pill
+            TextView badge = new TextView(ctx);
+            badge.setText(p.continuous ? "Ежедн." : (p.daysDone + "/3"));
+            badge.setTextColor(theme.onPrimaryContainer);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badge.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+            badge.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.rightMargin = Math.round(8 * d);
+            row.addView(badge, bLp);
+
+            // 1-tap instant send button
+            ImageView sendBtn = new ImageView(ctx);
+            sendBtn.setPadding(Math.round(9 * d), Math.round(9 * d), Math.round(9 * d), Math.round(9 * d));
+            sendBtn.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_SEND, theme.onPrimaryAccent));
+            sendBtn.setBackground(HerMaxShapes.ripplePill(theme.primaryAccent, theme.ripple, 0, 0f));
+            HerMotion.touch(sendBtn);
+            sendBtn.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                HerMotion.selectBounce(sendBtn);
+                Toast.makeText(ctx, "Отправляем стикер: " + p.displayName + "…", Toast.LENGTH_SHORT).show();
+                HerTokStreaks.sendDmNowAsync(p.convId, p.peerUid, p.peerSecUid, HerTokConfig.getStreakMsg(),
+                        (ok, msg) -> Toast.makeText(ctx, p.displayName + ": " + msg, Toast.LENGTH_LONG).show());
+            });
+            row.addView(sendBtn, new LinearLayout.LayoutParams(Math.round(36 * d), Math.round(36 * d)));
+
+            HerMotion.touch(row);
+            row.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                showPlanOptions(p);
+            });
+            addGroupedChild(parent, row, pos);
+        }
+
         private void showFriendPickerSheet() {
             if (activity == null) return;
             List<HerTokStreaks.FriendCandidate> friends = HerTokStreaks.loadFriendCandidates();
@@ -1124,7 +1733,7 @@ public final class HerTokStudioActivity extends Activity {
                 subs[i + 1] = f.streakCount > 0 ? ("Огонёк " + f.streakCount + " дн.") : "Чат в ЛС";
             }
             HerMaxSheet.showBottomListSheet(activity, theme, "Выбери друга",
-                    "Нажми на друга, чтобы добавить в «Авто 3 дня» или протестировать стикер", null,
+                    "Нажми на друга, чтобы добавить в расписание или протестировать стикер", null,
                     titles, subs, -1, idx -> {
                         if (idx == 0) {
                             promptTextInput("Ник или UID", "Например: dlz10.xyz", "", val -> {
@@ -1146,17 +1755,28 @@ public final class HerTokStudioActivity extends Activity {
 
         private void showPlanOptions(HerTokStreaks.ThreeDayPlan p) {
             if (activity == null) return;
-            String[] t = {"Отправить стикер сейчас", "Удалить из списка"};
-            String[] s = {"Проверить реальную доставку в чат " + p.displayName, "Убрать автоотправку для этого друга"};
-            HerMaxSheet.showBottomListSheet(activity, theme, p.displayName, p.lastStatus, null, t, s, -1, idx -> {
-                if (idx == 0) {
-                    HerTokStreaks.sendDmNowAsync(p.convId, p.peerUid, p.peerSecUid, HerTokConfig.getStreakMsg(),
-                            (ok, msg) -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show());
-                } else {
-                    HerTokStreaks.removeThreeDayPlan(p.key);
-                    renderPage(PAGE_STREAKS, 0f);
-                }
-            });
+            String toggleTitle = p.continuous
+                    ? "Переключить на «Старт 3 дня»"
+                    : "Переключить на «Каждый день»";
+            String toggleSub = p.continuous
+                    ? "Остановится после разжигания огонька (3 дня)"
+                    : "Отправлять этому другу постоянно по расписанию";
+            String[] t = {"Отправить стикер сейчас", toggleTitle, "Удалить из списка"};
+            String[] s = {"Проверить реальную доставку в чат " + p.displayName, toggleSub, "Убрать автоотправку для этого друга"};
+            HerMaxSheet.showBottomListSheet(activity, theme, p.displayName,
+                    p.continuous ? "Режим: Каждый день" : ("Режим: Старт " + p.daysDone + "/3"),
+                    null, t, s, -1, idx -> {
+                        if (idx == 0) {
+                            HerTokStreaks.sendDmNowAsync(p.convId, p.peerUid, p.peerSecUid, HerTokConfig.getStreakMsg(),
+                                    (ok, msg) -> Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show());
+                        } else if (idx == 1) {
+                            HerTokStreaks.togglePlanMode(p.key);
+                            renderPage(PAGE_STREAKS, 0f);
+                        } else {
+                            HerTokStreaks.removeThreeDayPlan(p.key);
+                            renderPage(PAGE_STREAKS, 0f);
+                        }
+                    });
         }
 
         // =====================================================================
@@ -1343,16 +1963,7 @@ public final class HerTokStudioActivity extends Activity {
             addSectionHeader(body, "Визуальный редактор интерфейса v3");
             addActionRow(body, HerMaxShapes.POS_TOP, "Открыть Редактор экрана v3",
                     "Скрытие, прозрачность, масштаб, сдвиг X/Y и Undo прямо поверх TikTok",
-                    () -> {
-                        if (activity != null) {
-                            HerFeedGestures.requestEditModeFromStudio(embedded ? null : activity);
-                            if (embedded && onExit != null) onExit.run();
-                            main.postDelayed(() -> {
-                                Activity top = HerTokProvider.getTopActivity();
-                                if (top != null) HerFeedGestures.mountEditModeOverlay(top);
-                            }, 350L);
-                        }
-                    });
+                    this::launchUiEditor);
             addActionRow(body, HerMaxShapes.POS_BOT, "Пресеты чистоты UI",
                     "Чистая лента / Режим кино / Сброс всех скрытий",
                     () -> {
@@ -1480,6 +2091,12 @@ public final class HerTokStudioActivity extends Activity {
         private void addNavRow(
                 LinearLayout parent, int pos, int iconType, int badgeBg, int badgeFg,
                 String title, String subtitle, Runnable onClick) {
+            addNavRow(parent, pos, iconType, badgeBg, badgeFg, title, subtitle, null, onClick);
+        }
+
+        private void addNavRow(
+                LinearLayout parent, int pos, int iconType, int badgeBg, int badgeFg,
+                String title, String subtitle, String statusChip, Runnable onClick) {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1515,6 +2132,20 @@ public final class HerTokStudioActivity extends Activity {
                 col.addView(s);
             }
             row.addView(col, clp);
+
+            if (statusChip != null && !statusChip.isEmpty()) {
+                TextView chip = new TextView(ctx);
+                chip.setText(statusChip);
+                chip.setTextColor(theme.onPrimaryContainer);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+                chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                chip.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+                chip.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+                LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                chLp.rightMargin = Math.round(6 * d);
+                row.addView(chip, chLp);
+            }
 
             ImageView chev = new ImageView(ctx);
             chev.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CHEVRON, theme.textSecondary));
@@ -1624,7 +2255,7 @@ public final class HerTokStudioActivity extends Activity {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.VERTICAL);
             row.setBackground(HerMaxShapes.m3GroupItem(theme.surfaceCard, Color.TRANSPARENT, pos, d));
-            row.setPadding(Math.round(18 * d), Math.round(12 * d), Math.round(18 * d), Math.round(10 * d));
+            row.setPadding(Math.round(18 * d), Math.round(13 * d), Math.round(18 * d), Math.round(10 * d));
 
             LinearLayout top = new LinearLayout(ctx);
             top.setOrientation(LinearLayout.HORIZONTAL);
@@ -1638,31 +2269,24 @@ public final class HerTokStudioActivity extends Activity {
 
             final TextView valTv = new TextView(ctx);
             valTv.setText(initialLabel);
-            valTv.setTextColor(theme.primaryAccent);
-            valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            valTv.setTextColor(theme.onPrimaryContainer);
+            valTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
             valTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            valTv.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+            valTv.setPadding(Math.round(10 * d), Math.round(3 * d), Math.round(10 * d), Math.round(3 * d));
             top.addView(valTv);
             row.addView(top);
 
-            SeekBar sb = new SeekBar(ctx);
-            sb.setMax(Math.max(1, max - min));
-            sb.setProgress(Math.max(0, Math.min(max - min, current - min)));
-            sb.getProgressDrawable().setColorFilter(theme.primaryAccent, android.graphics.PorterDuff.Mode.SRC_IN);
-            sb.getThumb().setColorFilter(theme.primaryAccent, android.graphics.PorterDuff.Mode.SRC_IN);
-            sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    if (fromUser && onChanged != null) {
-                        valTv.setText(onChanged.apply(min + progress));
-                    }
+            HerMaxShapes.ExpressiveSlider slider = new HerMaxShapes.ExpressiveSlider(ctx, theme, min, max, current);
+            slider.setOnValueChange(val -> {
+                if (onChanged != null) {
+                    valTv.setText(onChanged.apply(val));
                 }
-                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-                @Override public void onStopTrackingTouch(SeekBar seekBar) {}
             });
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(38 * d));
             sLp.topMargin = Math.round(6 * d);
-            row.addView(sb, sLp);
+            row.addView(slider, sLp);
             addGroupedChild(parent, row, pos);
         }
 
@@ -1802,7 +2426,7 @@ public final class HerTokStudioActivity extends Activity {
             searchIndex.add(new SearchEntry("Темы и все цвета Material You", "Спектр, System You, Светлая/Тёмная/AMOLED", "цвет тема палитра amoled белый черный", PAGE_THEME, HerMaxShapes.GlyphDrawable.ICON_PALETTE, 1));
             searchIndex.add(new SearchEntry("Форма аватарок (Волны, Клевер, Цветок)", "10 форм Material You Expressive", "аватар форма волны клевер цветок звезда", PAGE_THEME, HerMaxShapes.GlyphDrawable.ICON_SPARK, 1));
             searchIndex.add(new SearchEntry("Нижняя панель iPhone Liquid Glass", "iOS 26 стекло, Split, высота, вкладки", "панель док dock айфон iphone стекло вкладки", PAGE_DOCK, HerMaxShapes.GlyphDrawable.ICON_DOCK, 2));
-            searchIndex.add(new SearchEntry("Авто-огоньки и свои стикеры", "Превью dlz10.xyz (АГАНЕК!!), стикеры, Авто 3 дня", "огонек огоньки стикер стикеры аганек dlz10 streak", PAGE_STREAKS, HerMaxShapes.GlyphDrawable.ICON_FIRE, 5));
+            searchIndex.add(new SearchEntry("Авто-огоньки, расписание и стикеры", "Выбор времени HH:MM, дни недели, превью dlz10.xyz (АГАНЕК!!)", "огонек огоньки стикер стикеры аганек dlz10 streak расписание время будильник часы таймер автоотправка", PAGE_STREAKS, HerMaxShapes.GlyphDrawable.ICON_FIRE, 5));
             searchIndex.add(new SearchEntry("Скачивание без водяного знака", "Выбор качества, MP3 звук, фото, AdBlock", "скачать загрузка водяной знак mp3 звук реклама adblock", PAGE_FEED, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, 3));
             searchIndex.add(new SearchEntry("Плеер, 120 Гц и скорость", "Волновая полоса, HDR, автоскролл", "плеер скорость 120 гц перемотка hdr глаза", PAGE_PLAYER, HerMaxShapes.GlyphDrawable.ICON_PLAY, 4));
             searchIndex.add(new SearchEntry("Приватность Ghost и комментарии", "Скрыть прочтение, набор, визиты, антиудаление", "приватность ghost невидимка прочтение комменты", PAGE_PRIVACY, HerMaxShapes.GlyphDrawable.ICON_SHIELD, 6));

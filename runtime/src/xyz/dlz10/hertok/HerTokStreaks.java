@@ -4,7 +4,10 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -34,6 +37,7 @@ import java.net.URL;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -43,6 +47,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
@@ -143,11 +148,12 @@ public final class HerTokStreaks {
         public String lastSentYmd;
         public long lastSentMs;
         public boolean active;
+        public boolean continuous; // true = send every scheduled day; false = 3-day starter
         public String lastStatus;
 
         public ThreeDayPlan(String key, String convId, String peerUid, String peerSecUid,
                 String displayName, int daysDone, String lastSentYmd, long lastSentMs,
-                boolean active, String lastStatus) {
+                boolean active, boolean continuous, String lastStatus) {
             this.key = key;
             this.convId = convId;
             this.peerUid = peerUid;
@@ -157,6 +163,7 @@ public final class HerTokStreaks {
             this.lastSentYmd = lastSentYmd;
             this.lastSentMs = lastSentMs;
             this.active = active;
+            this.continuous = continuous;
             this.lastStatus = lastStatus;
         }
     }
@@ -316,13 +323,210 @@ public final class HerTokStreaks {
         save();
     }
 
+    private static final int ALARM_REQ_CODE = 24019;
+    private static final String[] DAY_SHORT_RU = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+
+    public static void syncScheduleAlarm(Context ctx) {
+        if (ctx == null) ctx = HerTokConfig.getAppContext();
+        if (ctx == null) return;
+        HerTokConfig.ensureInit();
+        String mode = HerTokConfig.getStreakSchedMode();
+        if (!HerTokConfig.isStreakSchedEnabled() || "expiring".equals(mode)) {
+            cancelScheduledAlarm(ctx);
+            return;
+        }
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = buildAlarmPendingIntent(ctx);
+            if (pi == null) return;
+            long triggerAt = computeNextTriggerMillis(true);
+            if (triggerAt <= 0L) return;
+
+            am.cancel(pi);
+            if (Build.VERSION.SDK_INT >= 31) {
+                boolean canExact = false;
+                try {
+                    canExact = am.canScheduleExactAlarms();
+                } catch (Throwable ignored) {
+                }
+                if (canExact) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+                }
+            } else if (Build.VERSION.SDK_INT >= 23) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void cancelScheduledAlarm(Context ctx) {
+        if (ctx == null) ctx = HerTokConfig.getAppContext();
+        if (ctx == null) return;
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            PendingIntent pi = buildAlarmPendingIntent(ctx);
+            if (am != null && pi != null) {
+                am.cancel(pi);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static PendingIntent buildAlarmPendingIntent(Context ctx) {
+        try {
+            Intent i = new Intent(ctx.getApplicationContext(), HerStreakAlarmReceiver.class);
+            i.setAction(HerStreakAlarmReceiver.ACTION_RUN_STREAKS);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            return PendingIntent.getBroadcast(ctx.getApplicationContext(), ALARM_REQ_CODE, i, flags);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static long computeNextTriggerMillis(boolean includeJitter) {
+        HerTokConfig.ensureInit();
+        int hour = HerTokConfig.getStreakSchedHour();
+        int minute = HerTokConfig.getStreakSchedMinute();
+        int daysMask = HerTokConfig.getStreakSchedDays();
+        if (daysMask == 0) daysMask = 127;
+
+        long now = System.currentTimeMillis();
+        String today = todayYmd();
+        boolean alreadyRanToday = today.equals(HerTokConfig.getStreakLastRunYmd());
+
+        for (int offset = 0; offset <= 7; offset++) {
+            Calendar cal = Calendar.getInstance();
+            cal.setTimeInMillis(now);
+            cal.add(Calendar.DAY_OF_YEAR, offset);
+            cal.set(Calendar.HOUR_OF_DAY, hour);
+            cal.set(Calendar.MINUTE, minute);
+            cal.set(Calendar.SECOND, 0);
+            cal.set(Calendar.MILLISECOND, 0);
+
+            int monIdx = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+            if ((daysMask & (1 << monIdx)) == 0) continue;
+            if (offset == 0 && (alreadyRanToday || cal.getTimeInMillis() <= now + 30_000L)) {
+                continue;
+            }
+
+            long target = cal.getTimeInMillis();
+            if (includeJitter && HerTokConfig.isStreakSchedJitter()) {
+                int extraSec = 35 + new Random().nextInt(175); // +35s .. +210s natural variation
+                target += extraSec * 1000L;
+            }
+            return target;
+        }
+        return now + 24 * 60 * 60_000L;
+    }
+
+    public static boolean isTodayScheduledCatchUpDue() {
+        HerTokConfig.ensureInit();
+        if (!HerTokConfig.isStreakSchedEnabled()) return false;
+        String mode = HerTokConfig.getStreakSchedMode();
+        if ("expiring".equals(mode)) return false;
+        String today = todayYmd();
+        if (today.equals(HerTokConfig.getStreakLastRunYmd())) return false;
+
+        Calendar now = Calendar.getInstance();
+        int monIdx = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        if (!HerTokConfig.isStreakSchedDayEnabled(monIdx)) return false;
+
+        Calendar sched = Calendar.getInstance();
+        sched.set(Calendar.HOUR_OF_DAY, HerTokConfig.getStreakSchedHour());
+        sched.set(Calendar.MINUTE, HerTokConfig.getStreakSchedMinute());
+        sched.set(Calendar.SECOND, 0);
+        sched.set(Calendar.MILLISECOND, 0);
+        return now.getTimeInMillis() >= sched.getTimeInMillis();
+    }
+
+    public static String formatSelectedDaysShort() {
+        int mask = HerTokConfig.getStreakSchedDays() & 127;
+        if (mask == 127 || mask == 0) return "Каждый день";
+        if (mask == 31) return "Будни (Пн–Пт)";
+        if (mask == 96) return "Выходные (Сб–Вс)";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 7; i++) {
+            if ((mask & (1 << i)) != 0) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(DAY_SHORT_RU[i]);
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String formatNextScheduledRun() {
+        HerTokConfig.ensureInit();
+        if (!HerTokConfig.isStreakSchedEnabled()) {
+            return "Расписание выключено";
+        }
+        String mode = HerTokConfig.getStreakSchedMode();
+        if ("expiring".equals(mode)) {
+            return "Умный режим · отправка за " + HerTokConfig.getStreakExpiryHours() + " ч. до сгорания";
+        }
+        long nextMs = computeNextTriggerMillis(false);
+        long now = System.currentTimeMillis();
+        long diffMin = Math.max(1L, (nextMs - now + 30_000L) / 60_000L);
+        long hrs = diffMin / 60L;
+        long mins = diffMin % 60L;
+
+        Calendar cNow = Calendar.getInstance();
+        Calendar cNext = Calendar.getInstance();
+        cNext.setTimeInMillis(nextMs);
+        String timeStr = String.format(Locale.US, "%02d:%02d",
+                cNext.get(Calendar.HOUR_OF_DAY), cNext.get(Calendar.MINUTE));
+        String dayPrefix;
+        if (cNow.get(Calendar.YEAR) == cNext.get(Calendar.YEAR)
+                && cNow.get(Calendar.DAY_OF_YEAR) == cNext.get(Calendar.DAY_OF_YEAR)) {
+            dayPrefix = "Сегодня";
+        } else {
+            Calendar cTom = Calendar.getInstance();
+            cTom.add(Calendar.DAY_OF_YEAR, 1);
+            if (cTom.get(Calendar.YEAR) == cNext.get(Calendar.YEAR)
+                    && cTom.get(Calendar.DAY_OF_YEAR) == cNext.get(Calendar.DAY_OF_YEAR)) {
+                dayPrefix = "Завтра";
+            } else {
+                int monIdx = (cNext.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+                dayPrefix = DAY_SHORT_RU[monIdx];
+            }
+        }
+        String cd = hrs > 0
+                ? ("через " + hrs + " ч. " + mins + " мин.")
+                : ("через " + mins + " мин.");
+        return dayPrefix + " в " + timeStr + " (" + cd + ")";
+    }
+
+    public static String runScheduledSendBlocking(Context ctx) {
+        if (ctx != null) HerTokConfig.init(ctx);
+        ensureLoaded();
+        String today = todayYmd();
+        String nowHm = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+        BatchSummary res = extendAllDueInternal(true);
+        HerTokConfig.setString(HerTokConfig.KEY_STREAK_LAST_RUN_YMD, today);
+        String record = "Сегодня в " + nowHm + " · " + res.summary;
+        HerTokConfig.setString(HerTokConfig.KEY_STREAK_LAST_RUN_SUMMARY, record);
+        return res.sent > 0 ? res.summary : "";
+    }
+
     public static void onActivityResumed(Activity activity) {
         if (activity == null) return;
         ensureLoaded();
+        syncScheduleAlarm(activity);
         long now = System.currentTimeMillis();
-        if (now - sLastAutoCheckMs < 15 * 60_000L) return;
+        if (now - sLastAutoCheckMs < 10 * 60_000L) return;
 
-        boolean needAuto = HerTokConfig.isStreakAutoExtend() || hasActivePendingThreeDayPlan();
+        boolean catchUp = isTodayScheduledCatchUpDue();
+        String mode = HerTokConfig.getStreakSchedMode();
+        boolean expiryModeOn = HerTokConfig.isStreakAutoExtend()
+                || (HerTokConfig.isStreakSchedEnabled() && !"daily".equals(mode));
+        boolean needAuto = catchUp || expiryModeOn || hasActivePendingThreeDayPlan();
         boolean needRemind = HerTokConfig.isStreakRemind();
         if (!needAuto && !needRemind) return;
         sLastAutoCheckMs = now;
@@ -330,9 +534,10 @@ public final class HerTokStreaks {
         if (needRemind && now - sLastRemindToastMs >= 60 * 60_000L) {
             String today = todayYmd();
             int expiring = 0;
+            int thresh = HerTokConfig.getStreakExpiryHours();
             for (StreakSnapshot s : CACHE.values()) {
                 long h = s.hoursLeft();
-                if (s.count > 0 && h >= 0 && h <= 5 && !isExtendedToday(s.convId, today)) {
+                if (s.count > 0 && h >= 0 && h <= Math.max(3, thresh) && !isExtendedToday(s.convId, today)) {
                     expiring++;
                 }
             }
@@ -350,8 +555,17 @@ public final class HerTokStreaks {
             }
         }
 
-        if (needAuto) {
-            EXEC.execute(() -> extendAllDueSync(null));
+        if (catchUp) {
+            final Context appCtx = activity.getApplicationContext();
+            EXEC.execute(() -> {
+                String summary = runScheduledSendBlocking(appCtx);
+                if (HerTokConfig.isStreakSchedNotify() && summary != null && !summary.isEmpty()) {
+                    HerStreakAlarmReceiver.postQuietNotification(appCtx, summary);
+                }
+                syncScheduleAlarm(appCtx);
+            });
+        } else if (needAuto) {
+            EXEC.execute(() -> extendAllDueSync(null, false));
         }
     }
 
@@ -1057,6 +1271,7 @@ public final class HerTokStreaks {
                         o.optString("y", ""),
                         o.optLong("t", 0L),
                         o.optBoolean("a", true),
+                        o.optBoolean("cont", true),
                         o.optString("st", "")));
             }
         } catch (Throwable ignored) {
@@ -1071,7 +1286,7 @@ public final class HerTokStreaks {
         for (ThreeDayPlan p : list) {
             if (p.key.equals(friend.key)) {
                 p.active = true;
-                if (p.daysDone >= 3) p.daysDone = 0;
+                if (!p.continuous && p.daysDone >= 3) p.daysDone = 0;
                 found = true;
                 break;
             }
@@ -1087,9 +1302,28 @@ public final class HerTokStreaks {
                     "",
                     0L,
                     true,
-                    "Ожидает отправку стикера (0/3)"));
+                    true,
+                    "Ежедневная авто-отправка активна"));
         }
         saveThreeDayPlans(list);
+    }
+
+    public static void togglePlanMode(String key) {
+        if (key == null) return;
+        List<ThreeDayPlan> list = getThreeDayPlans();
+        boolean changed = false;
+        for (ThreeDayPlan p : list) {
+            if (key.equals(p.key)) {
+                p.continuous = !p.continuous;
+                p.active = true;
+                p.lastStatus = p.continuous
+                        ? "Режим: каждый день по расписанию"
+                        : ("Режим: старт 3 дня (" + p.daysDone + "/3)");
+                changed = true;
+                break;
+            }
+        }
+        if (changed) saveThreeDayPlans(list);
     }
 
     public static void addManualThreeDayTarget(String uidOrHandle) {
@@ -1144,6 +1378,7 @@ public final class HerTokStreaks {
                 o.put("y", p.lastSentYmd);
                 o.put("t", p.lastSentMs);
                 o.put("a", p.active);
+                o.put("cont", p.continuous);
                 o.put("st", p.lastStatus);
                 arr.put(o);
             }
@@ -1155,7 +1390,7 @@ public final class HerTokStreaks {
     private static boolean hasActivePendingThreeDayPlan() {
         String today = todayYmd();
         for (ThreeDayPlan p : getThreeDayPlans()) {
-            if (p.active && p.daysDone < 3 && !today.equals(p.lastSentYmd)) return true;
+            if (p.active && (p.continuous || p.daysDone < 3) && !today.equals(p.lastSentYmd)) return true;
         }
         return false;
     }
@@ -1165,7 +1400,7 @@ public final class HerTokStreaks {
         List<ThreeDayPlan> plans = getThreeDayPlans();
         boolean changed = false;
         for (ThreeDayPlan p : plans) {
-            if (p.active && convId.equals(p.convId) && streak >= 3) {
+            if (p.active && !p.continuous && convId.equals(p.convId) && streak >= 3) {
                 p.daysDone = 3;
                 p.active = false;
                 p.lastStatus = "Огонёк зажжён (" + streak + " дн.)";
@@ -1177,11 +1412,29 @@ public final class HerTokStreaks {
 
     // ---- Official TikTok 48.0.3 Sticker & Text Message Delivery ----
 
-    public static void extendAllDueAsync(BatchCallback cb) {
-        EXEC.execute(() -> extendAllDueSync(cb));
+    private static final class BatchSummary {
+        final int sent;
+        final int skipped;
+        final String summary;
+        BatchSummary(int sent, int skipped, String summary) {
+            this.sent = sent;
+            this.skipped = skipped;
+            this.summary = summary;
+        }
     }
 
-    private static void extendAllDueSync(BatchCallback cb) {
+    public static void extendAllDueAsync(BatchCallback cb) {
+        EXEC.execute(() -> extendAllDueSync(cb, true));
+    }
+
+    private static void extendAllDueSync(BatchCallback cb, boolean includeScheduledAll) {
+        BatchSummary res = extendAllDueInternal(includeScheduledAll);
+        if (cb != null) {
+            MAIN.post(() -> cb.onDone(res.sent, res.skipped, res.summary));
+        }
+    }
+
+    private static BatchSummary extendAllDueInternal(boolean includeScheduledAll) {
         ensureLoaded();
         String msgText = HerTokConfig.getStreakMsg();
         if (msgText == null || msgText.trim().isEmpty()) msgText = "+";
@@ -1189,11 +1442,14 @@ public final class HerTokStreaks {
         int sent = 0;
         int skipped = 0;
         String lastErr = "";
+        int expiryHours = HerTokConfig.getStreakExpiryHours();
+        boolean expiryEnabled = HerTokConfig.isStreakAutoExtend()
+                || (HerTokConfig.isStreakSchedEnabled() && !"daily".equals(HerTokConfig.getStreakSchedMode()));
 
-        if (HerTokConfig.isStreakAutoExtend() || cb != null) {
+        if (includeScheduledAll || expiryEnabled) {
             for (StreakSnapshot s : CACHE.values()) {
                 long left = s.hoursLeft();
-                boolean due = (left < 0L || left <= 6L);
+                boolean due = includeScheduledAll || left < 0L || left <= expiryHours;
                 if (s.count > 0 && due && !isExtendedToday(s.convId, today)) {
                     SendResult r = sendStreakPayloadBlocking(s.convId, "", msgText, true);
                     if (r.ok) {
@@ -1210,18 +1466,21 @@ public final class HerTokStreaks {
         List<ThreeDayPlan> plans = getThreeDayPlans();
         boolean plansDirty = false;
         for (ThreeDayPlan p : plans) {
-            if (!p.active || p.daysDone >= 3) continue;
+            if (!p.active) continue;
+            if (!p.continuous && p.daysDone >= 3) continue;
             if (today.equals(p.lastSentYmd)) continue;
 
             SendResult r = sendStreakPayloadBlocking(p.convId, p.peerUid, msgText, true);
             plansDirty = true;
             if (r.ok) {
-                p.daysDone = Math.min(3, p.daysDone + 1);
+                p.daysDone = p.continuous ? (p.daysDone + 1) : Math.min(3, p.daysDone + 1);
                 p.lastSentYmd = today;
                 p.lastSentMs = System.currentTimeMillis();
-                if (p.daysDone >= 3) {
+                if (!p.continuous && p.daysDone >= 3) {
                     p.active = false;
-                    p.lastStatus = "3/3 дня доставлено — огонёк готов!";
+                    p.lastStatus = "3/3 дня доставлено — огонёк готов";
+                } else if (p.continuous) {
+                    p.lastStatus = r.detail + " · сегодня (всего: " + p.daysDone + ")";
                 } else {
                     p.lastStatus = r.detail + " (" + p.daysDone + "/3)";
                 }
@@ -1244,13 +1503,7 @@ public final class HerTokStreaks {
             details.append(" · Ошибок: ").append(skipped);
             if (!lastErr.isEmpty()) details.append(" (").append(lastErr).append(")");
         }
-
-        if (cb != null) {
-            int fSent = sent;
-            int fSkip = skipped;
-            String summary = details.toString();
-            MAIN.post(() -> cb.onDone(fSent, fSkip, summary));
-        }
+        return new BatchSummary(sent, skipped, details.toString());
     }
 
     public static void sendDmNowAsync(
@@ -1573,7 +1826,8 @@ public final class HerTokStreaks {
 
             root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(HerMaxShapes.rounded(theme.surfaceCard, 0, 0f, 24 * d));
+            root.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                    ctx, theme.surfaceCard, theme.primaryAccent, theme.secondaryContainer, theme.strokeSubtle, 26 * d));
             root.setPadding((int) (16 * d), (int) (14 * d), (int) (16 * d), (int) (16 * d));
 
             // Header: dlz10.xyz avatar + name + online dot + streak badge
@@ -1714,6 +1968,9 @@ public final class HerTokStreaks {
         public void update(UserSticker sticker, boolean animate) {
             peerAvatar.setShape(HerTokConfig.getAvatarShape());
             boolean useSticker = HerTokConfig.isStreakUseSticker();
+            String schedTag = HerTokConfig.isStreakSchedEnabled()
+                    ? (" · " + HerTokConfig.formatStreakSchedTime())
+                    : "";
             if (useSticker && sticker != null) {
                 if (!sticker.thumbUrls.isEmpty()) {
                     stickerImg.setVisibility(View.VISIBLE);
@@ -1724,7 +1981,8 @@ public final class HerTokStreaks {
                     stickerFallback.setVisibility(View.VISIBLE);
                     stickerFallback.setText(sticker.title.isEmpty() ? "Стикер" : sticker.title);
                 }
-                stickerCaption.setText("Вы · " + (sticker.title.isEmpty() ? "Ваш стикер" : sticker.title) + " · Доставлено");
+                stickerCaption.setText("Вы · " + (sticker.title.isEmpty() ? "Ваш стикер" : sticker.title)
+                        + schedTag + " · Доставлено");
             } else if (useSticker) {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
@@ -1734,7 +1992,7 @@ public final class HerTokStreaks {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
                 stickerFallback.setText(HerTokConfig.getStreakMsg());
-                stickerCaption.setText("Вы · текстовый режим · Доставлено");
+                stickerCaption.setText("Вы · текстовый режим" + schedTag + " · Доставлено");
             }
             if (animate) {
                 View target = stickerImg.getVisibility() == View.VISIBLE ? stickerImg : stickerFallback;

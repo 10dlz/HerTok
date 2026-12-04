@@ -16,12 +16,16 @@ import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.util.TypedValue;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.widget.OverScroller;
+import java.util.Locale;
 
 /**
  * Material You 3 UI primitives, flat/tonal squircle containers, and crisp vector Canvas icons.
@@ -279,6 +283,11 @@ public final class HerMaxShapes {
         public static final int ICON_LOCK = 40;
         public static final int ICON_CLOCK = 41;
         public static final int ICON_COPY = 42;
+        public static final int ICON_SEND = 43;
+        public static final int ICON_MOON = 44;
+        public static final int ICON_SUN = 45;
+        public static final int ICON_BELL = 46;
+        public static final int ICON_CALENDAR = 47;
 
         private final int type;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -703,6 +712,56 @@ public final class HerMaxShapes {
                     canvas.drawPath(back, p);
                     break;
                 }
+                case ICON_SEND: {
+                    Path plane = new Path();
+                    plane.moveTo(cx - u * 0.72f, cy - u * 0.62f);
+                    plane.lineTo(cx + u * 0.80f, cy);
+                    plane.lineTo(cx - u * 0.72f, cy + u * 0.62f);
+                    plane.lineTo(cx - u * 0.38f, cy);
+                    plane.close();
+                    canvas.drawPath(plane, p);
+                    canvas.drawLine(cx - u * 0.36f, cy, cx + u * 0.35f, cy, p);
+                    break;
+                }
+                case ICON_MOON: {
+                    Path moon = new Path();
+                    moon.addArc(new RectF(cx - u * 0.74f, cy - u * 0.74f, cx + u * 0.74f, cy + u * 0.74f), 32f, 250f);
+                    moon.quadTo(cx - u * 0.14f, cy + u * 0.14f, cx + u * 0.62f, cy + u * 0.38f);
+                    canvas.drawPath(moon, p);
+                    break;
+                }
+                case ICON_SUN: {
+                    canvas.drawCircle(cx, cy, u * 0.36f, p);
+                    for (int i = 0; i < 8; i++) {
+                        double a = Math.toRadians(i * 45.0);
+                        float x1 = cx + (float) Math.cos(a) * u * 0.60f;
+                        float y1 = cy + (float) Math.sin(a) * u * 0.60f;
+                        float x2 = cx + (float) Math.cos(a) * u * 0.84f;
+                        float y2 = cy + (float) Math.sin(a) * u * 0.84f;
+                        canvas.drawLine(x1, y1, x2, y2, p);
+                    }
+                    break;
+                }
+                case ICON_BELL: {
+                    Path bell = new Path();
+                    bell.moveTo(cx - u * 0.56f, cy + u * 0.36f);
+                    bell.lineTo(cx - u * 0.56f, cy - u * 0.10f);
+                    bell.cubicTo(cx - u * 0.56f, cy - u * 0.68f, cx + u * 0.56f, cy - u * 0.68f, cx + u * 0.56f, cy - u * 0.10f);
+                    bell.lineTo(cx + u * 0.56f, cy + u * 0.36f);
+                    bell.lineTo(cx + u * 0.72f, cy + u * 0.52f);
+                    bell.lineTo(cx - u * 0.72f, cy + u * 0.52f);
+                    bell.close();
+                    canvas.drawPath(bell, p);
+                    canvas.drawArc(new RectF(cx - u * 0.22f, cy + u * 0.44f, cx + u * 0.22f, cy + u * 0.82f), 0f, 180f, false, p);
+                    break;
+                }
+                case ICON_CALENDAR: {
+                    canvas.drawRoundRect(new RectF(cx - u * 0.72f, cy - u * 0.56f, cx + u * 0.72f, cy + u * 0.72f), u * 0.22f, u * 0.22f, p);
+                    canvas.drawLine(cx - u * 0.72f, cy - u * 0.12f, cx + u * 0.72f, cy - u * 0.12f, p);
+                    canvas.drawLine(cx - u * 0.34f, cy - u * 0.78f, cx - u * 0.34f, cy - u * 0.42f, p);
+                    canvas.drawLine(cx + u * 0.34f, cy - u * 0.78f, cx + u * 0.34f, cy - u * 0.42f, p);
+                    break;
+                }
                 case ICON_PROFILE:
                 default: {
                     canvas.drawCircle(cx, cy - u * 0.32f, u * 0.34f, p);
@@ -829,6 +888,302 @@ public final class HerMaxShapes {
                 invalidate();
                 if (listener != null) {
                     listener.onPick(currentColor(), act == MotionEvent.ACTION_UP);
+                }
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+    }
+
+    /**
+     * Genuine Android 16 Material You 3 Expressive Slider:
+     * Thick 12dp rounded active track, subtle gap around a crisp vertical pill handle,
+     * end-stop indicator dot, haptic step ticks, and zero allocations in onDraw().
+     */
+    public static final class ExpressiveSlider extends View {
+        public interface OnValueChange {
+            void onChanged(int value);
+        }
+
+        private final float d;
+        private final int minVal;
+        private final int maxVal;
+        private int currentVal;
+        private final Paint activePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint inactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF activeRect = new RectF();
+        private final RectF inactiveRect = new RectF();
+        private final RectF handleRect = new RectF();
+        private OnValueChange listener;
+        private boolean dragging = false;
+
+        public ExpressiveSlider(Context ctx, HerTokTheme theme, int minVal, int maxVal, int initial) {
+            super(ctx);
+            this.d = ctx.getResources().getDisplayMetrics().density;
+            this.minVal = minVal;
+            this.maxVal = Math.max(minVal + 1, maxVal);
+            this.currentVal = Math.max(minVal, Math.min(this.maxVal, initial));
+            activePaint.setColor(theme.primaryAccent);
+            inactivePaint.setColor(theme.surfaceElevated);
+            handlePaint.setColor(theme.primaryAccent);
+            dotPaint.setColor((theme.primaryAccent & 0x00FFFFFF) | 0x88000000);
+        }
+
+        public void setOnValueChange(OnValueChange l) {
+            this.listener = l;
+        }
+
+        public int getValue() {
+            return currentVal;
+        }
+
+        public void setValue(int v) {
+            int clamped = Math.max(minVal, Math.min(maxVal, v));
+            if (clamped != currentVal) {
+                currentVal = clamped;
+                invalidate();
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 8 || h <= 8) return;
+
+            float pad = 10f * d;
+            float cy = h * 0.5f;
+            float span = Math.max(1f, w - pad * 2f);
+            float frac = (currentVal - minVal) / (float) (maxVal - minVal);
+            float hx = pad + frac * span;
+
+            float activeH = 12f * d;
+            float inactiveH = 9f * d;
+            float handleW = dragging ? 5.5f * d : 4.2f * d;
+            float handleH = dragging ? 30f * d : 26f * d;
+            float gap = 5.5f * d;
+
+            // Active track (left of handle)
+            float actRight = hx - handleW * 0.5f - gap;
+            if (actRight > pad + 2f * d) {
+                activeRect.set(pad, cy - activeH * 0.5f, actRight, cy + activeH * 0.5f);
+                canvas.drawRoundRect(activeRect, activeH * 0.5f, activeH * 0.5f, activePaint);
+            }
+
+            // Inactive track (right of handle)
+            float inactLeft = hx + handleW * 0.5f + gap;
+            if (inactLeft < w - pad - 2f * d) {
+                inactiveRect.set(inactLeft, cy - inactiveH * 0.5f, w - pad, cy + inactiveH * 0.5f);
+                canvas.drawRoundRect(inactiveRect, inactiveH * 0.5f, inactiveH * 0.5f, inactivePaint);
+                // M3 Expressive end-stop dot
+                canvas.drawCircle(w - pad - inactiveH * 0.5f, cy, 2.1f * d, dotPaint);
+            }
+
+            // Vertical pill handle
+            handleRect.set(hx - handleW * 0.5f, cy - handleH * 0.5f, hx + handleW * 0.5f, cy + handleH * 0.5f);
+            canvas.drawRoundRect(handleRect, handleW * 0.5f, handleW * 0.5f, handlePaint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN || act == MotionEvent.ACTION_MOVE) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                dragging = true;
+                float pad = 10f * d;
+                float span = Math.max(1f, getWidth() - pad * 2f);
+                float frac = Math.max(0f, Math.min(1f, (ev.getX() - pad) / span));
+                int next = minVal + Math.round(frac * (maxVal - minVal));
+                if (next != currentVal) {
+                    currentVal = next;
+                    HerMotion.hapticTick(this);
+                    if (listener != null) listener.onChanged(currentVal);
+                }
+                invalidate();
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                dragging = false;
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+    }
+
+    /**
+     * Smooth cyclic 60/120Hz roller wheel for the Material You 3 Time Picker (hours 00-23 / minutes 00-59).
+     * Zero allocations in onDraw(), supports drag, fling momentum, tap +/-1 stepping, and haptic ticks.
+     */
+    public static final class TimeWheelView extends View {
+        public interface OnValuePicked {
+            void onChange(int value);
+        }
+
+        private final float d;
+        private final int count; // 24 or 60
+        private final float rowH;
+        private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pillRect = new RectF();
+        private final OverScroller scroller;
+        private final int activeColor;
+        private final int mutedColor;
+        private final String[] labels;
+
+        private VelocityTracker vt;
+        private float scrollY; // continuous pixels, index = scrollY / rowH
+        private float lastTouchY;
+        private float downTouchY;
+        private boolean moved;
+        private int lastReportedVal = -1;
+        private OnValuePicked listener;
+
+        public TimeWheelView(Context ctx, HerTokTheme theme, int count, int initialValue) {
+            super(ctx);
+            this.d = ctx.getResources().getDisplayMetrics().density;
+            this.count = Math.max(1, count);
+            this.rowH = 44f * d;
+            this.scroller = new OverScroller(ctx);
+            this.activeColor = theme.onPrimaryContainer;
+            this.mutedColor = theme.textSecondary;
+            this.pillPaint.setColor(theme.primaryContainer);
+            this.textPaint.setTextAlign(Paint.Align.CENTER);
+            this.textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+
+            this.labels = new String[this.count];
+            for (int i = 0; i < this.count; i++) {
+                this.labels[i] = String.format(Locale.US, "%02d", i);
+            }
+            int norm = ((initialValue % this.count) + this.count) % this.count;
+            this.scrollY = norm * rowH;
+            this.lastReportedVal = norm;
+        }
+
+        public void setOnValuePicked(OnValuePicked l) {
+            this.listener = l;
+        }
+
+        public int getValue() {
+            int raw = Math.round(scrollY / rowH);
+            return ((raw % count) + count) % count;
+        }
+
+        public void setValueAnimated(int target) {
+            int norm = ((target % count) + count) % count;
+            int cur = getValue();
+            int diff = norm - cur;
+            if (diff > count / 2) diff -= count;
+            if (diff < -count / 2) diff += count;
+            scroller.forceFinished(true);
+            scroller.startScroll(0, Math.round(scrollY), 0, Math.round(diff * rowH), 260);
+            postInvalidateOnAnimation();
+        }
+
+        private void notifyIfChanged(boolean haptic) {
+            int v = getValue();
+            if (v != lastReportedVal) {
+                lastReportedVal = v;
+                if (haptic) HerMotion.hapticTick(this);
+                if (listener != null) listener.onChange(v);
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 4 || h <= 4) return;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+
+            // Center selection pill
+            float pillMargin = 8f * d;
+            pillRect.set(pillMargin, cy - rowH * 0.48f, w - pillMargin, cy + rowH * 0.48f);
+            canvas.drawRoundRect(pillRect, 16f * d, 16f * d, pillPaint);
+
+            float exactIdx = scrollY / rowH;
+            int centerInt = Math.round(exactIdx);
+            for (int delta = -3; delta <= 3; delta++) {
+                int slot = centerInt + delta;
+                float dist = slot - exactIdx;
+                float y = cy + dist * rowH;
+                if (y < -rowH || y > h + rowH) continue;
+
+                float absDist = Math.abs(dist);
+                float t = Math.max(0f, 1f - absDist * 0.45f);
+                float sp = 14f + 13f * Math.max(0f, 1f - absDist * 0.65f);
+                textPaint.setTextSize(sp * d);
+
+                int idx = ((slot % count) + count) % count;
+                int baseCol = absDist < 0.42f ? activeColor : mutedColor;
+                int alpha = Math.max(38, Math.min(255, Math.round(255f * (absDist < 0.42f ? 1f : (0.72f * t)))));
+                textPaint.setColor((baseCol & 0x00FFFFFF) | (alpha << 24));
+
+                Paint.FontMetrics fm = textPaint.getFontMetrics();
+                float baseline = y - (fm.ascent + fm.descent) * 0.5f;
+                canvas.drawText(labels[idx], cx, baseline, textPaint);
+            }
+        }
+
+        @Override
+        public void computeScroll() {
+            if (scroller.computeScrollOffset()) {
+                scrollY = scroller.getCurrY();
+                notifyIfChanged(true);
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (vt == null) vt = VelocityTracker.obtain();
+            vt.addMovement(ev);
+
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                scroller.forceFinished(true);
+                lastTouchY = ev.getY();
+                downTouchY = lastTouchY;
+                moved = false;
+                return true;
+            } else if (act == MotionEvent.ACTION_MOVE) {
+                float y = ev.getY();
+                float dy = lastTouchY - y;
+                if (Math.abs(y - downTouchY) > 4f * d) moved = true;
+                scrollY += dy;
+                lastTouchY = y;
+                notifyIfChanged(true);
+                invalidate();
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                if (!moved && act == MotionEvent.ACTION_UP) {
+                    float cy = getHeight() * 0.5f;
+                    float offset = ev.getY() - cy;
+                    if (Math.abs(offset) > rowH * 0.45f) {
+                        int step = offset > 0f ? 1 : -1;
+                        setValueAnimated(getValue() + step);
+                    }
+                } else {
+                    vt.computeCurrentVelocity(1000);
+                    float vy = -vt.getYVelocity();
+                    if (Math.abs(vy) > 180f) {
+                        int startY = Math.round(scrollY);
+                        int estDelta = Math.round(vy * 0.24f);
+                        int snappedEnd = Math.round((startY + estDelta) / rowH) * Math.round(rowH);
+                        scroller.startScroll(0, startY, 0, snappedEnd - startY, 340);
+                    } else {
+                        int startY = Math.round(scrollY);
+                        int snappedEnd = Math.round(scrollY / rowH) * Math.round(rowH);
+                        scroller.startScroll(0, startY, 0, snappedEnd - startY, 180);
+                    }
+                    postInvalidateOnAnimation();
+                }
+                if (vt != null) {
+                    vt.recycle();
+                    vt = null;
                 }
                 return true;
             }

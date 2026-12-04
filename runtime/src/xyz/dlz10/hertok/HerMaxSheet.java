@@ -17,10 +17,12 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.Locale;
 
 /**
  * Reusable Material You 3 Modal Bottom Sheets and Tonal Dialogs.
@@ -393,5 +395,150 @@ public final class HerMaxSheet {
 
     public interface OnPickListener {
         void onPick(int index);
+    }
+
+    public interface OnTimePickedListener {
+        void onTimePicked(int hour, int minute);
+    }
+
+    /**
+     * Custom Material You 3 Expressive 24-hour Time Wheel Picker BottomSheet:
+     * Live big digital readout, smooth inertial hour/minute roller wheels,
+     * and one-tap quick presets (09:00, 13:00, 19:00, 21:00, 23:30).
+     */
+    public static Dialog showTimePickerSheet(
+            Activity act,
+            HerTokTheme theme,
+            int initialHour,
+            int initialMinute,
+            OnTimePickedListener onPick) {
+        if (act == null || act.isFinishing()) return null;
+        float d = act.getResources().getDisplayMetrics().density;
+        Dialog dlg = createDialog(act, true);
+        LinearLayout sheet = makeSheetSurface(act, theme, true);
+        addHeader(sheet, theme, "Время авто-отправки", "Выбери точный час и минуту запуска огоньков");
+
+        final int[] picked = {
+            Math.max(0, Math.min(23, initialHour)),
+            Math.max(0, Math.min(59, initialMinute))
+        };
+
+        // Live bold digital clock display pill
+        LinearLayout readoutWrap = new LinearLayout(act);
+        readoutWrap.setOrientation(LinearLayout.HORIZONTAL);
+        readoutWrap.setGravity(Gravity.CENTER);
+        readoutWrap.setBackground(HerMaxShapes.rounded(theme.surfaceElevated, 0, 0f, 22 * d));
+        readoutWrap.setPadding(Math.round(16 * d), Math.round(12 * d), Math.round(16 * d), Math.round(12 * d));
+
+        ImageView clockIco = new ImageView(act);
+        clockIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CLOCK, theme.primaryAccent));
+        LinearLayout.LayoutParams ciLp = new LinearLayout.LayoutParams(Math.round(24 * d), Math.round(24 * d));
+        ciLp.rightMargin = Math.round(10 * d);
+        readoutWrap.addView(clockIco, ciLp);
+
+        final TextView readoutTv = new TextView(act);
+        readoutTv.setText(String.format(Locale.US, "%02d : %02d", picked[0], picked[1]));
+        readoutTv.setTextSize(30f);
+        readoutTv.setTextColor(theme.textPrimary);
+        readoutTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        readoutWrap.addView(readoutTv);
+
+        LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rwLp.bottomMargin = Math.round(12 * d);
+        sheet.addView(readoutWrap, rwLp);
+
+        // Two smooth cyclic roller wheels side-by-side
+        LinearLayout wheelsCard = new LinearLayout(act);
+        wheelsCard.setOrientation(LinearLayout.HORIZONTAL);
+        wheelsCard.setGravity(Gravity.CENTER_VERTICAL);
+        wheelsCard.setBackground(HerMaxShapes.rounded(theme.surfaceElevated, 0, 0f, 24 * d));
+        wheelsCard.setPadding(Math.round(12 * d), Math.round(8 * d), Math.round(12 * d), Math.round(8 * d));
+
+        final HerMaxShapes.TimeWheelView hourWheel = new HerMaxShapes.TimeWheelView(act, theme, 24, picked[0]);
+        final HerMaxShapes.TimeWheelView minWheel = new HerMaxShapes.TimeWheelView(act, theme, 60, picked[1]);
+
+        Runnable syncReadout = () -> readoutTv.setText(String.format(Locale.US, "%02d : %02d", picked[0], picked[1]));
+        hourWheel.setOnValuePicked(v -> {
+            picked[0] = v;
+            syncReadout.run();
+        });
+        minWheel.setOnValuePicked(v -> {
+            picked[1] = v;
+            syncReadout.run();
+        });
+
+        int wheelH = Math.round(212 * d);
+        wheelsCard.addView(hourWheel, new LinearLayout.LayoutParams(0, wheelH, 1f));
+
+        TextView colon = new TextView(act);
+        colon.setText(":");
+        colon.setTextSize(28f);
+        colon.setTextColor(theme.primaryAccent);
+        colon.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        colon.setGravity(Gravity.CENTER);
+        wheelsCard.addView(colon, new LinearLayout.LayoutParams(Math.round(26 * d), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        wheelsCard.addView(minWheel, new LinearLayout.LayoutParams(0, wheelH, 1f));
+
+        LinearLayout.LayoutParams wcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wcLp.bottomMargin = Math.round(12 * d);
+        sheet.addView(wheelsCard, wcLp);
+
+        // Quick preset time pills
+        HorizontalScrollView qHsv = new HorizontalScrollView(act);
+        qHsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout qRow = new LinearLayout(act);
+        qRow.setOrientation(LinearLayout.HORIZONTAL);
+        final int[][] presets = {{9, 0}, {13, 0}, {19, 0}, {21, 0}, {23, 30}};
+        final String[] pLabels = {"09:00 Утро", "13:00 День", "19:00 Вечер", "21:00 Топ", "23:30 Ночь"};
+        for (int i = 0; i < presets.length; i++) {
+            final int ph = presets[i][0];
+            final int pm = presets[i][1];
+            TextView chip = new TextView(act);
+            chip.setText(pLabels[i]);
+            chip.setTextSize(12f);
+            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            chip.setTextColor(theme.onPrimaryContainer);
+            chip.setBackground(HerMaxShapes.ripplePill(theme.primaryContainer, theme.ripple, 0, 0f));
+            chip.setPadding(Math.round(14 * d), Math.round(8 * d), Math.round(14 * d), Math.round(8 * d));
+            HerMotion.touch(chip);
+            chip.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                picked[0] = ph;
+                picked[1] = pm;
+                hourWheel.setValueAnimated(ph);
+                minWheel.setValueAnimated(pm);
+                syncReadout.run();
+            });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            clp.rightMargin = Math.round(8 * d);
+            qRow.addView(chip, clp);
+        }
+        qHsv.addView(qRow);
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qLp.bottomMargin = Math.round(16 * d);
+        sheet.addView(qHsv, qLp);
+
+        // Action bar
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancelBtn = makePillBtn(act, theme, "Отмена", 2, v -> dlg.dismiss());
+        TextView saveBtn = makePillBtn(act, theme, "Сохранить время", 1, v -> {
+            dlg.dismiss();
+            if (onPick != null) onPick.onTimePicked(picked[0], picked[1]);
+        });
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.rightMargin = Math.round(8 * d);
+        actions.addView(cancelBtn, cLp);
+        actions.addView(saveBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        sheet.addView(actions);
+
+        HerMotion.rise(sheet);
+        present(dlg, sheet, true);
+        return dlg;
     }
 }

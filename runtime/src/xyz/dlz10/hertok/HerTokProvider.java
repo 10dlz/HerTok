@@ -29,6 +29,7 @@ public final class HerTokProvider extends ContentProvider implements Application
         if (ctx != null && INITIALIZED.compareAndSet(false, true)) {
             HerTokConfig.init(ctx);
             HerTokBadges.initAndStartAutoSync(ctx);
+            HerTokStreaks.syncScheduleAlarm(ctx);
             Context app = ctx.getApplicationContext();
             if (app instanceof Application) {
                 ((Application) app).registerActivityLifecycleCallbacks(this);

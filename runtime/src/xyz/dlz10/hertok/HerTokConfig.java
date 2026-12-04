@@ -90,6 +90,16 @@ public final class HerTokConfig {
     public static final String KEY_STREAK_3DAY_TARGETS = "streaks_3day_json";
     public static final String KEY_STREAK_USE_STICKER = "streaks_use_sticker";
     public static final String KEY_STREAK_STICKER_JSON = "streaks_sticker_json";
+    public static final String KEY_STREAK_SCHED_ENABLED = "streaks_sched_enabled";
+    public static final String KEY_STREAK_SCHED_HOUR = "streaks_sched_hour";
+    public static final String KEY_STREAK_SCHED_MINUTE = "streaks_sched_minute";
+    public static final String KEY_STREAK_SCHED_MODE = "streaks_sched_mode";
+    public static final String KEY_STREAK_EXPIRY_HOURS = "streaks_expiry_hours";
+    public static final String KEY_STREAK_SCHED_DAYS = "streaks_sched_days";
+    public static final String KEY_STREAK_SCHED_JITTER = "streaks_sched_jitter";
+    public static final String KEY_STREAK_SCHED_NOTIFY = "streaks_sched_notify";
+    public static final String KEY_STREAK_LAST_RUN_SUMMARY = "streaks_last_run_summary";
+    public static final String KEY_STREAK_LAST_RUN_YMD = "streaks_last_run_ymd";
 
     // App Features
     public static final String KEY_NEW_PROFILE = "flag_new_profile";
@@ -308,6 +318,16 @@ public final class HerTokConfig {
     private static volatile String sStreak3DayTargets = "[]";
     private static volatile boolean sStreakUseSticker = true;
     private static volatile String sStreakStickerJson = "";
+    private static volatile boolean sStreakSchedEnabled = false;
+    private static volatile int sStreakSchedHour = 21;
+    private static volatile int sStreakSchedMinute = 0;
+    private static volatile String sStreakSchedMode = "both";
+    private static volatile int sStreakExpiryHours = 6;
+    private static volatile int sStreakSchedDays = 127; // bit 0 = Mon .. bit 6 = Sun
+    private static volatile boolean sStreakSchedJitter = true;
+    private static volatile boolean sStreakSchedNotify = true;
+    private static volatile String sStreakLastRunSummary = "";
+    private static volatile String sStreakLastRunYmd = "";
 
     private static volatile boolean sNewProfile = true;
     private static volatile boolean sProfileBanner = true;
@@ -511,6 +531,18 @@ public final class HerTokConfig {
         if (sStreak3DayTargets.isEmpty()) sStreak3DayTargets = "[]";
         sStreakUseSticker = p.getBoolean(KEY_STREAK_USE_STICKER, true);
         sStreakStickerJson = nonNull(p.getString(KEY_STREAK_STICKER_JSON, ""));
+        sStreakSchedEnabled = p.getBoolean(KEY_STREAK_SCHED_ENABLED, false);
+        sStreakSchedHour = Math.max(0, Math.min(23, p.getInt(KEY_STREAK_SCHED_HOUR, 21)));
+        sStreakSchedMinute = Math.max(0, Math.min(59, p.getInt(KEY_STREAK_SCHED_MINUTE, 0)));
+        sStreakSchedMode = nonNull(p.getString(KEY_STREAK_SCHED_MODE, "both"));
+        if (sStreakSchedMode.isEmpty()) sStreakSchedMode = "both";
+        sStreakExpiryHours = Math.max(2, Math.min(12, p.getInt(KEY_STREAK_EXPIRY_HOURS, 6)));
+        int daysVal = p.getInt(KEY_STREAK_SCHED_DAYS, 127) & 127;
+        sStreakSchedDays = daysVal == 0 ? 127 : daysVal;
+        sStreakSchedJitter = p.getBoolean(KEY_STREAK_SCHED_JITTER, true);
+        sStreakSchedNotify = p.getBoolean(KEY_STREAK_SCHED_NOTIFY, true);
+        sStreakLastRunSummary = nonNull(p.getString(KEY_STREAK_LAST_RUN_SUMMARY, ""));
+        sStreakLastRunYmd = nonNull(p.getString(KEY_STREAK_LAST_RUN_YMD, ""));
 
         sNewProfile = p.getBoolean(KEY_NEW_PROFILE, true);
         sProfileBanner = p.getBoolean(KEY_PROFILE_BANNER, true);
@@ -797,6 +829,9 @@ public final class HerTokConfig {
         else if (KEY_DL_COPY_META.equals(key)) sDlCopyMeta = value;
         else if (KEY_DL_CHOOSER.equals(key)) sDlChooser = value;
         else if (KEY_STREAK_USE_STICKER.equals(key)) sStreakUseSticker = value;
+        else if (KEY_STREAK_SCHED_ENABLED.equals(key)) sStreakSchedEnabled = value;
+        else if (KEY_STREAK_SCHED_JITTER.equals(key)) sStreakSchedJitter = value;
+        else if (KEY_STREAK_SCHED_NOTIFY.equals(key)) sStreakSchedNotify = value;
         else if (KEY_PREFER_MAX_QUALITY.equals(key)) sPreferMaxQuality = value;
 
         if (changed && requiresRestart(key)) sPendingRestart = true;
@@ -824,6 +859,13 @@ public final class HerTokConfig {
         else if (KEY_AUDIO_LIMIT_PCT.equals(key)) sAudioLimitPct = Math.max(25, Math.min(100, value));
         else if (KEY_BREAK_REMINDER_MIN.equals(key)) sBreakReminderMin = Math.max(0, Math.min(180, value));
         else if (KEY_DOCK_ICON_SIZE.equals(key)) sDockIconSize = Math.max(18, Math.min(28, value));
+        else if (KEY_STREAK_SCHED_HOUR.equals(key)) sStreakSchedHour = Math.max(0, Math.min(23, value));
+        else if (KEY_STREAK_SCHED_MINUTE.equals(key)) sStreakSchedMinute = Math.max(0, Math.min(59, value));
+        else if (KEY_STREAK_EXPIRY_HOURS.equals(key)) sStreakExpiryHours = Math.max(2, Math.min(12, value));
+        else if (KEY_STREAK_SCHED_DAYS.equals(key)) {
+            int masked = value & 127;
+            sStreakSchedDays = masked == 0 ? 127 : masked;
+        }
         notifyListeners();
     }
 
@@ -860,6 +902,9 @@ public final class HerTokConfig {
         else if (KEY_STREAK_MSG.equals(key)) sStreakMsg = safe.trim().isEmpty() ? "+" : safe.trim();
         else if (KEY_STREAK_3DAY_TARGETS.equals(key)) sStreak3DayTargets = safe.isEmpty() ? "[]" : safe;
         else if (KEY_STREAK_STICKER_JSON.equals(key)) sStreakStickerJson = safe;
+        else if (KEY_STREAK_SCHED_MODE.equals(key)) sStreakSchedMode = safe.isEmpty() ? "both" : safe;
+        else if (KEY_STREAK_LAST_RUN_SUMMARY.equals(key)) sStreakLastRunSummary = safe;
+        else if (KEY_STREAK_LAST_RUN_YMD.equals(key)) sStreakLastRunYmd = safe;
         else if (KEY_PROF_NICK_FONT.equals(key)) sProfNickFont = safe.isEmpty() ? "normal" : safe;
         else if (KEY_PROF_NICK_COLOR.equals(key)) sProfNickColor = safe;
         else if (KEY_PROF_FRAME.equals(key)) sProfFrame = safe.isEmpty() ? "none" : safe;
@@ -1031,6 +1076,25 @@ public final class HerTokConfig {
     public static String getStreak3DayTargetsJson() { ensureInit(); return sStreak3DayTargets; }
     public static boolean isStreakUseSticker() { ensureInit(); return sStreakUseSticker; }
     public static String getStreakStickerJson() { ensureInit(); return sStreakStickerJson; }
+    public static boolean isStreakSchedEnabled() { ensureInit(); return sStreakSchedEnabled; }
+    public static int getStreakSchedHour() { ensureInit(); return sStreakSchedHour; }
+    public static int getStreakSchedMinute() { ensureInit(); return sStreakSchedMinute; }
+    public static String getStreakSchedMode() { ensureInit(); return sStreakSchedMode; }
+    public static int getStreakExpiryHours() { ensureInit(); return sStreakExpiryHours; }
+    public static int getStreakSchedDays() { ensureInit(); return sStreakSchedDays; }
+    public static boolean isStreakSchedDayEnabled(int monBasedIdx) {
+        ensureInit();
+        if (monBasedIdx < 0 || monBasedIdx > 6) return true;
+        return (sStreakSchedDays & (1 << monBasedIdx)) != 0;
+    }
+    public static boolean isStreakSchedJitter() { ensureInit(); return sStreakSchedJitter; }
+    public static boolean isStreakSchedNotify() { ensureInit(); return sStreakSchedNotify; }
+    public static String getStreakLastRunSummary() { ensureInit(); return sStreakLastRunSummary; }
+    public static String getStreakLastRunYmd() { ensureInit(); return sStreakLastRunYmd; }
+    public static String formatStreakSchedTime() {
+        ensureInit();
+        return String.format(Locale.US, "%02d:%02d", sStreakSchedHour, sStreakSchedMinute);
+    }
 
     public static boolean isNewProfile() { ensureInit(); return sNewProfile; }
     public static boolean isProfileBanner() { ensureInit(); return sProfileBanner; }

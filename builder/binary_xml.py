@@ -488,6 +488,7 @@ def patch_manifest(
     }
     wanted_perms: list[tuple[str, int | None]] = [
         ("android.permission.POST_NOTIFICATIONS", None),
+        ("android.permission.RECEIVE_BOOT_COMPLETED", None),
         ("android.permission.REQUEST_INSTALL_PACKAGES", None),
         ("android.permission.WRITE_EXTERNAL_STORAGE", 28),
     ]
@@ -503,6 +504,7 @@ def patch_manifest(
     # 3. Isolate shared non-package provider authorities to prevent install conflicts
     hertok_provider_cls = f"{runtime_pkg}.HerTokProvider"
     studio_activity_cls = f"{runtime_pkg}.HerTokStudioActivity"
+    streak_alarm_cls = f"{runtime_pkg}.HerStreakAlarmReceiver"
 
     # Remove any prior HerTok component definitions so edits are idempotent
     app.children = [
@@ -511,6 +513,7 @@ def patch_manifest(
         if not (
             (c.name == "provider" and c.get_attr("name") and c.get_attr("name").data_value == hertok_provider_cls)
             or (c.name == "activity" and c.get_attr("name") and c.get_attr("name").data_value == studio_activity_cls)
+            or (c.name == "receiver" and c.get_attr("name") and c.get_attr("name").data_value == streak_alarm_cls)
         )
     ]
 
@@ -585,6 +588,22 @@ def patch_manifest(
 
     activity.children.append(deep_filter)
     app.children.append(activity)
+
+    # 6. Inject HerStreakAlarmReceiver for scheduled Auto-Streak delivery & boot re-arm
+    receiver = XmlElement(ns=None, name="receiver")
+    receiver.set_attr("name", streak_alarm_cls)
+    receiver.set_attr("enabled", True)
+    receiver.set_attr("exported", False)
+    boot_filter = XmlElement(ns=None, name="intent-filter")
+    for act_name in (
+        "android.intent.action.BOOT_COMPLETED",
+        "android.intent.action.MY_PACKAGE_REPLACED",
+    ):
+        a = XmlElement(ns=None, name="action")
+        a.set_attr("name", act_name)
+        boot_filter.children.append(a)
+    receiver.children.append(boot_filter)
+    app.children.append(receiver)
 
     return serialize_axml(doc)
 
