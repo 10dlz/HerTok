@@ -959,7 +959,7 @@ public final class HerTokHooks {
 
     public static void onPlayerProgress(Object playerController, String aid, long posMs, long durMs) {
         HerTokDownloader.markAidActive(aid);
-        HerSeekBar.ensureSeekBarVisible(playerController);
+        HerSeekBar.onPlayerProgress(playerController, posMs, durMs);
         HerSpeedControl.onProgress(playerController, aid, posMs, durMs);
         HerSegmentSkip.onProgress(playerController, aid, posMs, durMs);
         HerTokPlayer.onAudioProgress(playerController, aid);

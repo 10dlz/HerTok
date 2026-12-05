@@ -16,6 +16,8 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -56,6 +58,11 @@ public final class HerNavStyler {
     private static final int TAG_DOCK_OVERLAY = 0x7F108841;
     private static final int TAG_DOCK_HOOKED = 0x7F108842;
     private static final int TAG_DOCK_ORIG_BOTTOM = 0x7F108843;
+    private static final int TAG_DOCK_ORIG_HEIGHT = 0x7F108844;
+    private static final int TAG_DOCK_PREDRAW = 0x7F108845;
+    private static volatile int sCv1DividerId = -1;
+    private static volatile int sActiveDockTopFromBottomPx = 0;
+    private static volatile boolean sActiveDockVisible = false;
 
     public static final int TAB_HOME = 0;
     public static final int TAB_FRIENDS = 1;
@@ -112,8 +119,23 @@ public final class HerNavStyler {
             HerTokConfig.addChangeListener(CONFIG_REFRESH);
         }
         maybeLoadProfileAvatar();
-        MAIN.postDelayed(() -> applyToActivity(activity), 160L);
-        MAIN.postDelayed(() -> applyToActivity(activity), 700L);
+        MAIN.postDelayed(() -> applyToActivity(activity), 140L);
+        MAIN.postDelayed(() -> applyToActivity(activity), 550L);
+        MAIN.postDelayed(() -> applyToActivity(activity), 1300L);
+    }
+
+    public static int getActiveDockTopFromBottomPx() {
+        return sActiveDockVisible ? sActiveDockTopFromBottomPx : 0;
+    }
+
+    public static boolean isDockCurrentlyVisible() {
+        return sActiveDockVisible && sActiveDockTopFromBottomPx > 0;
+    }
+
+    public static boolean isOnVideoFeedTab() {
+        LiquidDockOverlay ov = sLastOverlay.get();
+        if (ov == null || !sActiveDockVisible) return true;
+        return ov.activeKind == TAB_HOME || ov.activeKind == TAB_FRIENDS;
     }
 
     public static void refreshActive() {
@@ -187,8 +209,71 @@ public final class HerNavStyler {
         }
     }
 
+    private static void restoreAlphaRecursive(View v, int depth) {
+        if (v == null || depth > 4 || v instanceof LiquidDockOverlay) return;
+        if (v.getAlpha() < 0.99f) v.setAlpha(1f);
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                restoreAlphaRecursive(vg.getChildAt(i), depth + 1);
+            }
+        }
+    }
+
+    private static void muteAlphaRecursive(View v, int depth) {
+        if (v == null || depth > 4 || v instanceof LiquidDockOverlay) return;
+        if (Math.abs(v.getAlpha()) > 0.001f) v.setAlpha(0f);
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                muteAlphaRecursive(vg.getChildAt(i), depth + 1);
+            }
+        }
+    }
+
+    private static void muteNativeChildrenAndDivider(ViewGroup bar, ViewGroup host, boolean mute) {
+        if (bar == null) return;
+        if (mute && bar.getBackground() != null) bar.setBackground(null);
+        for (int i = 0; i < bar.getChildCount(); i++) {
+            View ch = bar.getChildAt(i);
+            if (ch instanceof LiquidDockOverlay) continue;
+            if (mute) {
+                muteAlphaRecursive(ch, 0);
+            } else {
+                restoreAlphaRecursive(ch, 0);
+            }
+        }
+        if (host != null) {
+            if (sCv1DividerId == -1) {
+                try {
+                    sCv1DividerId = host.getResources().getIdentifier("cv1", "id", host.getContext().getPackageName());
+                } catch (Throwable ignored) {
+                    sCv1DividerId = 0;
+                }
+            }
+            if (sCv1DividerId > 0) {
+                View cv1 = host.findViewById(sCv1DividerId);
+                if (cv1 != null) {
+                    float targetA = mute ? 0f : 1f;
+                    if (Math.abs(cv1.getAlpha() - targetA) > 0.001f) cv1.setAlpha(targetA);
+                }
+            }
+            for (int i = 0; i < host.getChildCount(); i++) {
+                View ch = host.getChildAt(i);
+                if (ch == bar || ch instanceof LiquidDockOverlay) continue;
+                int h = ch.getHeight();
+                if (h > 0 && h <= 3 && ch.getClass() == View.class && ch.getTop() >= bar.getTop() - 12 && ch.getTop() <= bar.getBottom()) {
+                    float targetA = mute ? 0f : 1f;
+                    if (Math.abs(ch.getAlpha() - targetA) > 0.001f) ch.setAlpha(targetA);
+                }
+            }
+        }
+    }
+
     private static void restoreOriginalBar(ViewGroup bar) {
         try {
+            sActiveDockVisible = false;
+            sActiveDockTopFromBottomPx = 0;
             Object ov = bar.getTag(TAG_DOCK_OVERLAY);
             if (ov instanceof View) {
                 View v = (View) ov;
@@ -197,13 +282,15 @@ public final class HerNavStyler {
                 }
                 bar.setTag(TAG_DOCK_OVERLAY, null);
             }
+            ViewGroup host = (bar.getParent() instanceof ViewGroup) ? (ViewGroup) bar.getParent() : null;
             for (int i = 0; i < bar.getChildCount(); i++) {
                 View ch = bar.getChildAt(i);
-                ch.setAlpha(1f);
+                restoreAlphaRecursive(ch, 0);
                 ch.setVisibility(View.VISIBLE);
                 ch.setOnTouchListener(null);
                 if (ch instanceof ViewGroup) restoreTouchRecursive((ViewGroup) ch, 0);
             }
+            muteNativeChildrenAndDivider(bar, host, false);
             bar.setOnTouchListener(null);
             bar.setTag(TAG_DOCK_HOOKED, null);
             ViewGroup.LayoutParams lp = bar.getLayoutParams();
@@ -211,10 +298,13 @@ public final class HerNavStyler {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
                 Object origB = bar.getTag(TAG_DOCK_ORIG_BOTTOM);
                 if (origB instanceof Integer) mlp.bottomMargin = (Integer) origB;
+                Object origH = bar.getTag(TAG_DOCK_ORIG_HEIGHT);
+                if (origH instanceof Integer) mlp.height = (Integer) origH;
                 mlp.leftMargin = 0;
                 mlp.rightMargin = 0;
                 bar.setLayoutParams(mlp);
             }
+            HerSeekBar.syncSeekAndFeedClearance(sLastActivity.get(), true);
         } catch (Throwable ignored) {
         }
     }
@@ -250,16 +340,25 @@ public final class HerNavStyler {
             ((ViewGroup) bar.getParent()).setClipToPadding(false);
         }
 
-        // Preserve original bottom margin once, then float cleanly above gesture bar
+        // Preserve original margins & height once, then float cleanly above gesture bar
+        int sidePx = "md3".equals(mode) ? Math.round(12 * d) : Math.round(16 * d);
+        int origBottom = 0;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
             if (bar.getTag(TAG_DOCK_ORIG_BOTTOM) == null) {
                 bar.setTag(TAG_DOCK_ORIG_BOTTOM, mlp.bottomMargin);
             }
-            int sidePx = "md3".equals(mode) ? Math.round(12 * d) : Math.round(16 * d);
-            int botPx = Math.max(Math.round(10 * d),
-                    bar.getTag(TAG_DOCK_ORIG_BOTTOM) instanceof Integer ? (Integer) bar.getTag(TAG_DOCK_ORIG_BOTTOM) : 0);
+            if (bar.getTag(TAG_DOCK_ORIG_HEIGHT) == null) {
+                bar.setTag(TAG_DOCK_ORIG_HEIGHT, mlp.height);
+            }
+            if (bar.getTag(TAG_DOCK_ORIG_BOTTOM) instanceof Integer) {
+                origBottom = (Integer) bar.getTag(TAG_DOCK_ORIG_BOTTOM);
+            }
+        }
+        int botPx = Math.max(Math.round(6 * d), origBottom);
+        if (lp instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
             boolean changed = false;
             if (mlp.leftMargin != sidePx) { mlp.leftMargin = sidePx; changed = true; }
             if (mlp.rightMargin != sidePx) { mlp.rightMargin = sidePx; changed = true; }
@@ -277,9 +376,10 @@ public final class HerNavStyler {
         List<TabSlot> visibleSlots = new ArrayList<>();
         for (TabSlot s : slots) {
             if (!s.hidden) visibleSlots.add(s);
-            s.nativeView.setVisibility(s.hidden ? View.GONE : View.VISIBLE);
+            int targetVis = s.hidden ? View.GONE : View.VISIBLE;
+            if (s.nativeView.getVisibility() != targetVis) s.nativeView.setVisibility(targetVis);
             // Hide TikTok's cluttered raw child art while keeping native views clickable in-place
-            s.nativeView.setAlpha(0f);
+            muteAlphaRecursive(s.nativeView, 0);
         }
         if (visibleSlots.isEmpty()) return;
 
@@ -287,6 +387,7 @@ public final class HerNavStyler {
         ViewParent parent = bar.getParent();
         if (!(parent instanceof ViewGroup)) return;
         ViewGroup host = (ViewGroup) parent;
+        muteNativeChildrenAndDivider(bar, host, true);
 
         LiquidDockOverlay overlay = (bar.getTag(TAG_DOCK_OVERLAY) instanceof LiquidDockOverlay)
                 ? (LiquidDockOverlay) bar.getTag(TAG_DOCK_OVERLAY) : null;
@@ -302,12 +403,28 @@ public final class HerNavStyler {
             ViewGroup.LayoutParams ovLp = buildOverlayLayoutParams(host, bar, dockHeightPx, mode, d);
             overlay.setLayoutParams(ovLp);
         }
-        overlay.setElevation(14 * d);
+        overlay.setExpectedGeometry(sidePx, botPx, dockHeightPx, mode);
+        overlay.setElevation(12 * d);
         overlay.setClickable(false);
         overlay.setFocusable(false);
         overlay.bindHost(activity, bar, visibleSlots);
-        overlay.bringToFront();
         sLastOverlay = new WeakReference<>(overlay);
+        sActiveDockTopFromBottomPx = botPx + dockHeightPx;
+        sActiveDockVisible = overlay.getVisibility() == View.VISIBLE;
+
+        // One-time pre-draw guard so TikTok animations/tab switches NEVER flash native labels or badges
+        if (bar.getTag(TAG_DOCK_PREDRAW) == null) {
+            bar.setTag(TAG_DOCK_PREDRAW, Boolean.TRUE);
+            final LiquidDockOverlay fGuardOv = overlay;
+            bar.getViewTreeObserver().addOnPreDrawListener(() -> {
+                if (HerTokConfig.isNavCapsule() && bar.getTag(TAG_DOCK_HOOKED) != null) {
+                    ViewParent vp = bar.getParent();
+                    muteNativeChildrenAndDivider(bar, vp instanceof ViewGroup ? (ViewGroup) vp : null, true);
+                    fGuardOv.syncVisibilityOnly();
+                }
+                return true;
+            });
+        }
 
         // Unified touch controller on BOTH bar AND every native child view (fixes missed taps & drag bugs!)
         final LiquidDockOverlay fOverlay = overlay;
@@ -320,6 +437,7 @@ public final class HerNavStyler {
             }
         }
         bar.setTag(TAG_DOCK_HOOKED, Boolean.TRUE);
+        HerSeekBar.syncSeekAndFeedClearance(activity, false);
     }
 
     private static void attachTouchRecursive(ViewGroup vg, View.OnTouchListener l, int depth) {
@@ -658,8 +776,14 @@ public final class HerNavStyler {
 
         // Active tab & anti-snap-back pending state
         private int activeKind = TAB_HOME;
+        private int lastNotifiedKind = TAB_HOME;
         private int pendingKind = -1;
         private long pendingUntilMs = 0L;
+        private int expectedSidePx = 0;
+        private int expectedBotPx = 0;
+        private int expectedHeightPx = 0;
+        private String expectedMode = "ios_glass";
+        private long lastSeekSyncMs = 0L;
 
         // Spring physics for the iPhone Liquid Glass droplet indicator
         private float dropletX = -1f;
@@ -756,6 +880,13 @@ public final class HerNavStyler {
             invalidate();
         }
 
+        void setExpectedGeometry(int sidePx, int botPx, int heightPx, String mode) {
+            this.expectedSidePx = sidePx;
+            this.expectedBotPx = botPx;
+            this.expectedHeightPx = heightPx;
+            this.expectedMode = mode != null ? mode : "ios_glass";
+        }
+
         void bindHost(Activity act, ViewGroup bar, List<TabSlot> visibleSlots) {
             this.hostAct = new WeakReference<>(act);
             this.hostBar = new WeakReference<>(bar);
@@ -787,19 +918,22 @@ public final class HerNavStyler {
             }
         }
 
-        private void syncVisibilityWithHost() {
+        private void syncVisibilityOnly() {
             if (previewMode) return;
             ViewGroup bar = hostBar.get();
             Activity act = hostAct.get();
             boolean shouldShow = bar != null
                     && bar.isShown()
                     && bar.getVisibility() == View.VISIBLE
+                    && bar.getWidth() > 0
+                    && bar.getHeight() > 0
                     && bar.getAlpha() > 0.12f
                     && Math.abs(bar.getTranslationY()) < 10f * d
                     && !isImeVisible(act);
             int targetVis = shouldShow ? View.VISIBLE : View.GONE;
             if (getVisibility() != targetVis) {
-                setVisibility(targetVis);
+                post(this::syncVisibilityWithHost);
+                return;
             }
             if (shouldShow && bar != null) {
                 float ty = bar.getTranslationY();
@@ -807,26 +941,96 @@ public final class HerNavStyler {
                 float a = bar.getAlpha();
                 if (Math.abs(getAlpha() - a) > 0.02f) setAlpha(a);
             }
+            sActiveDockVisible = shouldShow;
+        }
+
+        private void syncVisibilityWithHost() {
+            if (previewMode) return;
+            ViewGroup bar = hostBar.get();
+            Activity act = hostAct.get();
+            boolean shouldShow = bar != null
+                    && bar.isShown()
+                    && bar.getVisibility() == View.VISIBLE
+                    && bar.getWidth() > 0
+                    && bar.getHeight() > 0
+                    && bar.getAlpha() > 0.12f
+                    && Math.abs(bar.getTranslationY()) < 10f * d
+                    && !isImeVisible(act);
+            int targetVis = shouldShow ? View.VISIBLE : View.GONE;
+            boolean visChanged = getVisibility() != targetVis;
+            if (visChanged) {
+                setVisibility(targetVis);
+            }
+            if (bar != null) {
+                ViewGroup host = (bar.getParent() instanceof ViewGroup) ? (ViewGroup) bar.getParent() : null;
+                muteNativeChildrenAndDivider(bar, host, true);
+                if (expectedHeightPx > 0 && bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+                    boolean drifted = mlp.leftMargin != expectedSidePx
+                            || mlp.rightMargin != expectedSidePx
+                            || mlp.bottomMargin != expectedBotPx
+                            || mlp.height != expectedHeightPx;
+                    if (drifted) {
+                        mlp.leftMargin = expectedSidePx;
+                        mlp.rightMargin = expectedSidePx;
+                        mlp.bottomMargin = expectedBotPx;
+                        mlp.height = expectedHeightPx;
+                        bar.setLayoutParams(mlp);
+                        if (host != null) {
+                            setLayoutParams(buildOverlayLayoutParams(host, bar, expectedHeightPx, expectedMode, d));
+                        }
+                    }
+                }
+                if (shouldShow) {
+                    float ty = bar.getTranslationY();
+                    if (Math.abs(getTranslationY() - ty) > 0.5f) setTranslationY(ty);
+                    float a = bar.getAlpha();
+                    if (Math.abs(getAlpha() - a) > 0.02f) setAlpha(a);
+                }
+            }
+            sActiveDockVisible = shouldShow;
+            if (expectedBotPx + expectedHeightPx > 0) {
+                sActiveDockTopFromBottomPx = expectedBotPx + expectedHeightPx;
+            }
+            long now = SystemClock.uptimeMillis();
+            boolean kindChanged = (activeKind != lastNotifiedKind);
+            if (kindChanged) lastNotifiedKind = activeKind;
+            if (act != null && (visChanged || kindChanged || now - lastSeekSyncMs > 380L)) {
+                lastSeekSyncMs = now;
+                HerSeekBar.syncSeekAndFeedClearance(act, false);
+            }
         }
 
         private void syncSelectedFromNative() {
             if (previewMode || slots.isEmpty()) return;
+            boolean badgeChanged = false;
+            for (TabSlot s : slots) {
+                if (s.nativeView == null) continue;
+                boolean prevHas = s.hasBadge;
+                int prevCnt = s.badgeCount;
+                s.hasBadge = false;
+                s.badgeCount = 0;
+                detectBadge(s.nativeView, s, 0);
+                if (prevHas != s.hasBadge || prevCnt != s.badgeCount) badgeChanged = true;
+            }
             long now = SystemClock.uptimeMillis();
             if (pendingKind >= 0 && now < pendingUntilMs) {
                 activeKind = pendingKind;
+                if (badgeChanged) invalidate();
                 return;
             }
             pendingKind = -1;
             for (TabSlot s : slots) {
                 if (s.kind == TAB_CREATE || s.nativeView == null) continue;
                 if (isNativeTabSelected(s.nativeView)) {
-                    if (activeKind != s.kind) {
+                    if (activeKind != s.kind || badgeChanged) {
                         activeKind = s.kind;
                         invalidate();
                     }
                     return;
                 }
             }
+            if (badgeChanged) invalidate();
         }
 
         private static boolean isNativeTabSelected(View v) {
@@ -856,6 +1060,10 @@ public final class HerNavStyler {
         boolean handleHostTouch(View touchedView, ViewGroup bar, MotionEvent ev) {
             if (slots.isEmpty() || getWidth() <= 0 || getVisibility() != View.VISIBLE) return false;
             if (bar == null || !bar.isShown() || isImeVisible(hostAct.get())) return false;
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                ViewParent p = bar.getParent();
+                if (p != null) p.requestDisallowInterceptTouchEvent(true);
+            }
             float x = ev.getX();
             float y = ev.getY();
             // Map coordinates from any nested native child view cleanly into bar-local coordinates
@@ -977,6 +1185,10 @@ public final class HerNavStyler {
                     slot.nativeView.performClick();
                 } catch (Throwable ignored) {
                 }
+                final Activity fAct = hostAct.get();
+                if (fAct != null) {
+                    postDelayed(() -> HerSeekBar.syncSeekAndFeedClearance(fAct, false), 60L);
+                }
             }
         }
 
@@ -1046,10 +1258,36 @@ public final class HerNavStyler {
                 HerTokTheme th = HerTokTheme.resolve(getContext());
                 return th.isLight;
             }
-            // Home & Friends show full-bleed dark video behind the dock; Inbox/Profile follow app theme
+            // Home & Friends show full-bleed dark video behind the dock; Inbox/Profile sample real background
             if (activeKind == TAB_HOME || activeKind == TAB_FRIENDS) return false;
+            Activity act = hostAct.get();
+            if (act != null && act.getWindow() != null) {
+                Integer bgColor = findSolidBackgroundLuminanceSample(act.getWindow().getDecorView(), 0);
+                if (bgColor != null) {
+                    double lum = (0.299 * Color.red(bgColor) + 0.587 * Color.green(bgColor) + 0.114 * Color.blue(bgColor)) / 255.0;
+                    if (lum < 0.45) return false;
+                    if (lum > 0.62) return true;
+                }
+            }
             int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
             return night != Configuration.UI_MODE_NIGHT_YES;
+        }
+
+        private static Integer findSolidBackgroundLuminanceSample(View v, int depth) {
+            if (v == null || depth > 5 || v.getVisibility() != View.VISIBLE) return null;
+            Drawable bg = v.getBackground();
+            if (bg instanceof ColorDrawable) {
+                int c = ((ColorDrawable) bg).getColor();
+                if (Color.alpha(c) >= 200) return c;
+            }
+            if (v instanceof ViewGroup) {
+                ViewGroup vg = (ViewGroup) v;
+                for (int i = 0; i < vg.getChildCount(); i++) {
+                    Integer res = findSolidBackgroundLuminanceSample(vg.getChildAt(i), depth + 1);
+                    if (res != null) return res;
+                }
+            }
+            return null;
         }
 
         @Override
