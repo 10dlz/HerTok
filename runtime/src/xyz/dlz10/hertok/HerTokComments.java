@@ -29,6 +29,10 @@ import java.util.WeakHashMap;
 public final class HerTokComments {
     private static final String ORIGIN_SEG = "-image-origin";
     private static final String MEDIUM_SEG = "-image-medium";
+    private static final int TAG_ORIG_LONG_CLICK = 0x7A205501;
+    private static final int TAG_BODY_CELL = 0x7A205502;
+    private static final int TAG_BODY_HOOKED = 0x7A205503;
+    private static final int TAG_BODY_ITEM_VIEW = 0x7A205504;
     private static final WeakHashMap<View, WeakReference<Object>> BOUND_CELLS = new WeakHashMap<>();
 
     private HerTokComments() {}
@@ -75,10 +79,11 @@ public final class HerTokComments {
             if (!boundUid.isEmpty()) {
                 HerTokBadges.observeAccount(boundUid, boundHandle, boundNick);
             }
+            View itemView = null;
             Field ivField = findField(cell.getClass(), "itemView");
             Object vObj = ivField != null ? ivField.get(cell) : null;
             if (vObj instanceof View) {
-                View itemView = (View) vObj;
+                itemView = (View) vObj;
                 synchronized (BOUND_CELLS) {
                     BOUND_CELLS.put(itemView, new WeakReference<>(cell));
                 }
@@ -86,15 +91,12 @@ public final class HerTokComments {
                     bindAuthorBadgeInCommentView(cell, (ViewGroup) itemView, boundUid, boundHandle, boundNick);
                 }
             }
-            if (HerTokConfig.isCommentCopy()) {
-                for (String fn : new String[]{"LLJLLL", "LLJLIL", "LLLJL"}) {
-                    Field bodyField = findField(cell.getClass(), fn);
-                    Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
-                    if (bodyObj instanceof TextView) {
-                        ((TextView) bodyObj).setTextIsSelectable(true);
-                        break;
-                    }
-                }
+            // Attach long-click menu directly on comment body (LLJLLL) WITHOUT enabling
+            // setTextIsSelectable(true), which breaks "show more", Selection handles, and scrolling.
+            Field bodyField = findField(cell.getClass(), "LLJLLL");
+            Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
+            if (bodyObj instanceof View) {
+                attachBodyLongClick((View) bodyObj, itemView, cell);
             }
         } catch (Throwable ignored) {
         }
@@ -145,8 +147,44 @@ public final class HerTokComments {
         return null;
     }
 
+    private static void attachBodyLongClick(View bodyView, View itemView, Object cell) {
+        if (bodyView == null) return;
+        bodyView.setTag(TAG_BODY_CELL, new WeakReference<>(cell));
+        bodyView.setTag(TAG_BODY_ITEM_VIEW, itemView);
+        if (bodyView instanceof TextView) {
+            TextView tv = (TextView) bodyView;
+            if (tv.isTextSelectable()) {
+                tv.setTextIsSelectable(false);
+            }
+        }
+        if (HerTokConfig.isCommentCopy() || HerTokConfig.isSaveStickers()) {
+            bodyView.setLongClickable(true);
+        }
+        if (bodyView.getTag(TAG_BODY_HOOKED) == null) {
+            bodyView.setTag(TAG_BODY_HOOKED, Boolean.TRUE);
+            bodyView.setOnLongClickListener(v -> {
+                if (!HerTokConfig.isCommentCopy() && !HerTokConfig.isSaveStickers()) {
+                    return false;
+                }
+                Object cRef = v.getTag(TAG_BODY_CELL);
+                Object boundCell = cRef instanceof WeakReference ? ((WeakReference<?>) cRef).get() : null;
+                Object ivObj = v.getTag(TAG_BODY_ITEM_VIEW);
+                View anchor = ivObj instanceof View ? (View) ivObj : v;
+                Object origObj = anchor.getTag(TAG_ORIG_LONG_CLICK);
+                View.OnLongClickListener orig = origObj instanceof View.OnLongClickListener
+                        ? (View.OnLongClickListener) origObj
+                        : null;
+                if (boundCell == null) {
+                    return orig != null && orig.onLongClick(anchor);
+                }
+                return openCommentMenu(anchor, boundCell, orig);
+            });
+        }
+    }
+
     public static void attachCommentLongClick(View view, View.OnLongClickListener orig) {
         if (view == null) return;
+        view.setTag(TAG_ORIG_LONG_CLICK, orig);
         view.setOnLongClickListener(v -> {
             if (!HerTokConfig.isCommentCopy() && !HerTokConfig.isSaveStickers()) {
                 return orig != null && orig.onLongClick(v);

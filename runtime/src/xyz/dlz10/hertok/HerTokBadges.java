@@ -29,6 +29,7 @@ import android.text.style.ClickableSpan;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.util.Base64;
@@ -165,6 +166,18 @@ public final class HerTokBadges {
     private static final int TAG_TAP_GUARD = 0x7A104404;
     private static final int TAG_BOUND_IDENTITY = 0x7A104405;
     private static final int TAG_BOUND_HANDLE = 0x7A104406;
+
+    private static final class HerNickColorSpan extends ForegroundColorSpan {
+        HerNickColorSpan(int color) { super(color); }
+    }
+
+    private static final class HerNickTypefaceSpan extends TypefaceSpan {
+        HerNickTypefaceSpan(String family) { super(family); }
+    }
+
+    private static final class HerNickStyleSpan extends StyleSpan {
+        HerNickStyleSpan(int style) { super(style); }
+    }
 
     public static final class GrantRecord {
         public final String uid;
@@ -607,7 +620,7 @@ public final class HerTokBadges {
                             o.optString("v", ""),
                             o.optLong("t", 0L)));
                 }
-                styleChanged = LIVE_STYLES.size() != parsedStyles.size();
+                styleChanged = !stylesEqual(LIVE_STYLES, parsedStyles);
                 LIVE_STYLES.clear();
                 LIVE_STYLES.putAll(parsedStyles);
             }
@@ -621,6 +634,23 @@ public final class HerTokBadges {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean stylesEqual(Map<String, StyleRecord> a, Map<String, StyleRecord> b) {
+        if (a.size() != b.size()) return false;
+        for (Map.Entry<String, StyleRecord> e : a.entrySet()) {
+            StyleRecord mine = e.getValue();
+            StyleRecord other = b.get(e.getKey());
+            if (other == null || mine.ts != other.ts
+                    || !mine.nickFont.equals(other.nickFont)
+                    || !mine.nickColor.equals(other.nickColor)
+                    || !mine.frame.equals(other.frame)
+                    || !mine.frameColor.equals(other.frameColor)
+                    || !mine.vibe.equals(other.vibe)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean grantsEqual(Map<String, GrantRecord> a, Map<String, GrantRecord> b) {
@@ -890,6 +920,42 @@ public final class HerTokBadges {
         return sb.toString();
     }
 
+    /**
+     * Extracts readable nickname/handle characters from a CharSequence while excluding
+     * HerTok PUA markers and TikTok ReplacementSpan placeholder characters (e.g. '1'/'2'/'1234'
+     * backing inline dropdown/verified icon spans such as LX/0EDc).
+     */
+    private static String extractVisibleNicknameText(CharSequence cs) {
+        if (cs == null) return "";
+        int len = cs.length();
+        if (len == 0) return "";
+        boolean[] masked = null;
+        if (cs instanceof Spanned) {
+            Spanned sp = (Spanned) cs;
+            ReplacementSpan[] reps = sp.getSpans(0, len, ReplacementSpan.class);
+            if (reps != null && reps.length > 0) {
+                masked = new boolean[len];
+                for (ReplacementSpan rep : reps) {
+                    int s = Math.max(0, sp.getSpanStart(rep));
+                    int e = Math.min(len, sp.getSpanEnd(rep));
+                    for (int k = s; k < e; k++) {
+                        masked[k] = true;
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            if (masked != null && masked[i]) continue;
+            char c = cs.charAt(i);
+            if ((c >= 0xE000 && c <= 0xF8FF) || c == '\uFFFC' || c == '\u200E' || c == '\u200F') {
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
     private static boolean containsSessionMarker(CharSequence cs) {
         if (cs == null) return false;
         int len = cs.length();
@@ -898,6 +964,134 @@ public final class HerTokBadges {
             if (c >= MARK_FIRST && c <= MARK_LAST) return true;
         }
         return false;
+    }
+
+    private static long extractSessionMarkerMask(CharSequence cs) {
+        if (cs == null) return 0L;
+        long mask = 0L;
+        int len = cs.length();
+        for (int i = 0; i < len; i++) {
+            char c = cs.charAt(i);
+            if (c >= MARK_FIRST && c <= MARK_LAST) {
+                mask |= (1L << (c - MARK_FIRST));
+            }
+        }
+        return mask;
+    }
+
+    private static SpannableStringBuilder stripHerTokSpansAndMarkers(CharSequence source) {
+        SpannableStringBuilder ssb = source instanceof SpannableStringBuilder
+                ? new SpannableStringBuilder(source)
+                : new SpannableStringBuilder(source != null ? source : "");
+        int len = ssb.length();
+        if (len == 0) return ssb;
+
+        BadgeClickSpan[] clickSpans = ssb.getSpans(0, len, BadgeClickSpan.class);
+        if (clickSpans != null) {
+            for (BadgeClickSpan sp : clickSpans) ssb.removeSpan(sp);
+        }
+        HerNickColorSpan[] colSpans = ssb.getSpans(0, len, HerNickColorSpan.class);
+        if (colSpans != null) {
+            for (HerNickColorSpan sp : colSpans) ssb.removeSpan(sp);
+        }
+        HerNickTypefaceSpan[] tfSpans = ssb.getSpans(0, len, HerNickTypefaceSpan.class);
+        if (tfSpans != null) {
+            for (HerNickTypefaceSpan sp : tfSpans) ssb.removeSpan(sp);
+        }
+        HerNickStyleSpan[] stSpans = ssb.getSpans(0, len, HerNickStyleSpan.class);
+        if (stSpans != null) {
+            for (HerNickStyleSpan sp : stSpans) ssb.removeSpan(sp);
+        }
+        ImageSpan[] imgSpans = ssb.getSpans(0, len, ImageSpan.class);
+        if (imgSpans != null) {
+            for (ImageSpan sp : imgSpans) {
+                if (sp.getDrawable() instanceof BadgeGlyphDrawable) {
+                    ssb.removeSpan(sp);
+                }
+            }
+        }
+
+        for (int i = ssb.length() - 1; i >= 0; i--) {
+            char c = ssb.charAt(i);
+            if (c >= 0xE000 && c <= 0xF8FF) {
+                ssb.delete(i, i + 1);
+            }
+        }
+        return ssb;
+    }
+
+    private static int findBadgeInsertPos(Spanned sp) {
+        int pos = sp.length();
+        if (pos == 0) return 0;
+        ReplacementSpan[] reps = sp.getSpans(0, pos, ReplacementSpan.class);
+        if (reps == null || reps.length == 0) return pos;
+
+        boolean progressed = true;
+        while (progressed && pos > 0) {
+            progressed = false;
+            int minStart = pos;
+            for (ReplacementSpan rep : reps) {
+                if (rep instanceof ImageSpan && ((ImageSpan) rep).getDrawable() instanceof BadgeGlyphDrawable) {
+                    continue;
+                }
+                int st = sp.getSpanStart(rep);
+                int en = sp.getSpanEnd(rep);
+                if (st >= 0 && en >= pos && st < pos) {
+                    if (st < minStart) minStart = st;
+                }
+            }
+            if (minStart < pos) {
+                pos = minStart;
+                progressed = true;
+            }
+            while (pos > 0) {
+                char prev = sp.charAt(pos - 1);
+                if (prev == '\u200E' || prev == '\u200F' || prev == '\uFFFC') {
+                    pos--;
+                    progressed = true;
+                } else {
+                    break;
+                }
+            }
+        }
+        return pos;
+    }
+
+    /**
+     * Inserts badge marker chars at insertPos WITHOUT letting TikTok spans set with
+     * Spanned.SPAN_INCLUSIVE_EXCLUSIVE (0x11, e.g. LX/0EDc at index insertPos) expand to
+     * swallow the inserted badge characters.
+     */
+    private static void insertAtPreservingTrailingSpans(SpannableStringBuilder ssb, int insertPos, CharSequence text) {
+        if (text == null || text.length() == 0) return;
+        int len = ssb.length();
+        Object[] all = ssb.getSpans(0, len, Object.class);
+        List<Object> detached = new ArrayList<>();
+        List<Integer> starts = new ArrayList<>();
+        List<Integer> ends = new ArrayList<>();
+        List<Integer> flags = new ArrayList<>();
+        if (all != null) {
+            for (Object sp : all) {
+                int st = ssb.getSpanStart(sp);
+                int en = ssb.getSpanEnd(sp);
+                if (st >= insertPos && en >= st) {
+                    detached.add(sp);
+                    starts.add(st);
+                    ends.add(en);
+                    flags.add(ssb.getSpanFlags(sp));
+                    ssb.removeSpan(sp);
+                }
+            }
+        }
+        ssb.insert(insertPos, text);
+        int delta = text.length();
+        for (int i = 0; i < detached.size(); i++) {
+            int newSt = Math.min(ssb.length(), starts.get(i) + delta);
+            int newEn = Math.min(ssb.length(), ends.get(i) + delta);
+            if (newEn >= newSt) {
+                ssb.setSpan(detached.get(i), newSt, newEn, flags.get(i));
+            }
+        }
     }
 
     public static void bindUidToView(View view, String uid, String handle, String rawNick) {
@@ -912,7 +1106,7 @@ public final class HerTokBadges {
         }
         if (resolvedUid.isEmpty() || "0".equals(resolvedUid)) return;
         observeAccount(resolvedUid, cleanHandle, rawNick);
-        String curClean = tv.getText() != null ? stripMarkers(tv.getText().toString()).trim() : "";
+        String curClean = tv.getText() != null ? extractVisibleNicknameText(tv.getText()).trim() : "";
         String boundNick = stripMarkers(rawNick);
         boundNick = boundNick != null ? boundNick.trim() : "";
         tv.setTag(TAG_BOUND_UID, resolvedUid);
@@ -949,9 +1143,23 @@ public final class HerTokBadges {
             Object[] info = resolveProfileProtocolInfo(protocol);
             String uid = (String) info[0];
             String handle = (String) info[1];
-            String clean = stripMarkers(raw.toString());
+            String clean = extractVisibleNicknameText(raw).trim();
+            if (clean.isEmpty()) return raw;
             if (!uid.isEmpty()) {
                 observeAccount(uid, handle, clean);
+                if (raw instanceof Spanned) {
+                    SpannableStringBuilder ssb = stripHerTokSpansAndMarkers(raw);
+                    GrantRecord g = HerTokConfig.isBadgesEnabled() ? getValidGrant(uid) : null;
+                    if (g != null && g.mask > 0L) {
+                        int ins = findBadgeInsertPos(ssb);
+                        StringBuilder markers = new StringBuilder();
+                        for (int i = 0; i < BADGE_COUNT; i++) {
+                            if ((g.mask & (1L << i)) != 0L) markers.append((char) (MARK_FIRST + i));
+                        }
+                        insertAtPreservingTrailingSpans(ssb, ins, markers);
+                    }
+                    return ssb;
+                }
                 return decorateNickname(clean, uid, handle);
             }
         } catch (Throwable ignored) {
@@ -1079,9 +1287,8 @@ public final class HerTokBadges {
         }
 
         ensureLoaded();
-        String rawStr = input.toString();
-        String cleanText = stripMarkers(rawStr).trim();
         boolean hasBadges = containsSessionMarker(input);
+        String cleanText = extractVisibleNicknameText(input).trim();
 
         if (!hasBadges && (cleanText.isEmpty() || cleanText.length() > 64)) {
             return input;
@@ -1112,25 +1319,21 @@ public final class HerTokBadges {
         }
 
         if (!hasBadges) {
-            if (uid != null && HerTokConfig.isBadgesEnabled()) {
-                GrantRecord rec = getValidGrant(uid);
-                if (rec != null && rec.mask > 0L) {
-                    String decorated = decorateNickname(cleanText, uid, UID_TO_HANDLE.get(uid));
-                    if (containsSessionMarker(decorated)) {
-                        try {
-                            tv.setTag(TAG_RAW_NICK, cleanText);
-                            tv.setTag(TAG_BOUND_UID, uid);
-                            tv.setTag(TAG_BOUND_IDENTITY, cleanText);
-                            trackView(tv);
-                            return buildBadgedSpannable(tv, decorated, uid);
-                        } catch (Throwable ignored) {
-                            return input;
-                        }
+            GrantRecord rec = (uid != null && HerTokConfig.isBadgesEnabled()) ? getValidGrant(uid) : null;
+            StyleRecord st = uid != null ? LIVE_STYLES.get(uid) : null;
+            if ((rec != null && rec.mask > 0L) || st != null) {
+                try {
+                    if (rec != null && rec.mask > 0L && !HerTokConfig.isBadgesEnabled()) {
+                        rec = null;
                     }
+                    tv.setTag(TAG_RAW_NICK, cleanText);
+                    tv.setTag(TAG_BOUND_UID, uid);
+                    tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+                    trackView(tv);
+                    return buildBadgedSpannable(tv, input, uid);
+                } catch (Throwable ignored) {
+                    return input;
                 }
-            }
-            if (uid != null && LIVE_STYLES.containsKey(uid)) {
-                return applyStyleToPlainNick(tv, input, uid);
             }
             return input;
         }
@@ -1144,7 +1347,7 @@ public final class HerTokBadges {
             trackView(tv);
             return buildBadgedSpannable(tv, input, uid);
         } catch (Throwable ignored) {
-            return stripMarkers(rawStr);
+            return stripHerTokSpansAndMarkers(input);
         }
     }
 
@@ -1189,14 +1392,6 @@ public final class HerTokBadges {
         return NICK_LOW_TO_UID.get(cleanText.toLowerCase(Locale.ROOT));
     }
 
-    private static CharSequence applyStyleToPlainNick(TextView tv, CharSequence source, String uid) {
-        StyleRecord st = LIVE_STYLES.get(uid);
-        if (st == null) return source;
-        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
-        applyFontAndColor(ssb, 0, ssb.length(), st);
-        return ssb;
-    }
-
     private static boolean alreadyHasBadgeSpan(Spanned sp) {
         try {
             ImageSpan[] spans = sp.getSpans(0, sp.length(), ImageSpan.class);
@@ -1211,61 +1406,77 @@ public final class HerTokBadges {
     }
 
     private static SpannableStringBuilder buildBadgedSpannable(TextView tv, CharSequence source, String explicitUid) {
-        String raw = source.toString();
-        String cleanText = stripMarkers(raw).trim();
+        long fallbackMask = extractSessionMarkerMask(source);
+        String cleanText = extractVisibleNicknameText(source).trim();
         String uid = explicitUid;
         if (uid == null || uid.isEmpty()) uid = resolveUidByText(cleanText);
         if (uid == null) {
             Object oldUid = tv.getTag(TAG_BOUND_UID);
             if (oldUid instanceof String) uid = (String) oldUid;
         }
-        if (uid != null) {
+        if (uid != null && !uid.isEmpty()) {
             tv.setTag(TAG_BOUND_UID, uid);
             tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+            if (!cleanText.isEmpty()) {
+                NICK_TO_UID.put(cleanText, uid);
+                NICK_LOW_TO_UID.put(cleanText.toLowerCase(Locale.ROOT), uid);
+            }
         }
-        final String targetUid = uid;
-        final GrantRecord rec = targetUid != null ? getValidGrant(targetUid) : null;
+        final String targetUid = (uid != null && !uid.isEmpty()) ? uid : null;
+        final boolean enabled = HerTokConfig.isBadgesEnabled();
+        final GrantRecord rec = (enabled && targetUid != null) ? getValidGrant(targetUid) : null;
         final StyleRecord st = targetUid != null ? LIVE_STYLES.get(targetUid) : null;
-        String sig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+        long maskToRender = (rec != null && rec.mask > 0L) ? rec.mask : (enabled ? fallbackMask : 0L);
+
+        String sig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : ("m=" + maskToRender))
                 + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
         tv.setTag(TAG_APPLIED_SIG, sig);
 
-        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
-        int nameEnd = raw.length();
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (c >= MARK_FIRST && c <= MARK_LAST) {
-                nameEnd = i;
-                break;
+        // Preserve all native TikTok spans (e.g. LX/0EDc dropdown/verified placeholders '1'/'2')
+        // while stripping stale HerTok glyphs/styles and inserting badges before trailing icon spans.
+        SpannableStringBuilder ssb = stripHerTokSpansAndMarkers(source);
+        int insertPos = findBadgeInsertPos(ssb);
+        if (st != null && insertPos > 0) {
+            applyFontAndColor(ssb, 0, insertPos, st);
+        }
+
+        if (maskToRender > 0L) {
+            StringBuilder markerChars = new StringBuilder();
+            int[] badgeIndices = new int[BADGE_COUNT];
+            int count = 0;
+            for (int i = 0; i < BADGE_COUNT; i++) {
+                if ((maskToRender & (1L << i)) != 0L) {
+                    markerChars.append((char) (MARK_FIRST + i));
+                    badgeIndices[count++] = i;
+                }
             }
-        }
-        if (st != null && nameEnd > 0) {
-            applyFontAndColor(ssb, 0, nameEnd, st);
-        }
+            if (count > 0) {
+                insertAtPreservingTrailingSpans(ssb, insertPos, markerChars);
+                float pxSize = tv.getTextSize();
+                int iconSize = Math.max(20, Math.round(pxSize * 0.90f));
+                float density = tv.getResources().getDisplayMetrics().density;
+                int gapPx = Math.max(2, Math.round(2.0f * density));
+                int align = Build.VERSION.SDK_INT >= 29
+                        ? DynamicDrawableSpan.ALIGN_CENTER
+                        : DynamicDrawableSpan.ALIGN_BOTTOM;
 
-        float pxSize = tv.getTextSize();
-        int iconSize = Math.max(20, Math.round(pxSize * 0.90f));
-        float density = tv.getResources().getDisplayMetrics().density;
-        int gapPx = Math.max(2, Math.round(2.0f * density));
-        int align = Build.VERSION.SDK_INT >= 29 ? DynamicDrawableSpan.ALIGN_CENTER : DynamicDrawableSpan.ALIGN_BOTTOM;
+                for (int k = 0; k < count; k++) {
+                    int idx = badgeIndices[k];
+                    int pos = insertPos + k;
+                    String customHex = rec != null ? rec.colorHex : "";
+                    BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
+                    drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
+                    ImageSpan imgSpan = new ImageSpan(drawable, align);
+                    ssb.setSpan(imgSpan, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-        for (int i = 0; i < ssb.length(); i++) {
-            char c = ssb.charAt(i);
-            if (c >= MARK_FIRST && c <= MARK_LAST) {
-                final int idx = c - MARK_FIRST;
-                String customHex = rec != null ? rec.colorHex : "";
-                BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
-                drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
-                ImageSpan imgSpan = new ImageSpan(drawable, align);
-                ssb.setSpan(imgSpan, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-                if (targetUid != null) {
-                    ssb.setSpan(new BadgeClickSpan(targetUid, cleanText, idx), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (targetUid != null) {
+                        ssb.setSpan(new BadgeClickSpan(targetUid, cleanText, idx), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                 }
             }
         }
 
-        if (targetUid != null) {
+        if (targetUid != null && maskToRender > 0L) {
             installBadgeTapInterceptor(tv);
         }
         return ssb;
@@ -1275,14 +1486,14 @@ public final class HerTokBadges {
         if (start >= end || st == null) return;
         if (!st.nickColor.isEmpty()) {
             int col = parseColorSafe(st.nickColor, 0);
-            if (col != 0) ssb.setSpan(new ForegroundColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (col != 0) ssb.setSpan(new HerNickColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if ("mono".equals(st.nickFont)) {
-            ssb.setSpan(new TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickTypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         } else if ("serif".equals(st.nickFont)) {
-            ssb.setSpan(new TypefaceSpan("serif"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickTypefaceSpan("serif"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         } else if ("bold".equals(st.nickFont) || "soft".equals(st.nickFont)) {
-            ssb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickStyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
@@ -1322,12 +1533,10 @@ public final class HerTokBadges {
         if (tv == null) return;
         CharSequence curText = tv.getText();
         Object rawTag = tv.getTag(TAG_RAW_NICK);
-        String clean = "";
-        if (curText != null && curText.length() > 0) {
-            clean = stripMarkers(curText.toString()).trim();
-        } else if (rawTag instanceof String) {
-            clean = stripMarkers((String) rawTag).trim();
-        }
+        CharSequence baseCs = (curText != null && curText.length() > 0)
+                ? curText
+                : (rawTag instanceof CharSequence ? (CharSequence) rawTag : "");
+        String clean = extractVisibleNicknameText(baseCs).trim();
         if (clean.isEmpty()) return;
 
         String uid = explicitUid;
@@ -1343,23 +1552,20 @@ public final class HerTokBadges {
 
         GrantRecord rec = HerTokConfig.isBadgesEnabled() ? getValidGrant(uid) : null;
         StyleRecord st = LIVE_STYLES.get(uid);
-        String targetSig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+        long expectMask = (rec != null && rec.mask > 0L) ? rec.mask : 0L;
+        String targetSig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : ("m=" + expectMask))
                 + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
         Object prevSig = tv.getTag(TAG_APPLIED_SIG);
         boolean alreadyHasSpan = curText instanceof Spanned && alreadyHasBadgeSpan((Spanned) curText);
-        if (targetSig.equals(prevSig) && ((rec != null && rec.mask > 0L) == alreadyHasSpan)) {
+        if (targetSig.equals(prevSig) && ((expectMask > 0L) == alreadyHasSpan)) {
             return;
         }
 
-        String refreshed = decorateNickname(clean, uid, UID_TO_HANDLE.get(uid));
-        if (containsSessionMarker(refreshed)) {
-            tv.setText(buildBadgedSpannable(tv, refreshed, uid));
-        } else if (st != null) {
-            tv.setTag(TAG_APPLIED_SIG, targetSig);
-            tv.setText(applyStyleToPlainNick(tv, clean, uid));
+        if (expectMask > 0L || st != null) {
+            tv.setText(buildBadgedSpannable(tv, baseCs, uid), TextView.BufferType.SPANNABLE);
         } else if (alreadyHasSpan) {
             tv.setTag(TAG_APPLIED_SIG, "");
-            tv.setText(clean);
+            tv.setText(stripHerTokSpansAndMarkers(baseCs), TextView.BufferType.SPANNABLE);
         }
     }
 
@@ -1411,13 +1617,16 @@ public final class HerTokBadges {
         BadgeClickSpan[] spans = buffer.getSpans(lineStart, lineEnd, BadgeClickSpan.class);
         if (spans == null || spans.length == 0) return null;
 
-        float hitSlop = Math.max(8f, widget.getResources().getDisplayMetrics().density * 6f);
+        float hitSlop = Math.max(4f, widget.getResources().getDisplayMetrics().density * 3f);
         for (BadgeClickSpan sp : spans) {
             int st = buffer.getSpanStart(sp);
             int en = buffer.getSpanEnd(sp);
             if (st < 0 || en <= st) continue;
-            float left = layout.getPrimaryHorizontal(st) - hitSlop;
-            float right = left + widget.getTextSize() * 1.15f + hitSlop * 2f;
+            float glyphStart = layout.getPrimaryHorizontal(st);
+            float glyphEnd = en <= buffer.length() ? layout.getPrimaryHorizontal(en) : (glyphStart + widget.getTextSize());
+            if (glyphEnd <= glyphStart) glyphEnd = glyphStart + widget.getTextSize();
+            float left = Math.min(glyphStart, glyphEnd) - hitSlop;
+            float right = Math.max(glyphStart, glyphEnd) + hitSlop;
             if (x >= left && x <= right) {
                 return sp;
             }
