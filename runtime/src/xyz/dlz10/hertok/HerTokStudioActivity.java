@@ -147,6 +147,8 @@ public final class HerTokStudioActivity extends Activity {
         String searchQuery = "";
         String activeStickerFilter = "Все";
         final List<SearchEntry> searchIndex = new ArrayList<>();
+        int catTapCount = 0;
+        long catLastTapMs = 0L;
 
         StudioHost(Context ctx, boolean embedded, Runnable onExit) {
             this.ctx = ctx;
@@ -377,7 +379,15 @@ public final class HerTokStudioActivity extends Activity {
                             SearchEntry e = hits.get(i);
                             int pos = groupPos(i, hits.size());
                             addNavRow(dynamicHost, pos, e.icon, theme.catBg(e.catIdx), theme.catFg(e.catIdx),
-                                    e.title, e.subtitle, () -> renderPage(e.page, 1f));
+                                    e.title, e.subtitle, () -> {
+                                        if (e.page == PAGE_HOME) {
+                                            searchQuery = "";
+                                            renderPage(PAGE_HOME, 1f);
+                                            if (HerTokConfig.isCatsUnlocked()) showCatsControlSheet();
+                                        } else {
+                                            renderPage(e.page, 1f);
+                                        }
+                                    });
                         }
                     }
                     return;
@@ -618,14 +628,44 @@ public final class HerTokStudioActivity extends Activity {
             meta.addView(detail);
             top.addView(meta, mLp);
 
-            // Version tonal pill
+            // Version tonal pill (5 taps unlocks interactive physics cats Easter egg!)
             TextView pill = new TextView(ctx);
-            pill.setText("v" + HerTokUpdater.CURRENT_VERSION);
+            pill.setText(HerTokConfig.isCatsEnabled()
+                    ? ("v" + HerTokUpdater.CURRENT_VERSION + " · Мяу")
+                    : ("v" + HerTokUpdater.CURRENT_VERSION));
             pill.setTextColor(theme.onPrimaryContainer);
             pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            pill.setBackground(HerMaxShapes.pill(theme.primaryContainer, 0, 0f));
+            pill.setBackground(HerMaxShapes.ripplePill(theme.primaryContainer, theme.ripple, 0, 0f));
             pill.setPadding(Math.round(11 * d), Math.round(5 * d), Math.round(11 * d), Math.round(5 * d));
+            HerMotion.touch(pill);
+            pill.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                if (HerTokConfig.isCatsUnlocked()) {
+                    if (!HerTokConfig.isCatsEnabled()) {
+                        HerCatPlayground.summonCats(activity, Math.max(1, HerTokConfig.getCatsCount()));
+                    }
+                    showCatsControlSheet();
+                    return;
+                }
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - catLastTapMs > 1800L) {
+                    catTapCount = 0;
+                }
+                catLastTapMs = now;
+                catTapCount++;
+                if (catTapCount == 3) {
+                    Toast.makeText(ctx, "Кто-то шуршит в коробке...", Toast.LENGTH_SHORT).show();
+                } else if (catTapCount == 4) {
+                    Toast.makeText(ctx, "Ещё одно нажатие...", Toast.LENGTH_SHORT).show();
+                } else if (catTapCount >= 5) {
+                    catTapCount = 0;
+                    HerCatPlayground.summonCats(activity, 3);
+                    pill.setText("v" + HerTokUpdater.CURRENT_VERSION + " · Мяу");
+                    Toast.makeText(ctx, "Пасхалка открыта: котики с физикой!", Toast.LENGTH_SHORT).show();
+                    showCatsControlSheet();
+                }
+            });
             top.addView(pill);
             card.addView(top);
 
@@ -2071,6 +2111,129 @@ public final class HerTokStudioActivity extends Activity {
                             }
                         });
                     });
+
+            if (HerTokConfig.isCatsUnlocked()) {
+                addSectionHeader(body, "Пасхалка: котики с физикой");
+                addActionRow(body, HerMaxShapes.POS_SINGLE, "Котики поверх роликов",
+                        HerTokConfig.isCatsEnabled()
+                                ? ("Активно: " + HerTokConfig.getCatsCount() + " шт. · нажми для управления")
+                                : "Отключены · нажми, чтобы призвать котиков",
+                        () -> {
+                            if (!HerTokConfig.isCatsEnabled()) {
+                                HerCatPlayground.summonCats(activity, Math.max(1, HerTokConfig.getCatsCount()));
+                            }
+                            showCatsControlSheet();
+                        });
+            }
+        }
+
+        private void showCatsControlSheet() {
+            if (activity == null || activity.isFinishing()) return;
+            android.app.Dialog dlg = HerMaxSheet.createDialog(activity, true);
+            LinearLayout sheet = HerMaxSheet.makeSheetSurface(activity, theme, true);
+            Runnable[] refreshRef = new Runnable[1];
+            refreshRef[0] = () -> {
+                sheet.removeAllViews();
+                // Recreate handle
+                View handle = new View(activity);
+                android.graphics.drawable.GradientDrawable hg = new android.graphics.drawable.GradientDrawable();
+                hg.setColor((theme.textSecondary & 0x00FFFFFF) | 0x66000000);
+                hg.setCornerRadius(Math.round(3 * d));
+                handle.setBackground(hg);
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Math.round(38 * d), Math.round(4 * d));
+                hlp.gravity = Gravity.CENTER_HORIZONTAL;
+                hlp.bottomMargin = Math.round(14 * d);
+                sheet.addView(handle, hlp);
+
+                boolean active = HerTokConfig.isCatsEnabled();
+                int cnt = HerCatPlayground.getActiveCatCount() > 0 ? HerCatPlayground.getActiveCatCount() : HerTokConfig.getCatsCount();
+                HerMaxSheet.addHeader(sheet, theme,
+                        "Котики с физикой",
+                        active
+                                ? ("Призвано: " + cnt + " шт. Тапай, таскай и кидай их поверх роликов!")
+                                : "Котики сейчас спят — нажми «Призвать»");
+
+                // Primary row: Summon +1 / Scatter / Toggle
+                LinearLayout rowActions = new LinearLayout(activity);
+                rowActions.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams ral = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ral.bottomMargin = Math.round(8 * d);
+
+                TextView addBtn = HerMaxSheet.makePillBtn(activity, theme, "+1 котик", 1, v -> {
+                    HerCatPlayground.summonCats(activity, 1);
+                    if (refreshRef[0] != null) refreshRef[0].run();
+                });
+                LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                b1.rightMargin = Math.round(6 * d);
+                rowActions.addView(addBtn, b1);
+
+                TextView tossBtn = HerMaxSheet.makePillBtn(activity, theme, "Подбросить!", 0, v -> {
+                    HerCatPlayground.scatterCats(activity);
+                    if (refreshRef[0] != null) refreshRef[0].run();
+                });
+                LinearLayout.LayoutParams b2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                b2.leftMargin = Math.round(6 * d);
+                rowActions.addView(tossBtn, b2);
+                sheet.addView(rowActions, ral);
+
+                // Size selector row
+                LinearLayout rowSize = new LinearLayout(activity);
+                rowSize.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rsl = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rsl.bottomMargin = Math.round(8 * d);
+                int curSize = HerTokConfig.getCatsSize();
+                String[] szNames = {"Малыши", "Средние", "Пухлые"};
+                for (int i = 0; i < szNames.length; i++) {
+                    final int idx = i;
+                    TextView pill = HerMaxSheet.makePillBtn(activity, theme, szNames[i],
+                            idx == curSize ? 1 : 2, v -> {
+                                HerTokConfig.setInt(HerTokConfig.KEY_CATS_SIZE, idx);
+                                HerCatPlayground.syncNow(activity);
+                                if (refreshRef[0] != null) refreshRef[0].run();
+                            });
+                    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    if (i > 0) sp.leftMargin = Math.round(6 * d);
+                    rowSize.addView(pill, sp);
+                }
+                sheet.addView(rowSize, rsl);
+
+                // Physics & Enable toggles row
+                LinearLayout rowBottom = new LinearLayout(activity);
+                rowBottom.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rbl = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rbl.topMargin = Math.round(2 * d);
+
+                boolean zeroG = HerTokConfig.isCatsZeroG();
+                TextView gravBtn = HerMaxSheet.makePillBtn(activity, theme,
+                        zeroG ? "Гравитация: Луна" : "Гравитация: Земля",
+                        zeroG ? 1 : 2, v -> {
+                            HerTokConfig.setBoolean(HerTokConfig.KEY_CATS_ZERO_G, !zeroG);
+                            if (refreshRef[0] != null) refreshRef[0].run();
+                        });
+                LinearLayout.LayoutParams gbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                gbLp.rightMargin = Math.round(6 * d);
+                rowBottom.addView(gravBtn, gbLp);
+
+                TextView hideBtn = HerMaxSheet.makePillBtn(activity, theme,
+                        active ? "Убрать всех" : "Закрыть",
+                        2, v -> {
+                            if (active) {
+                                HerCatPlayground.banishAll(activity);
+                                renderPage(currentPage, 0f);
+                            }
+                            dlg.dismiss();
+                        });
+                LinearLayout.LayoutParams hbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                hbLp.leftMargin = Math.round(6 * d);
+                rowBottom.addView(hideBtn, hbLp);
+                sheet.addView(rowBottom, rbl);
+            };
+            refreshRef[0].run();
+            HerMotion.rise(sheet);
+            HerMaxSheet.present(dlg, sheet, true);
         }
 
         private void showRegionPickerSheet() {
@@ -2476,6 +2639,7 @@ public final class HerTokStudioActivity extends Activity {
             searchIndex.add(new SearchEntry("Приватность Ghost, звонки и группы", "Скрыть прочтение, звонки 1 на 1, группы, комменты", "приватность ghost невидимка прочтение комменты звонки группы голосовые", PAGE_PRIVACY, HerMaxShapes.GlyphDrawable.ICON_SHIELD, 6));
             searchIndex.add(new SearchEntry("Облачные значки и форма аватарок", "Значки, промокод, список владельцев, форма аватара", "значки бейджи код ссылка профиль аватар стиль", PAGE_PROFILE, HerMaxShapes.GlyphDrawable.ICON_BADGE, 6));
             searchIndex.add(new SearchEntry("Редактор экрана v3 и Регион", "Скрытие, прозрачность, масштаб, 60+ стран", "редактор скрыть регион страна vpn пресет", PAGE_SYSTEM, HerMaxShapes.GlyphDrawable.ICON_TUNE, 2));
+            searchIndex.add(new SearchEntry("Пасхалка с котиками", "Нажми 5 раз на значок версии в карточке вверху!", "пасхалка котики кот котята физика", PAGE_HOME, HerMaxShapes.GlyphDrawable.ICON_SPARK, 1));
         }
 
         private static Activity unwrapActivity(Context c) {
