@@ -68,6 +68,7 @@ public final class HerTokProvider extends ContentProvider implements Application
         HerTokAccent.applySystemBars(activity);
         HerTokBadges.syncIfDue();
         if (!isLive) {
+            HerTokAccent.applyActivityAccentDebounced(activity);
             HerGlassEngine.applyTotalGlass(activity);
         }
         HerFeedGestures.onActivityResumed(activity);

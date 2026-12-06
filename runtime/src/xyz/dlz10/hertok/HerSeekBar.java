@@ -39,6 +39,8 @@ public final class HerSeekBar {
     private static volatile int sIdVideoSeekBar = 0;
     private static volatile int sIdVyn = 0;
     private static volatile int sIdLkq = 0;
+    private static volatile int sIdLkj = 0;
+    private static volatile int sIdF4n = 0;
     private static volatile int sIdTopWidgetContainer = 0;
     private static volatile int sIdY1h = 0;
     private static volatile int sIdMusicBlock = 0;
@@ -142,6 +144,10 @@ public final class HerSeekBar {
             sIdVideoSeekBar = act.getResources().getIdentifier("video_seek_bar", "id", pkg);
             sIdVyn = act.getResources().getIdentifier("vyn", "id", pkg);
             sIdLkq = act.getResources().getIdentifier("lkq", "id", pkg);
+            sIdLkj = act.getResources().getIdentifier("lkj", "id", pkg);
+            if (sIdLkj <= 0) sIdLkj = 0x7f0a3d77;
+            sIdF4n = act.getResources().getIdentifier("f4n", "id", pkg);
+            if (sIdF4n <= 0) sIdF4n = 0x7f0a1af0;
             sIdTopWidgetContainer = act.getResources().getIdentifier("top_widget_container", "id", pkg);
             sIdY1h = act.getResources().getIdentifier("y1h", "id", pkg);
             sIdMusicBlock = act.getResources().getIdentifier("videomusiccoverblock", "id", pkg);
@@ -273,8 +279,16 @@ public final class HerSeekBar {
                 float targetA = muteLkq ? 0f : 1f;
                 if (Math.abs(ch.getAlpha() - targetA) > 0.02f) ch.setAlpha(targetA);
                 if (lkqLiftPx > 0 && ch.getElevation() < 15f * dp) ch.setElevation(15f * dp);
-            } else if (sIdTopWidgetContainer > 0 && id == sIdTopWidgetContainer) {
-                float targetTy = -feedLiftPx;
+            } else if ((sIdTopWidgetContainer > 0 && id == sIdTopWidgetContainer)
+                    || (sIdLkj > 0 && id == sIdLkj)
+                    || (sIdF4n > 0 && id == sIdF4n && !(vg.getId() > 0 && vg.getId() == sIdLkj))) {
+                // Keep captions AND playlist/anchor strips cleanly lifted above the seekbar & dock
+                int lift = feedLiftPx;
+                if (id == sIdLkj || id == sIdF4n) {
+                    int minBarLift = lkqLiftPx + Math.round(14f * dp);
+                    if (lift < minBarLift) lift = minBarLift;
+                }
+                float targetTy = -lift;
                 if (Math.abs(ch.getTranslationY() - targetTy) > 0.5f) ch.setTranslationY(targetTy);
             }
             if (ch instanceof ViewGroup) {

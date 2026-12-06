@@ -379,7 +379,7 @@ public final class HerTokConfig {
     private static volatile String sThemeMode = "dark";
     private static volatile String sTonalContrast = "standard";
     private static volatile String sPresetSlotsJson = "{}";
-    private static volatile boolean sTouchZones = false;
+    private static volatile boolean sTouchZones = true;
     private static volatile int sDtapSeekSec = 10;
     private static volatile boolean sEdgeSafeZone = true;
     private static volatile boolean sAudioLimiter = false;
@@ -606,7 +606,7 @@ public final class HerTokConfig {
         sPresetSlotsJson = nonNull(p.getString(KEY_PRESET_SLOTS, "{}"));
         if (sPresetSlotsJson.isEmpty()) sPresetSlotsJson = "{}";
 
-        sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, false);
+        sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, true);
         sDtapSeekSec = Math.max(3, Math.min(30, p.getInt(KEY_DTAP_SEEK_SEC, 10)));
         sEdgeSafeZone = p.getBoolean(KEY_EDGE_SAFE_ZONE, true);
         sAudioLimiter = p.getBoolean(KEY_AUDIO_LIMITER, false);
@@ -663,6 +663,13 @@ public final class HerTokConfig {
             p.edit()
                     .putBoolean(KEY_LIVE_GLASS, false)
                     .putBoolean("ui_v231_perf_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v242_touch_zones_migrated", false)) {
+            sTouchZones = true;
+            p.edit()
+                    .putBoolean(KEY_TOUCH_ZONES, true)
+                    .putBoolean("ui_v242_touch_zones_migrated", true)
                     .apply();
         }
         sBadgesEnabled = p.getBoolean(KEY_BADGES_ENABLED, true);

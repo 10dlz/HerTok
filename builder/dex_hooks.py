@@ -93,6 +93,15 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/trill/download/configuration/IMPrivateVideoDownloadConfiguration;": "download_config",
     "LX/07cD;": "avatar_shape",
     "Lcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/SettingsComposeRvmpFragment;": "settings_entry",
+    "LX/0BAe;": "feed_double_tap",
+    "LX/02xP;": "tux_color_resolver",
+    "Lcom/bytedance/tux/drawable/TuxIconDrawable;": "tux_icon_drawable",
+    "Lcom/bytedance/tux/tag/TuxTag;": "tux_tag_accent",
+    "LX/08uT;": "digg_heart_drawable",
+    "Lcom/ss/android/ugc/profile/business/ur/nickname/ProfileInfoNicknameProtocol;": "profile_nickname",
+    "Lcom/ss/android/ugc/profile/business/ur/nickname/ProfileInfoOtherNicknameProtocol;": "profile_nickname",
+    "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarNickNameProtocol;": "profile_nickname",
+    "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarOtherNicknameProtocol;": "profile_nickname",
 }
 
 TARGET_FIELDS = {
@@ -129,7 +138,27 @@ _PV_SGET_RE = re.compile(
     r"Lcom/ss/android/ugc/profile/business/ci/viewer/api/ProfileViewerApiService;->LIZIZ:"
     r"Lcom/ss/android/ugc/profile/business/ci/viewer/api/ProfileViewerApiService;\s*$"
 )
-_PINK_CONST_RE = re.compile(r"^(\s*)const\s+([vp]\d+),\s+-0x1d3ab\s*$")
+_PINK_HEX_LITERALS = (
+    "-0x1d3ab",
+    "-0xc4a4",
+    "-0xb3c6",
+    "-0xe89c",
+    "-0xffb1",
+    "-0xd2ab",
+    "-0x15d7b2",
+)
+_PINK_CONST_RE = re.compile(
+    r"^(\s*)const\s+([vp]\d+),\s+(?:-0x1d3ab|-0xc4a4|-0xb3c6|-0xe89c|-0xffb1|-0xd2ab|-0x15d7b2)\s*$"
+)
+_PINK_LE_PATTERNS = (
+    b"\x55\x2c\xfe\xff",
+    b"\x5c\x3b\xff\xff",
+    b"\x3a\x4c\xff\xff",
+    b"\x64\x17\xff\xff",
+    b"\x4f\x00\xff\xff",
+    b"\x55\x2d\xff\xff",
+    b"\x4e\x28\xea\xff",
+)
 _CSL_VALUE_OF_RE = re.compile(
     r"^(\s*)invoke-static(/range)?\s+\{([^}]+)\},\s+"
     r"Landroid/content/res/ColorStateList;->valueOf\(I\)Landroid/content/res/ColorStateList;\s*$"
@@ -209,7 +238,7 @@ def inspect_dex_targets(dex_bytes: bytes) -> dict[str, object]:
         "has_telephony": False,
         "has_subscription": False,
         "has_clipboard": False,
-        "has_pink_literal": b"\x55\x2c\xfe\xff" in dex_bytes,
+        "has_pink_literal": any(p in dex_bytes for p in _PINK_LE_PATTERNS),
         "has_texture_defs": False,
         "has_textview_settext": False,
     }
@@ -368,6 +397,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "dl_watermark": 0,
         "avatar_shape": 0,
         "settings_entry": 0,
+        "double_tap_seek": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -501,6 +531,24 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "settings_entry":
             patched, n = patch_settings_entry_smali(raw)
             counts["settings_entry"] += n
+        elif role == "feed_double_tap":
+            patched, n = patch_feed_double_tap_smali(raw)
+            counts["double_tap_seek"] += n
+        elif role == "tux_color_resolver":
+            patched, n = patch_tux_color_resolver_smali(raw)
+            counts["accent"] += n
+        elif role == "tux_icon_drawable":
+            patched, n = patch_tux_icon_drawable_smali(raw)
+            counts["accent"] += n
+        elif role == "tux_tag_accent":
+            patched, n = patch_tux_tag_accent_smali(raw)
+            counts["accent"] += n
+        elif role == "digg_heart_drawable":
+            patched, n = patch_digg_heart_drawable_smali(raw)
+            counts["accent"] += n
+        elif role == "profile_nickname":
+            patched, n = patch_profile_nickname_smali(raw)
+            counts["badges"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -525,7 +573,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
             if scan_logo and "[tiktok_logo]" in cur:
                 cur, n = patch_logo_watermark_smali(cur)
                 counts["photo_watermark"] += n
-            if scan_pink and "-0x1d3ab" in cur:
+            if scan_pink and any(k in cur for k in _PINK_HEX_LITERALS):
                 cur, pn = patch_pink_accent_smali(cur)
                 counts["accent"] += pn
             if scan_fields and (
@@ -1625,7 +1673,13 @@ def patch_desc_date_smali(text: str) -> tuple[str, int]:
 def patch_author_date_smali(text: str) -> tuple[str, int]:
     total = 0
     out = text
-    for sig in ("onViewCreated(Landroid/view/View;)V", "a7(Ljava/lang/Object;)V", "s4(Ljava/lang/Object;)V"):
+    for sig in (
+        "onViewCreated(Landroid/view/View;)V",
+        "a7(Ljava/lang/Object;)V",
+        "s4(Ljava/lang/Object;)V",
+        "T1(Ljava/lang/Object;)V",
+        "Kr(Lcom/ss/android/ugc/aweme/feed/model/VideoItemParams;)V",
+    ):
         out, n = _inject_before_return(
             out,
             method_sig=sig,
@@ -1634,6 +1688,182 @@ def patch_author_date_smali(text: str) -> tuple[str, int]:
             ],
         )
         total += n
+    out, n_es = _inject_before_return(
+        out,
+        method_sig="es()V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->keepPostTimeVisible(Ljava/lang/Object;)V",
+        ],
+    )
+    total += n_es
+    return out, total
+
+
+def patch_feed_double_tap_smali(text: str) -> tuple[str, int]:
+    """Intercept left/right edge double-tap in LX/0BAe; before VideoViewCell likes the video."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    sig = "onDoubleTap(Landroid/view/MotionEvent;)Z"
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->interceptFeedDoubleTap(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->interceptFeedDoubleTap(Landroid/view/MotionEvent;)Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_dt_allow",
+                    "    const/4 v0, 0x1",
+                    "    return v0",
+                    "    :ht_dt_allow",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_tux_color_resolver_smali(text: str) -> tuple[str, int]:
+    """Remap TikTok brand pink colors returned by LX/02xP; theme resolver."""
+    total = 0
+    out = text
+    for sig in (
+        "LIZ(ILandroid/content/Context;)Ljava/lang/Integer;",
+        "LIZJ(ILandroid/content/Context;)Ljava/lang/Integer;",
+        "LIZLLL(ILandroid/content/Context;[I)Ljava/lang/Integer;",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda reg, total_regs: (
+                [
+                    f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->remapAccentInteger("
+                    "Ljava/lang/Integer;)Ljava/lang/Integer;",
+                    f"    move-result-object {reg}",
+                ]
+                if (total_regs <= 16 and reg)
+                else []
+            ),
+        )
+        total += n
+    return out, total
+
+
+def patch_tux_icon_drawable_smali(text: str) -> tuple[str, int]:
+    """Remap brand pink colors passed directly into TuxIconDrawable setters."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    target_sigs = (
+        "LJ(I)V",
+        "LJFF(I)V",
+        "LJII(I)V",
+        "LJIIIIZZ(Landroid/graphics/drawable/Drawable;I)V",
+    )
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        s = line.strip()
+        if line.startswith(".method ") and any(s.endswith(sig) for sig in target_sigs):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->remapAccentColor(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->remapAccentColor(I)I",
+                    "    move-result p1",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_tux_tag_accent_smali(text: str) -> tuple[str, int]:
+    """Remap brand pink backgrounds/text/icons on TuxTag components."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    target_sigs = ("setTagBackgroundColor(I)V", "setTagTextColor(I)V", "setIconTintColor(I)V")
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        s = line.strip()
+        if line.startswith(".method ") and any(s.endswith(sig) for sig in target_sigs):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->remapAccentColor(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->remapAccentColor(I)I",
+                    "    move-result p1",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_digg_heart_drawable_smali(text: str) -> tuple[str, int]:
+    """Tint the feed liked-heart drawable in LX/08uT;->LJII to match active Material You accent."""
+    return _inject_before_return(
+        text,
+        method_sig="LJII(Landroid/content/Context;Lcom/ss/android/ugc/aweme/feed/model/Aweme;)Landroid/graphics/drawable/Drawable;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{{reg}}}, {HERTOK_HOOKS_DESC}->tintLikedHeartDrawable("
+                "Landroid/graphics/drawable/Drawable;)Landroid/graphics/drawable/Drawable;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg)
+            else []
+        ),
+    )
+
+
+def patch_profile_nickname_smali(text: str) -> tuple[str, int]:
+    """Bind UID & refresh HerTok badges/styles on Profile header and navbar nickname views."""
+    total = 0
+    out = text
+    for sig in (
+        "LJJLIIIJLLLLLLLZ()Z",
+        "LLF(Landroid/text/SpannableStringBuilder;Lcom/bytedance/tux/input/TuxTextView;)V",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindProfileProtocol(Ljava/lang/Object;)V",
+            ],
+        )
+        total += n
+    out, n_cs = _inject_before_return(
+        out,
+        method_sig="LJLJJL(Ljava/lang/String;)Ljava/lang/CharSequence;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->bindProfileCharSequence("
+                "Ljava/lang/Object;Ljava/lang/CharSequence;)Ljava/lang/CharSequence;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    total += n_cs
     return out, total
 
 def patch_post_date_smali(text: str) -> tuple[str, int]:

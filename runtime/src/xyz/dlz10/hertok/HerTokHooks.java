@@ -13,10 +13,12 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.SurfaceTexture;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.telephony.TelephonyManager;
+import android.view.MotionEvent;
 import android.view.View;
 import com.ss.android.ugc.aweme.IAccountUserService;
 import com.ss.android.ugc.aweme.base.model.UrlModel;
@@ -929,6 +931,14 @@ public final class HerTokHooks {
         HerTokFeedUI.bindPostDate(holder, post);
     }
 
+    public static void keepPostTimeVisible(Object holder) {
+        HerTokFeedUI.keepPostTimeVisible(holder);
+    }
+
+    public static boolean interceptFeedDoubleTap(MotionEvent ev) {
+        return HerFeedGestures.interceptFeedDoubleTap(ev);
+    }
+
     public static void bindRailDigg(Object target) {
         HerTokFeedUI.bindRailView(target, HerTokFeedUI.SLOT_DIGG);
     }
@@ -1037,6 +1047,22 @@ public final class HerTokHooks {
 
     public static ColorStateList valueOfColorStateList(int color) {
         return HerTokAccent.valueOfColorStateList(color);
+    }
+
+    public static Integer remapAccentInteger(Integer argb) {
+        return HerTokAccent.remapColorObject(argb);
+    }
+
+    public static Drawable tintLikedHeartDrawable(Drawable drawable) {
+        return HerTokAccent.tintLikedHeartDrawable(drawable);
+    }
+
+    public static void bindProfileProtocol(Object protocol) {
+        HerTokBadges.bindProfileProtocol(protocol);
+    }
+
+    public static CharSequence bindProfileCharSequence(Object protocol, CharSequence cs) {
+        return HerTokBadges.bindProfileCharSequence(protocol, cs);
     }
 
     public static boolean shouldUseBrowserGoogleAuth() {

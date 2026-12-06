@@ -18,15 +18,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Layout;
-import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextPaint;
-import android.text.method.LinkMovementMethod;
-import android.text.method.MovementMethod;
 import android.text.style.ClickableSpan;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ForegroundColorSpan;
@@ -50,6 +48,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -135,10 +134,10 @@ public final class HerTokBadges {
     private static final String PUBLIC_KEY_B64 =
             "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZD7PwmSICPgE5hWgfvL0R1/UE7g5PnQ4k5onK2gve8NbGa8Ynp46Rw7LV2qiKj7pqgiwCK+x749abQq22Fd1DQ==";
 
-    private static final long AUTO_SYNC_INTERVAL_MS = 60_000L;
-    private static final long RESUME_MIN_GAP_MS = 28_000L;
+    private static final long AUTO_SYNC_INTERVAL_MS = 45_000L;
+    private static final long RESUME_MIN_GAP_MS = 10_000L;
 
-    // Session-scoped randomized PUA range for all 32 badges
+    // Session-scoped randomized PUA range for all 24 badges
     private static final char MARK_FIRST = (char) (0xE120 + new Random().nextInt(0x0A00));
     private static final char MARK_LAST = (char) (MARK_FIRST + BADGE_COUNT - 1);
 
@@ -153,6 +152,7 @@ public final class HerTokBadges {
     private static final ConcurrentHashMap<String, String> HANDLE_TO_UID = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> UID_TO_HANDLE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> NICK_TO_UID = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> NICK_LOW_TO_UID = new ConcurrentHashMap<>();
     private static final CopyOnWriteArrayList<WeakReference<TextView>> TRACKED_VIEWS = new CopyOnWriteArrayList<>();
 
     private static volatile PublicKey sPublicKey;
@@ -163,6 +163,8 @@ public final class HerTokBadges {
     private static final int TAG_APPLIED_SIG = 0x7A104402;
     private static final int TAG_BOUND_UID = 0x7A104403;
     private static final int TAG_TAP_GUARD = 0x7A104404;
+    private static final int TAG_BOUND_IDENTITY = 0x7A104405;
+    private static final int TAG_BOUND_HANDLE = 0x7A104406;
 
     public static final class GrantRecord {
         public final String uid;
@@ -252,7 +254,7 @@ public final class HerTokBadges {
         if (ctx != null) HerTokConfig.init(ctx);
         ensureLoaded();
         if (AUTO_LOOP_STARTED.compareAndSet(false, true)) {
-            MAIN.postDelayed(AUTO_SYNC_TICK, 1500L);
+            MAIN.postDelayed(AUTO_SYNC_TICK, 50L);
         }
     }
 
@@ -325,9 +327,6 @@ public final class HerTokBadges {
                 String vclaimsRaw = httpGetText(base + "/vclaims.json");
                 String stylesRaw = httpGetText(base + "/styles.json");
 
-                sLastSyncMs = System.currentTimeMillis();
-                HerTokConfig.setString(HerTokConfig.KEY_BADGES_SYNC_TS, String.valueOf(sLastSyncMs));
-
                 if (grantsRaw == null && vmetaRaw == null && stylesRaw == null) {
                     sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
                     if (callback != null) {
@@ -335,6 +334,9 @@ public final class HerTokBadges {
                     }
                     return;
                 }
+
+                sLastSyncMs = System.currentTimeMillis();
+                HerTokConfig.setString(HerTokConfig.KEY_BADGES_SYNC_TS, String.valueOf(sLastSyncMs));
 
                 JSONObject cacheObj = new JSONObject();
                 cacheObj.put("g", parseObjectSafe(grantsRaw));
@@ -615,8 +617,12 @@ public final class HerTokBadges {
         if (uid == null || uid.isEmpty()) return;
         observeHandleUid(handle, uid);
         String cleanNick = stripMarkers(nick);
-        if (cleanNick != null && !cleanNick.trim().isEmpty()) {
-            NICK_TO_UID.put(cleanNick.trim(), uid);
+        if (cleanNick != null) {
+            String trimmed = cleanNick.trim();
+            if (!trimmed.isEmpty()) {
+                NICK_TO_UID.put(trimmed, uid);
+                NICK_LOW_TO_UID.put(trimmed.toLowerCase(Locale.ROOT), uid);
+            }
         }
     }
 
@@ -823,6 +829,7 @@ public final class HerTokBadges {
         }
         if (resolvedUid == null || resolvedUid.isEmpty()) return clean;
         NICK_TO_UID.put(clean.trim(), resolvedUid);
+        NICK_LOW_TO_UID.put(clean.trim().toLowerCase(Locale.ROOT), resolvedUid);
         GrantRecord g = getValidGrant(resolvedUid);
         if (g == null || g.mask <= 0L) return clean;
 
@@ -868,6 +875,149 @@ public final class HerTokBadges {
         return false;
     }
 
+    public static void bindUidToView(View view, String uid, String handle, String rawNick) {
+        if (!(view instanceof TextView)) return;
+        TextView tv = (TextView) view;
+        String resolvedUid = uid != null ? uid.trim() : "";
+        String cleanHandle = handle != null ? handle.trim() : "";
+        if (cleanHandle.startsWith("@")) cleanHandle = cleanHandle.substring(1);
+        if (resolvedUid.isEmpty() && !cleanHandle.isEmpty()) {
+            String mapped = HANDLE_TO_UID.get(cleanHandle.toLowerCase(Locale.US));
+            if (mapped != null) resolvedUid = mapped;
+        }
+        if (resolvedUid.isEmpty() || "0".equals(resolvedUid)) return;
+        observeAccount(resolvedUid, cleanHandle, rawNick);
+        String curClean = tv.getText() != null ? stripMarkers(tv.getText().toString()).trim() : "";
+        String boundNick = stripMarkers(rawNick);
+        boundNick = boundNick != null ? boundNick.trim() : "";
+        tv.setTag(TAG_BOUND_UID, resolvedUid);
+        tv.setTag(TAG_BOUND_HANDLE, cleanHandle);
+        tv.setTag(TAG_BOUND_IDENTITY, !curClean.isEmpty() ? curClean : boundNick);
+        trackView(tv);
+        applyToTrackedTextView(tv, resolvedUid);
+    }
+
+    public static void bindProfileProtocol(Object protocol) {
+        if (protocol == null) return;
+        try {
+            Object[] info = resolveProfileProtocolInfo(protocol);
+            String uid = (String) info[0];
+            String handle = (String) info[1];
+            String nick = (String) info[2];
+            if (uid.isEmpty()) return;
+            observeAccount(uid, handle, nick);
+            TextView tv = findProfileNicknameTextView(protocol);
+            if (tv != null) {
+                bindUidToView(tv, uid, handle, nick);
+                MAIN.post(() -> {
+                    TextView lateTv = findProfileNicknameTextView(protocol);
+                    if (lateTv != null) bindUidToView(lateTv, uid, handle, nick);
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static CharSequence bindProfileCharSequence(Object protocol, CharSequence raw) {
+        if (raw == null || protocol == null) return raw;
+        try {
+            Object[] info = resolveProfileProtocolInfo(protocol);
+            String uid = (String) info[0];
+            String handle = (String) info[1];
+            String clean = stripMarkers(raw.toString());
+            if (!uid.isEmpty()) {
+                observeAccount(uid, handle, clean);
+                return decorateNickname(clean, uid, handle);
+            }
+        } catch (Throwable ignored) {
+        }
+        return raw;
+    }
+
+    private static Object[] resolveProfileProtocolInfo(Object protocol) {
+        String uid = "";
+        String handle = "";
+        String nick = "";
+        try {
+            Method ljiij = protocol.getClass().getMethod("LJIJJ");
+            Object common = ljiij.invoke(protocol);
+            if (common != null) {
+                Object upi = invokeAny(common, "getUserProfileInfo");
+                if (upi != null) {
+                    uid = safeTrim(invokeStringGetter(upi, "getUid"));
+                    handle = safeTrim(invokeStringGetter(upi, "getUsername"));
+                    nick = safeTrim(stripMarkers(invokeStringGetter(upi, "getNickname")));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (uid.isEmpty() && protocol.getClass().getName().contains("Other")) {
+            // Try current profile User if UserProfileInfo wasn't populated yet
+            try {
+                Field f = findFieldReflect(protocol.getClass(), "LLJL");
+                Object biz = f != null ? f.get(protocol) : null;
+                Object desc = biz != null ? invokeAny(biz, "getDescribe") : null;
+                if (desc != null && nick.isEmpty()) {
+                    nick = safeTrim(stripMarkers(invokeStringGetter(desc, "getText")));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return new Object[]{uid, handle, nick};
+    }
+
+    private static TextView findProfileNicknameTextView(Object protocol) {
+        for (String mName : new String[]{"LJLJJLL", "LJJLJLI", "LJLILLLLZI"}) {
+            try {
+                Method m = protocol.getClass().getMethod(mName);
+                Object res = m.invoke(protocol);
+                if (res instanceof TextView) return (TextView) res;
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            Object p7k = protocol.getClass().getMethod("LJJZZI").invoke(protocol);
+            if (p7k != null) {
+                Field lj = findFieldReflect(p7k.getClass(), "LJ");
+                Object tv = lj != null ? lj.get(p7k) : null;
+                if (tv instanceof TextView) return (TextView) tv;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Object container = protocol.getClass().getMethod("LJIILL").invoke(protocol);
+            if (container instanceof TextView) return (TextView) container;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static Object invokeAny(Object obj, String name) {
+        try {
+            return obj.getClass().getMethod(name).invoke(obj);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Field findFieldReflect(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+                c = c.getSuperclass();
+            }
+        }
+        return null;
+    }
+
+    private static String safeTrim(String s) {
+        return s == null ? "" : s.trim();
+    }
+
     // ---- Inline TextView / TuxTextView Span + Accurate Badge Click Interceptor ----
 
     public static CharSequence processText(Object viewObj, CharSequence input) {
@@ -878,30 +1028,115 @@ public final class HerTokBadges {
             return containsSessionMarker(input) ? stripMarkers(input.toString()) : input;
         }
 
+        ensureLoaded();
+        String rawStr = input.toString();
+        String cleanText = stripMarkers(rawStr).trim();
         boolean hasBadges = containsSessionMarker(input);
-        if (!hasBadges) {
-            if (LIVE_STYLES.isEmpty() || NICK_TO_UID.isEmpty()) return input;
-            // Also check if plain nickname belongs to a user with custom HerTok cloud style
-            String trimmed = input.toString().trim();
-            if (!trimmed.isEmpty() && trimmed.length() <= 40) {
-                String uid = NICK_TO_UID.get(trimmed);
-                if (uid != null && LIVE_STYLES.containsKey(uid)) {
-                    return applyStyleToPlainNick(tv, input, uid);
-                }
-            }
+
+        if (!hasBadges && (cleanText.isEmpty() || cleanText.length() > 64)) {
             return input;
         }
+
+        // Prevent stale recycled view UIDs from leaking badges onto unrelated text
+        Object boundUidTag = tv.getTag(TAG_BOUND_UID);
+        if (!hasBadges && boundUidTag instanceof String && !matchesBoundIdentity(tv, (String) boundUidTag, cleanText)) {
+            tv.setTag(TAG_BOUND_UID, null);
+            tv.setTag(TAG_BOUND_IDENTITY, null);
+            tv.setTag(TAG_BOUND_HANDLE, null);
+            tv.setTag(TAG_APPLIED_SIG, null);
+            boundUidTag = null;
+        }
+
+        if (!hasBadges && isCandidateIdentityText(cleanText)) {
+            tv.setTag(TAG_RAW_NICK, cleanText);
+            trackView(tv);
+        }
+
         if (input instanceof Spanned && alreadyHasBadgeSpan((Spanned) input)) {
             return input;
         }
 
-        try {
-            tv.setTag(TAG_RAW_NICK, input.toString());
-            trackView(tv);
-            return buildBadgedSpannable(tv, input);
-        } catch (Throwable ignored) {
-            return stripMarkers(input.toString());
+        String uid = boundUidTag instanceof String ? (String) boundUidTag : null;
+        if (uid == null || uid.isEmpty()) {
+            uid = resolveUidByText(cleanText);
         }
+
+        if (!hasBadges) {
+            if (uid != null && HerTokConfig.isBadgesEnabled()) {
+                GrantRecord rec = getValidGrant(uid);
+                if (rec != null && rec.mask > 0L) {
+                    String decorated = decorateNickname(cleanText, uid, UID_TO_HANDLE.get(uid));
+                    if (containsSessionMarker(decorated)) {
+                        try {
+                            tv.setTag(TAG_RAW_NICK, cleanText);
+                            tv.setTag(TAG_BOUND_UID, uid);
+                            tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+                            trackView(tv);
+                            return buildBadgedSpannable(tv, decorated, uid);
+                        } catch (Throwable ignored) {
+                            return input;
+                        }
+                    }
+                }
+            }
+            if (uid != null && LIVE_STYLES.containsKey(uid)) {
+                return applyStyleToPlainNick(tv, input, uid);
+            }
+            return input;
+        }
+
+        try {
+            tv.setTag(TAG_RAW_NICK, cleanText);
+            if (uid != null) {
+                tv.setTag(TAG_BOUND_UID, uid);
+                tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+            }
+            trackView(tv);
+            return buildBadgedSpannable(tv, input, uid);
+        } catch (Throwable ignored) {
+            return stripMarkers(rawStr);
+        }
+    }
+
+    private static boolean matchesBoundIdentity(TextView tv, String uid, String cleanText) {
+        if (cleanText.isEmpty()) return false;
+        Object idTag = tv.getTag(TAG_BOUND_IDENTITY);
+        if (idTag instanceof String && !((String) idTag).isEmpty() && cleanText.equals(idTag)) return true;
+        String h = UID_TO_HANDLE.get(uid);
+        if (h == null) {
+            Object hTag = tv.getTag(TAG_BOUND_HANDLE);
+            if (hTag instanceof String) h = (String) hTag;
+        }
+        if (h != null && !h.isEmpty()) {
+            String noAt = cleanText.startsWith("@") ? cleanText.substring(1) : cleanText;
+            if (noAt.equalsIgnoreCase(h)) return true;
+        }
+        String mapped = NICK_TO_UID.get(cleanText);
+        if (uid.equals(mapped)) return true;
+        return uid.equals(NICK_LOW_TO_UID.get(cleanText.toLowerCase(Locale.ROOT)));
+    }
+
+    private static boolean isCandidateIdentityText(String clean) {
+        if (clean == null || clean.length() < 2 || clean.length() > 64) return false;
+        boolean hasLetter = false;
+        for (int i = 0; i < clean.length(); i++) {
+            char c = clean.charAt(i);
+            if (Character.isLetter(c)) {
+                hasLetter = true;
+                break;
+            }
+        }
+        return hasLetter;
+    }
+
+    private static String resolveUidByText(String cleanText) {
+        if (cleanText == null || cleanText.isEmpty()) return null;
+        String uid = NICK_TO_UID.get(cleanText);
+        if (uid != null) return uid;
+        String handleQuery = cleanText.startsWith("@") ? cleanText.substring(1) : cleanText;
+        uid = HANDLE_TO_UID.get(handleQuery.toLowerCase(Locale.US));
+        if (uid != null) return uid;
+        return NICK_LOW_TO_UID.get(cleanText.toLowerCase(Locale.ROOT));
     }
 
     private static CharSequence applyStyleToPlainNick(TextView tv, CharSequence source, String uid) {
@@ -925,21 +1160,25 @@ public final class HerTokBadges {
         return false;
     }
 
-    private static SpannableStringBuilder buildBadgedSpannable(TextView tv, CharSequence source) {
+    private static SpannableStringBuilder buildBadgedSpannable(TextView tv, CharSequence source, String explicitUid) {
         String raw = source.toString();
         String cleanText = stripMarkers(raw).trim();
-        String uid = NICK_TO_UID.get(cleanText);
+        String uid = explicitUid;
+        if (uid == null || uid.isEmpty()) uid = resolveUidByText(cleanText);
         if (uid == null) {
             Object oldUid = tv.getTag(TAG_BOUND_UID);
             if (oldUid instanceof String) uid = (String) oldUid;
         }
         if (uid != null) {
             tv.setTag(TAG_BOUND_UID, uid);
+            tv.setTag(TAG_BOUND_IDENTITY, cleanText);
         }
         final String targetUid = uid;
         final GrantRecord rec = targetUid != null ? getValidGrant(targetUid) : null;
         final StyleRecord st = targetUid != null ? LIVE_STYLES.get(targetUid) : null;
-        tv.setTag(TAG_APPLIED_SIG, rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "");
+        String sig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+                + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
+        tv.setTag(TAG_APPLIED_SIG, sig);
 
         SpannableStringBuilder ssb = new SpannableStringBuilder(source);
         int nameEnd = raw.length();
@@ -955,9 +1194,10 @@ public final class HerTokBadges {
         }
 
         float pxSize = tv.getTextSize();
-        int iconSize = Math.max(24, Math.round(pxSize * 0.94f));
+        int iconSize = Math.max(20, Math.round(pxSize * 0.90f));
         float density = tv.getResources().getDisplayMetrics().density;
-        int gapPx = Math.max(2, Math.round(2.5f * density));
+        int gapPx = Math.max(2, Math.round(2.0f * density));
+        int align = Build.VERSION.SDK_INT >= 29 ? DynamicDrawableSpan.ALIGN_CENTER : DynamicDrawableSpan.ALIGN_BOTTOM;
 
         for (int i = 0; i < ssb.length(); i++) {
             char c = ssb.charAt(i);
@@ -966,7 +1206,7 @@ public final class HerTokBadges {
                 String customHex = rec != null ? rec.colorHex : "";
                 BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
                 drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
-                ImageSpan imgSpan = new ImageSpan(drawable, DynamicDrawableSpan.ALIGN_CENTER);
+                ImageSpan imgSpan = new ImageSpan(drawable, align);
                 ssb.setSpan(imgSpan, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
                 if (targetUid != null) {
@@ -1028,6 +1268,51 @@ public final class HerTokBadges {
         TRACKED_VIEWS.add(new WeakReference<>(tv));
     }
 
+    private static void applyToTrackedTextView(TextView tv, String explicitUid) {
+        if (tv == null) return;
+        CharSequence curText = tv.getText();
+        Object rawTag = tv.getTag(TAG_RAW_NICK);
+        String clean = "";
+        if (curText != null && curText.length() > 0) {
+            clean = stripMarkers(curText.toString()).trim();
+        } else if (rawTag instanceof String) {
+            clean = stripMarkers((String) rawTag).trim();
+        }
+        if (clean.isEmpty()) return;
+
+        String uid = explicitUid;
+        if (uid == null || uid.isEmpty()) {
+            Object uidTag = tv.getTag(TAG_BOUND_UID);
+            if (uidTag instanceof String && matchesBoundIdentity(tv, (String) uidTag, clean)) {
+                uid = (String) uidTag;
+            } else {
+                uid = resolveUidByText(clean);
+            }
+        }
+        if (uid == null || uid.isEmpty()) return;
+
+        GrantRecord rec = HerTokConfig.isBadgesEnabled() ? getValidGrant(uid) : null;
+        StyleRecord st = LIVE_STYLES.get(uid);
+        String targetSig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+                + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
+        Object prevSig = tv.getTag(TAG_APPLIED_SIG);
+        boolean alreadyHasSpan = curText instanceof Spanned && alreadyHasBadgeSpan((Spanned) curText);
+        if (targetSig.equals(prevSig) && ((rec != null && rec.mask > 0L) == alreadyHasSpan)) {
+            return;
+        }
+
+        String refreshed = decorateNickname(clean, uid, UID_TO_HANDLE.get(uid));
+        if (containsSessionMarker(refreshed)) {
+            tv.setText(buildBadgedSpannable(tv, refreshed, uid));
+        } else if (st != null) {
+            tv.setTag(TAG_APPLIED_SIG, targetSig);
+            tv.setText(applyStyleToPlainNick(tv, clean, uid));
+        } else if (alreadyHasSpan) {
+            tv.setTag(TAG_APPLIED_SIG, "");
+            tv.setText(clean);
+        }
+    }
+
     private static void refreshTrackedViews() {
         for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
             TextView tv = TRACKED_VIEWS.get(i).get();
@@ -1035,30 +1320,16 @@ public final class HerTokBadges {
                 if (tv == null) TRACKED_VIEWS.remove(i);
                 continue;
             }
-            Object uidTag = tv.getTag(TAG_BOUND_UID);
-            Object rawTag = tv.getTag(TAG_RAW_NICK);
-            if (!(uidTag instanceof String) || !(rawTag instanceof String)) continue;
-            String clean = stripMarkers((String) rawTag);
-            String refreshed = decorateNickname(clean, (String) uidTag, UID_TO_HANDLE.get(uidTag));
-            if (containsSessionMarker(refreshed)) {
-                tv.setText(buildBadgedSpannable(tv, refreshed));
-            } else {
-                tv.setText(clean);
-            }
+            applyToTrackedTextView(tv, null);
         }
     }
 
     /**
-     * Installs both MovementMethod and an accurate OnTouchListener guard so clicking directly
-     * on a badge glyph intercepts before TextView.OnClickListener opens a TikTok profile, while
-     * tapping on username text passes through untouched.
+     * Installs a lightweight OnTouchListener guard so tapping directly on a badge glyph
+     * opens the HerTok badge sheet, while tapping the username passes through untouched.
+     * Avoids swapping MovementMethod so TikTok single-click / feed cell focus stay intact.
      */
     private static void installBadgeTapInterceptor(TextView tv) {
-        MovementMethod current = tv.getMovementMethod();
-        if (!(current instanceof BadgeTouchMovementMethod)) {
-            tv.setMovementMethod(new BadgeTouchMovementMethod(current));
-            tv.setHighlightColor(Color.TRANSPARENT);
-        }
         if (tv.getTag(TAG_TAP_GUARD) == null) {
             tv.setTag(TAG_TAP_GUARD, Boolean.TRUE);
             tv.setOnTouchListener((v, event) -> {
@@ -1102,29 +1373,6 @@ public final class HerTokBadges {
             }
         }
         return null;
-    }
-
-    private static final class BadgeTouchMovementMethod extends LinkMovementMethod {
-        private final MovementMethod delegate;
-
-        BadgeTouchMovementMethod(MovementMethod delegate) {
-            this.delegate = delegate;
-        }
-
-        @Override
-        public boolean onTouchEvent(TextView widget, Spannable buffer, MotionEvent event) {
-            BadgeClickSpan hit = hitTestBadge(widget, event);
-            if (hit != null) {
-                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    hit.onClick(widget);
-                }
-                return true;
-            }
-            if (delegate != null && delegate != this) {
-                return delegate.onTouchEvent(widget, buffer, event);
-            }
-            return false;
-        }
     }
 
     // ---- Material You 3 Clickable Badge Modal (Full Details & Origin) ----

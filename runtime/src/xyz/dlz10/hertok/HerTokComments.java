@@ -67,12 +67,23 @@ public final class HerTokComments {
     public static void bindCommentCell(Object cell) {
         if (cell == null) return;
         try {
+            Object comment = resolveCommentObject(cell);
+            Object user = comment != null ? invokeNoArg(comment, "getUser") : null;
+            String boundUid = strOrEmpty(invokeNoArg(user, "getUid"));
+            String boundHandle = strOrEmpty(invokeNoArg(user, "getUniqueId"));
+            String boundNick = HerTokBadges.stripMarkers(strOrEmpty(invokeNoArg(user, "getNickname")));
+            if (!boundUid.isEmpty()) {
+                HerTokBadges.observeAccount(boundUid, boundHandle, boundNick);
+            }
             Field ivField = findField(cell.getClass(), "itemView");
             Object vObj = ivField != null ? ivField.get(cell) : null;
             if (vObj instanceof View) {
                 View itemView = (View) vObj;
                 synchronized (BOUND_CELLS) {
                     BOUND_CELLS.put(itemView, new WeakReference<>(cell));
+                }
+                if (!boundUid.isEmpty() && itemView instanceof ViewGroup) {
+                    bindAuthorBadgeInCommentView(cell, (ViewGroup) itemView, boundUid, boundHandle, boundNick);
                 }
             }
             if (HerTokConfig.isCommentCopy()) {
@@ -87,6 +98,51 @@ public final class HerTokComments {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static void bindAuthorBadgeInCommentView(
+            Object cell, ViewGroup itemView, String uid, String handle, String nick) {
+        try {
+            String[] candFields = {"LLJLIL", "LLLJL", "LLLLII", "LLLLIILL", "LLLLLL"};
+            for (String fn : candFields) {
+                Field f = findField(cell.getClass(), fn);
+                Object vo = f != null ? f.get(cell) : null;
+                if (vo instanceof TextView) {
+                    TextView tv = (TextView) vo;
+                    CharSequence cs = tv.getText();
+                    String s = cs != null ? HerTokBadges.stripMarkers(cs.toString()).trim() : "";
+                    if (!s.isEmpty() && ((nick != null && !nick.isEmpty() && s.equals(nick))
+                            || (!handle.isEmpty() && (s.equals(handle) || s.equals("@" + handle))))) {
+                        HerTokBadges.bindUidToView(tv, uid, handle, s);
+                        return;
+                    }
+                }
+            }
+            TextView match = findCommentAuthorTv(itemView, handle, nick, 0);
+            if (match != null) {
+                HerTokBadges.bindUidToView(match, uid, handle, nick);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static TextView findCommentAuthorTv(ViewGroup vg, String handle, String nick, int depth) {
+        if (vg == null || depth > 8) return null;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof TextView) {
+                CharSequence cs = ((TextView) ch).getText();
+                String s = cs != null ? HerTokBadges.stripMarkers(cs.toString()).trim() : "";
+                if (!s.isEmpty() && ((nick != null && !nick.isEmpty() && s.equals(nick))
+                        || (!handle.isEmpty() && (s.equals(handle) || s.equals("@" + handle))))) {
+                    return (TextView) ch;
+                }
+            } else if (ch instanceof ViewGroup) {
+                TextView inner = findCommentAuthorTv((ViewGroup) ch, handle, nick, depth + 1);
+                if (inner != null) return inner;
+            }
+        }
+        return null;
     }
 
     public static void attachCommentLongClick(View view, View.OnLongClickListener orig) {

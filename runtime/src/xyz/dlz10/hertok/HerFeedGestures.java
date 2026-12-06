@@ -543,6 +543,32 @@ public final class HerFeedGestures {
         return true;
     }
 
+    public static boolean interceptFeedDoubleTap(MotionEvent ev) {
+        if (ev == null || sEditMode || sPocketLock || !HerTokConfig.isTouchZones()) return false;
+        Activity act = sMainAct.get();
+        if (act == null || act.isFinishing()) act = HerTokProvider.getTopActivity();
+        if (act == null || act.isFinishing() || HerGlassEngine.isInLiveRoom()) return false;
+        View decor = act.getWindow() != null ? act.getWindow().getDecorView() : null;
+        int w = (decor != null && decor.getWidth() > 0)
+                ? decor.getWidth() : act.getResources().getDisplayMetrics().widthPixels;
+        if (w <= 0) return false;
+        float rx = ev.getRawX();
+        int sec = HerTokConfig.getDtapSeekSec();
+        int delta = 0;
+        if (rx <= w * 0.28f) {
+            delta = -sec;
+        } else if (rx >= w * 0.72f) {
+            delta = sec;
+        }
+        if (delta == 0) return false;
+        if (HerSpeedControl.seekRelativeSeconds(delta)) {
+            if (decor != null) HerMotion.hapticTick(decor);
+            showSeekHud(act, delta);
+            return true;
+        }
+        return false;
+    }
+
     private static boolean handleEdgeTouch(Activity act, MotionEvent ev) {
         if (sEditMode) return false;
         if (sPocketLock) return handlePocketTouch(act, ev);
@@ -553,30 +579,6 @@ public final class HerFeedGestures {
         int w = root.getWidth();
         int h = root.getHeight();
         int slop = ViewConfiguration.get(act).getScaledTouchSlop();
-
-        // Optional Double-Tap Seek Touch Zones (OFF by default so native double-tap like stays intact)
-        if (HerTokConfig.isTouchZones() && ev.getActionMasked() == MotionEvent.ACTION_UP && !sEdgeActive) {
-            float rx = ev.getRawX(), ry = ev.getRawY();
-            boolean inY = !HerTokConfig.isEdgeSafeZone() || (ry >= h * 0.18f && ry <= h * 0.85f);
-            boolean inSideZone = rx <= w * 0.24f || rx >= w * 0.76f;
-            if (inY && inSideZone) {
-                long now = SystemClock.uptimeMillis();
-                float dist = (float) Math.hypot(rx - sLastZoneTapX, ry - sLastZoneTapY);
-                if (now - sLastZoneTapMs < 320L && dist < slop * 5f) {
-                    sLastZoneTapMs = 0L;
-                    int sec = HerTokConfig.getDtapSeekSec();
-                    int delta = rx <= w * 0.24f ? -sec : sec;
-                    if (HerSpeedControl.seekRelativeSeconds(delta)) {
-                        showSeekHud(act, delta);
-                        return true;
-                    }
-                } else {
-                    sLastZoneTapMs = now;
-                    sLastZoneTapX = rx;
-                    sLastZoneTapY = ry;
-                }
-            }
-        }
 
         if (!HerTokConfig.isEdgeSwipes()) return false;
 
@@ -718,7 +720,7 @@ public final class HerFeedGestures {
     }
 
     private static void showSeekHud(Activity act, int deltaSec) {
-        String title = (deltaSec >= 0 ? "+" : "") + deltaSec + " сек";
+        String title = (deltaSec < 0 ? "<< " : "") + (deltaSec > 0 ? "+" : "") + deltaSec + " сек" + (deltaSec > 0 ? " >>" : "");
         showHud(act, HerMaxShapes.GlyphDrawable.ICON_PLAY, title, deltaSec > 0 ? 100 : 0);
         View root = act.findViewById(android.R.id.content);
         if (root != null) {
@@ -726,6 +728,15 @@ public final class HerFeedGestures {
             if (pill != null) {
                 ProgressBar pb = pill.findViewWithTag("bar");
                 if (pb != null) pb.setVisibility(View.GONE);
+                ViewGroup.LayoutParams lp = pill.getLayoutParams();
+                if (lp instanceof FrameLayout.LayoutParams) {
+                    FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) lp;
+                    flp.gravity = Gravity.CENTER_VERTICAL | (deltaSec < 0 ? Gravity.START : Gravity.END);
+                    float d = act.getResources().getDisplayMetrics().density;
+                    flp.leftMargin = deltaSec < 0 ? Math.round(28 * d) : 0;
+                    flp.rightMargin = deltaSec > 0 ? Math.round(28 * d) : 0;
+                    pill.setLayoutParams(flp);
+                }
             }
         }
         hideHudDelayed(act);

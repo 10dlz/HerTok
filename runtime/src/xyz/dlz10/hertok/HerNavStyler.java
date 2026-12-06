@@ -1187,7 +1187,10 @@ public final class HerNavStyler {
                 }
                 final Activity fAct = hostAct.get();
                 if (fAct != null) {
-                    postDelayed(() -> HerSeekBar.syncSeekAndFeedClearance(fAct, false), 60L);
+                    postDelayed(() -> {
+                        HerSeekBar.syncSeekAndFeedClearance(fAct, false);
+                        HerTokAccent.applyActivityAccentDebounced(fAct);
+                    }, 60L);
                 }
             }
         }
