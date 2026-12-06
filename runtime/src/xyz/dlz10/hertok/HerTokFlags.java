@@ -47,8 +47,32 @@ public final class HerTokFlags {
             "studio_publish_limit_hashtag_switch",
             "camera_teleprompter_mode",
             "circle_search_block",
-            "studio_selfie_fill_light_config"
+            "studio_selfie_fill_light_config",
+            "dm_voice_call_private_chat",
+            "force_disable_voice_call_android",
+            "im_voice_call_kit_compatible_mode",
+            "im_voice_message",
+            "im_voice_message_transcript",
+            "im_voice_message_transcript_highlight",
+            "im_voice_streaming_playback_enable",
+            "im_enable_group_invite_entry",
+            "im_enable_qr_code_create_group",
+            "im_enable_related_friends_in_create_group_chat_panel",
+            "im_expand_read_receipt_to_group_chat",
+            "im_expand_typing_indicator_to_group_chat",
+            "im_game_challenge_group_chat",
+            "im_group_invite_card_join_button_title_enabled",
+            "im_guide_share_video_when_create_group",
+            "im_camera_in_group_chat",
+            "im_typing_indicator_bubble_group_chat",
+            "im_group_max_members",
+            "im_group_chat_config"
     ));
+
+    private static final String GROUP_CHAT_CONFIG_JSON =
+            "{\"group_member_limit\":{\"default\":100,\"fan_group\":300,\"campus_group\":300},"
+                    + "\"group_number_limit\":{\"default\":2147483647,\"fan_group\":50,\"campus_group\":20},"
+                    + "\"group_admin_limit\":{\"default\":10,\"fan_group\":10,\"campus_group\":10}}";
 
     private static final ConcurrentHashMap<String, Object> BUILT_OBJECTS = new ConcurrentHashMap<>();
     private static volatile Object sGson;
@@ -124,6 +148,29 @@ public final class HerTokFlags {
         }
         if ("studio_selfie_fill_light_config".equals(key)) {
             return TELEPROMPTER_LIGHT_JSON;
+        }
+        if (HerTokConfig.isUnlockCallsAndGroups()) {
+            if ("dm_voice_call_private_chat".equals(key)) return 1;
+            if ("force_disable_voice_call_android".equals(key)) return 0;
+            if ("im_group_max_members".equals(key)) return 100;
+            if ("im_group_chat_config".equals(key)) return GROUP_CHAT_CONFIG_JSON;
+            if ("im_voice_call_kit_compatible_mode".equals(key)
+                    || "im_voice_message".equals(key)
+                    || "im_voice_message_transcript".equals(key)
+                    || "im_voice_message_transcript_highlight".equals(key)
+                    || "im_voice_streaming_playback_enable".equals(key)
+                    || "im_enable_group_invite_entry".equals(key)
+                    || "im_enable_qr_code_create_group".equals(key)
+                    || "im_enable_related_friends_in_create_group_chat_panel".equals(key)
+                    || "im_expand_read_receipt_to_group_chat".equals(key)
+                    || "im_expand_typing_indicator_to_group_chat".equals(key)
+                    || "im_game_challenge_group_chat".equals(key)
+                    || "im_group_invite_card_join_button_title_enabled".equals(key)
+                    || "im_guide_share_video_when_create_group".equals(key)
+                    || "im_camera_in_group_chat".equals(key)
+                    || "im_typing_indicator_bubble_group_chat".equals(key)) {
+                return Boolean.TRUE;
+            }
         }
 
         return null;

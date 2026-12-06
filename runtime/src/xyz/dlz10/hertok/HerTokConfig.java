@@ -1175,6 +1175,13 @@ public final class HerTokConfig {
     public static String getProfVibe() { ensureInit(); return sProfVibe; }
     public static String getAvatarShape() { ensureInit(); return sAvatarShape; }
     public static int getDockIconSizeDp() { ensureInit(); return sDockIconSize; }
+    public static final String KEY_UNLOCK_CALLS_GROUPS = "unlock_calls_groups";
+
+    public static boolean isUnlockCallsAndGroups() {
+        ensureInit();
+        return sPrefs == null || sPrefs.getBoolean(KEY_UNLOCK_CALLS_GROUPS, true);
+    }
+
     public static boolean isPreferMaxQuality() { ensureInit(); return sPreferMaxQuality; }
 
     public static String getCurUid() { ensureInit(); return sCurUid; }
@@ -1346,6 +1353,7 @@ public final class HerTokConfig {
             data.put(KEY_PROF_FRAME, sProfFrame);
             data.put(KEY_PROF_FRAME_COLOR, sProfFrameColor);
             data.put(KEY_PROF_VIBE, sProfVibe);
+            data.put(KEY_UNLOCK_CALLS_GROUPS, isUnlockCallsAndGroups());
             root.put("settings", data);
             return root.toString(2);
         } catch (Throwable t) {

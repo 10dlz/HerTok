@@ -106,6 +106,11 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarNickNameProtocol;": "profile_nickname",
     "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarOtherNicknameProtocol;": "profile_nickname",
     "Lcom/ss/android/ugc/profile/business/ur/platform/AccountUserNameProtocol;": "profile_nickname",
+    "LX/0GEh;": "group_chat_gate",
+    "LX/0GTj;": "group_entrance_repo",
+    "Lcom/ss/android/ugc/aweme/im/saas/host/impl/feature/privacy/IMPrivacySettingsImpl;": "im_privacy_settings",
+    "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUserBizInfo;": "im_user_biz_info",
+    "LX/0IA4;": "im_conv_feature_proto",
 }
 
 TARGET_FIELDS = {
@@ -402,6 +407,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "avatar_shape": 0,
         "settings_entry": 0,
         "double_tap_seek": 0,
+        "unlock_calls_groups": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -556,6 +562,21 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "profile_nickname":
             patched, n = patch_profile_nickname_smali(raw)
             counts["badges"] += n
+        elif role == "group_chat_gate":
+            patched, n = patch_group_chat_gate_smali(raw)
+            counts["unlock_calls_groups"] += n
+        elif role == "group_entrance_repo":
+            patched, n = patch_group_entrance_repo_smali(raw)
+            counts["unlock_calls_groups"] += n
+        elif role == "im_privacy_settings":
+            patched, n = patch_im_privacy_settings_smali(raw)
+            counts["unlock_calls_groups"] += n
+        elif role == "im_user_biz_info":
+            patched, n = patch_im_user_biz_info_smali(raw)
+            counts["unlock_calls_groups"] += n
+        elif role == "im_conv_feature_proto":
+            patched, n = patch_im_conv_feature_proto_smali(raw)
+            counts["unlock_calls_groups"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -869,7 +890,14 @@ def patch_user_profile_info_smali(text: str) -> tuple[str, int]:
 def patch_im_contact_smali(text: str) -> tuple[str, int]:
     total = 0
     out = text
-    for sig in ("getDisplayName()Ljava/lang/String;", "getNickName()Ljava/lang/String;"):
+    for sig in (
+        "getDisplayName()Ljava/lang/String;",
+        "getNickName()Ljava/lang/String;",
+        "getDisplayUserName()Ljava/lang/String;",
+        "getContactName()Ljava/lang/String;",
+        "getRawNickNameForDisplay()Ljava/lang/String;",
+        "getRemarkName()Ljava/lang/String;",
+    ):
         out, n = _inject_before_return(
             out,
             method_sig=sig,
@@ -885,6 +913,111 @@ def patch_im_contact_smali(text: str) -> tuple[str, int]:
         )
         total += n
     return out, total
+
+
+def patch_group_chat_gate_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="LIZ()Z",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->unlockGroupChat(Z)Z",
+                f"    move-result {reg}",
+            ]
+            if reg
+            else []
+        ),
+    )
+
+
+def patch_group_entrance_repo_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="LJIIIIZZ(Ljava/util/List;)Ljava/util/Map;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->onGroupEntranceMap(Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, Ljava/util/Map;",
+            ]
+            if reg
+            else []
+        ),
+    )
+    total += n1
+    out, n2 = _inject_before_return(
+        out,
+        method_sig="LJII(Ljava/util/List;)LX/0GUI;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->onGroupEntranceSummary(Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, LX/0GUI;",
+            ]
+            if reg
+            else []
+        ),
+    )
+    return out, total + n2
+
+
+def patch_im_privacy_settings_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="LJJIIJ(ILjava/lang/String;)Lcom/ss/android/ugc/tiktok/tpsc/model/PrivacySettingsRestrictionItem;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p2, {reg}}}, {HERTOK_HOOKS_DESC}->onPrivacyRestrictionRead(Ljava/lang/String;Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, Lcom/ss/android/ugc/tiktok/tpsc/model/PrivacySettingsRestrictionItem;",
+            ]
+            if (total_regs <= 16 and reg and reg not in ("p0", "p1", "p2"))
+            else []
+        ),
+    )
+
+
+def patch_im_user_biz_info_smali(text: str) -> tuple[str, int]:
+    total = 0
+    out, n1 = _inject_before_return(
+        text,
+        method_sig="getVoiceCallInfo()Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUserVoiceCallInfo;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onVoiceCallInfoRead(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUserVoiceCallInfo;",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    total += n1
+    out, n2 = _inject_before_return(
+        out,
+        method_sig="getGroupChatPermissionInfo()Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMGroupChatPermissionInfo;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->onGroupChatPermissionInfoRead(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;",
+                f"    move-result-object {reg}",
+                f"    check-cast {reg}, Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMGroupChatPermissionInfo;",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    return out, total + n2
+
+
+def patch_im_conv_feature_proto_smali(text: str) -> tuple[str, int]:
+    return _inject_before_return(
+        text,
+        method_sig="<init>(LX/0IA6;Ljava/lang/String;Lim_conversation_info_proto/BulletinInfo;LX/0IA6;LX/0IA6;LX/0IA6;LX/0IA6;LX/0IA6;Ljava/lang/String;LX/0IA6;LX/0IA6;LX/0IA6;LX/0IA6;Ljava/lang/String;LX/0IA6;Lokio/ByteString;)V",
+        hook_fn=lambda reg, total_regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->onConversationFeatureProto(Ljava/lang/Object;)V",
+        ],
+    )
 
 
 def patch_tux_text_view_smali(text: str) -> tuple[str, int]:

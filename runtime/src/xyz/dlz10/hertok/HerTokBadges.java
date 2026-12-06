@@ -295,7 +295,7 @@ public final class HerTokBadges {
         ensureLoaded();
         if (!HerTokConfig.isBadgesEnabled()) return;
         long now = System.currentTimeMillis();
-        long minGap = HerTokConfig.isWeakPhoneMode() ? 90_000L : RESUME_MIN_GAP_MS;
+        long minGap = LIVE_GRANTS.isEmpty() ? 2_000L : (HerTokConfig.isWeakPhoneMode() ? 90_000L : RESUME_MIN_GAP_MS);
         if (sLastSyncMs <= 0L || (now - sLastSyncMs) >= minGap) {
             syncFromCloudAsync(false, null);
         }
@@ -322,12 +322,12 @@ public final class HerTokBadges {
         NET.execute(() -> {
             try {
                 String base = getRtdbBase();
-                String grantsRaw = httpGetText(base + "/grants.json");
-                String vmetaRaw = httpGetText(base + "/vmeta.json");
-                String vclaimsRaw = httpGetText(base + "/vclaims.json");
-                String stylesRaw = httpGetText(base + "/styles.json");
+                String grantsRaw = httpGetTextWithRetry(base + "/grants.json", 3);
+                String vmetaRaw = httpGetTextWithRetry(base + "/vmeta.json", 3);
+                String vclaimsRaw = httpGetTextWithRetry(base + "/vclaims.json", 3);
+                String stylesRaw = httpGetTextWithRetry(base + "/styles.json", 3);
 
-                if (grantsRaw == null && vmetaRaw == null && stylesRaw == null) {
+                if (grantsRaw == null && vmetaRaw == null && vclaimsRaw == null && stylesRaw == null) {
                     sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
                     if (callback != null) {
                         MAIN.post(() -> callback.onComplete(false, sLastSyncSummary, getCachedBadges()));
@@ -338,20 +338,23 @@ public final class HerTokBadges {
                 sLastSyncMs = System.currentTimeMillis();
                 HerTokConfig.setString(HerTokConfig.KEY_BADGES_SYNC_TS, String.valueOf(sLastSyncMs));
 
+                JSONObject prevCache = parseObjectSafe(HerTokConfig.getString(HerTokConfig.KEY_BADGES_CACHE, "{}"));
                 JSONObject cacheObj = new JSONObject();
-                cacheObj.put("g", parseObjectSafe(grantsRaw));
-                cacheObj.put("vm", parseObjectSafe(vmetaRaw));
-                cacheObj.put("vc", parseObjectSafe(vclaimsRaw));
-                cacheObj.put("st", parseObjectSafe(stylesRaw));
+                cacheObj.put("g", grantsRaw != null ? parseObjectSafe(grantsRaw) : optOrEmpty(prevCache, "g"));
+                cacheObj.put("vm", vmetaRaw != null ? parseObjectSafe(vmetaRaw) : optOrEmpty(prevCache, "vm"));
+                cacheObj.put("vc", vclaimsRaw != null ? parseObjectSafe(vclaimsRaw) : optOrEmpty(prevCache, "vc"));
+                cacheObj.put("st", stylesRaw != null ? parseObjectSafe(stylesRaw) : optOrEmpty(prevCache, "st"));
                 HerTokConfig.setString(HerTokConfig.KEY_BADGES_CACHE, cacheObj.toString());
 
-                boolean changed = applyCombinedCacheObject(cacheObj, true);
-                sLastSyncSummary = "Синк ОК · " + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
+                boolean allNodesFetched = grantsRaw != null && vmetaRaw != null && vclaimsRaw != null;
+                boolean changed = applyCombinedCacheObject(cacheObj, allNodesFetched);
+                sLastSyncSummary = (allNodesFetched ? "Синк ОК · " : "Частичный синк · ")
+                        + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
                 if (changed) {
                     MAIN.post(HerTokBadges::refreshTrackedViews);
                 }
                 if (callback != null) {
-                    MAIN.post(() -> callback.onComplete(true, sLastSyncSummary, getCachedBadges()));
+                    MAIN.post(() -> callback.onComplete(allNodesFetched, sLastSyncSummary, getCachedBadges()));
                 }
             } catch (Throwable t) {
                 sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
@@ -412,13 +415,35 @@ public final class HerTokBadges {
         return base;
     }
 
+    private static JSONObject optOrEmpty(JSONObject parent, String key) {
+        if (parent == null) return new JSONObject();
+        JSONObject o = parent.optJSONObject(key);
+        return o != null ? o : new JSONObject();
+    }
+
+    private static String httpGetTextWithRetry(String endpoint, int maxAttempts) {
+        int tries = Math.max(1, maxAttempts);
+        for (int i = 0; i < tries; i++) {
+            String res = httpGetText(endpoint);
+            if (res != null) return res;
+            if (i + 1 < tries) {
+                try {
+                    Thread.sleep(350L);
+                } catch (InterruptedException ignored) {
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
     private static String httpGetText(String endpoint) {
         HttpURLConnection conn = null;
         try {
             conn = (HttpURLConnection) new URL(endpoint).openConnection();
-            conn.setConnectTimeout(7500);
-            conn.setReadTimeout(9500);
-            conn.setRequestProperty("User-Agent", "HerTok/2.1 (@dlz10.xyz)");
+            conn.setConnectTimeout(9000);
+            conn.setReadTimeout(12000);
+            conn.setRequestProperty("User-Agent", "HerTok/2.4 (@dlz10.xyz)");
             if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(
@@ -1142,7 +1167,7 @@ public final class HerTokBadges {
     }
 
     private static boolean isCandidateIdentityText(String clean) {
-        if (clean == null || clean.length() < 2 || clean.length() > 64) return false;
+        if (clean == null || clean.isEmpty() || clean.length() > 64) return false;
         boolean hasLetter = false;
         for (int i = 0; i < clean.length(); i++) {
             char c = clean.charAt(i);
@@ -1552,6 +1577,83 @@ public final class HerTokBadges {
                 scroller,
                 "Ввести код",
                 v -> showRedeemCodeDialog(act, null),
+                "Закрыть",
+                null,
+                null,
+                null);
+    }
+
+    public static void showActiveHoldersDialog(Activity act) {
+        if (act == null || act.isFinishing()) return;
+        HerTokTheme theme = HerTokTheme.resolve(act);
+        float d = act.getResources().getDisplayMetrics().density;
+        int pad = Math.round(16 * d);
+
+        List<GrantRecord> list = getAllActiveGrants();
+        ScrollView scroller = new ScrollView(act);
+        scroller.setBackgroundColor(theme.bgCanvas);
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(pad, pad, pad, pad);
+        scroller.addView(root);
+
+        TextView metaTv = new TextView(act);
+        metaTv.setText(getLastSyncSummary() + " · активных: " + list.size());
+        metaTv.setTextSize(12.5f);
+        metaTv.setTextColor(theme.textSecondary);
+        metaTv.setPadding(0, 0, 0, Math.round(10 * d));
+        root.addView(metaTv);
+
+        if (list.isEmpty()) {
+            TextView empty = new TextView(act);
+            empty.setText("Список пока пуст. Проверьте сеть или нажмите «Синхронизировать».");
+            empty.setTextSize(13.5f);
+            empty.setTextColor(theme.textSecondary);
+            root.addView(empty);
+        } else {
+            for (GrantRecord rec : list) {
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
+                GradientDrawable rbg = new GradientDrawable();
+                rbg.setCornerRadius(16 * d);
+                rbg.setColor(theme.surfaceCard);
+                rbg.setStroke(1, theme.strokeSubtle);
+                row.setBackground(rbg);
+
+                String displayTitle = !rec.handle.isEmpty() ? ("@" + rec.handle) : ("UID " + rec.uid);
+                TextView titleTv = new TextView(act);
+                titleTv.setTextSize(14.5f);
+                titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                titleTv.setTextColor(theme.textPrimary);
+                String decorated = decorateNickname(displayTitle, rec.uid, rec.handle);
+                titleTv.setText(buildBadgedSpannable(titleTv, decorated, rec.uid), TextView.BufferType.SPANNABLE);
+                row.addView(titleTv);
+
+                String detail = "UID: " + rec.uid;
+                if (!rec.label.isEmpty()) detail += " · " + rec.label;
+                TextView subTv = new TextView(act);
+                subTv.setText(detail);
+                subTv.setTextSize(12f);
+                subTv.setTextColor(theme.textSecondary);
+                row.addView(subTv);
+
+                row.setOnClickListener(v -> showHolderDialog(act, rec.uid, displayTitle));
+
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = Math.round(8 * d);
+                root.addView(row, rlp);
+            }
+        }
+
+        HerMaxSheet.showCenterCard(
+                act,
+                theme,
+                "Владельцы значков HerTok",
+                scroller,
+                "Синхронизировать",
+                v -> syncFromCloudAsync(true, (ok, msg, b) -> Toast.makeText(act, msg, Toast.LENGTH_LONG).show()),
                 "Закрыть",
                 null,
                 null,

@@ -1147,4 +1147,251 @@ public final class HerTokHooks {
     public static View wrapSettingsView(Object fragment, View composeView) {
         return HerTokEntryRow.wrapSettingsView(fragment, composeView);
     }
+
+    // ---- Calls, Voice Messages & Group Chat Global Unlock ----
+
+    private static volatile Object sAllowedFeatureResult;
+    private static volatile java.lang.reflect.Constructor<?> sVoiceCallInfoCtor;
+    private static volatile java.lang.reflect.Constructor<?> sGroupPermInfoCtor;
+    private static volatile java.lang.reflect.Field sVoiceFeatureField;
+    private static volatile java.lang.reflect.Field sGroupFeatureField;
+    private static volatile java.lang.reflect.Field sGroupPermMapField;
+    private static volatile java.lang.reflect.Field sFrStatusField;
+    private static volatile java.lang.reflect.Field sFrGrayField;
+    private static volatile java.lang.reflect.Field sTpscShowTypeField;
+    private static volatile Object sIa6ShowEnum;
+
+    public static boolean unlockGroupChat(boolean orig) {
+        return HerTokConfig.isUnlockCallsAndGroups() || orig;
+    }
+
+    public static Object onPrivacyRestrictionRead(String key, Object item) {
+        if (item == null || !"group_chat".equals(key) || !HerTokConfig.isUnlockCallsAndGroups()) {
+            return item;
+        }
+        try {
+            java.lang.reflect.Field f = sTpscShowTypeField;
+            if (f == null) {
+                f = item.getClass().getDeclaredField("showType");
+                f.setAccessible(true);
+                sTpscShowTypeField = f;
+            }
+            if (f.getInt(item) == 2) {
+                f.setInt(item, 0);
+            }
+        } catch (Throwable ignored) {
+        }
+        return item;
+    }
+
+    private static Object getAllowedFeatureResult(ClassLoader cl) {
+        Object cached = sAllowedFeatureResult;
+        if (cached != null) return cached;
+        try {
+            Class<?> frCls = Class.forName(
+                    "com.ss.android.ugc.aweme.im.contacts.api.model.FeatureResult", false, cl);
+            java.lang.reflect.Field fs = frCls.getDeclaredField("featureStatus");
+            fs.setAccessible(true);
+            sFrStatusField = fs;
+            java.lang.reflect.Field fg = frCls.getDeclaredField("displayGrayEntrance");
+            fg.setAccessible(true);
+            sFrGrayField = fg;
+            java.lang.reflect.Constructor<?> c = frCls.getDeclaredConstructor(
+                    Integer.class, Boolean.class, String.class);
+            c.setAccessible(true);
+            Object res = c.newInstance(Integer.valueOf(1), Boolean.FALSE, "");
+            sAllowedFeatureResult = res;
+            return res;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean isAlreadyAllowed(Object fr) {
+        if (fr == null) return false;
+        try {
+            java.lang.reflect.Field fs = sFrStatusField;
+            java.lang.reflect.Field fg = sFrGrayField;
+            if (fs == null || fg == null) {
+                fs = fr.getClass().getDeclaredField("featureStatus");
+                fs.setAccessible(true);
+                sFrStatusField = fs;
+                fg = fr.getClass().getDeclaredField("displayGrayEntrance");
+                fg.setAccessible(true);
+                sFrGrayField = fg;
+            }
+            Object st = fs.get(fr);
+            Object gray = fg.get(fr);
+            return (st instanceof Integer && ((Integer) st).intValue() == 1)
+                    && !Boolean.TRUE.equals(gray);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static Object onVoiceCallInfoRead(Object owner, Object orig) {
+        if (!HerTokConfig.isUnlockCallsAndGroups()) return orig;
+        ClassLoader cl = owner != null ? owner.getClass().getClassLoader() : HerTokHooks.class.getClassLoader();
+        try {
+            if (orig != null) {
+                java.lang.reflect.Field ff = sVoiceFeatureField;
+                if (ff == null) {
+                    ff = orig.getClass().getDeclaredField("featureResult");
+                    ff.setAccessible(true);
+                    sVoiceFeatureField = ff;
+                }
+                if (isAlreadyAllowed(ff.get(orig))) return orig;
+            }
+            Object fr = getAllowedFeatureResult(cl);
+            if (fr == null) return orig;
+            java.lang.reflect.Constructor<?> c = sVoiceCallInfoCtor;
+            if (c == null) {
+                Class<?> infoCls = Class.forName(
+                        "com.ss.android.ugc.aweme.im.contacts.api.model.IMUserVoiceCallInfo", false, cl);
+                Class<?> frCls = fr.getClass();
+                c = infoCls.getDeclaredConstructor(frCls);
+                c.setAccessible(true);
+                sVoiceCallInfoCtor = c;
+            }
+            return c.newInstance(fr);
+        } catch (Throwable ignored) {
+            return orig;
+        }
+    }
+
+    public static Object onGroupChatPermissionInfoRead(Object owner, Object orig) {
+        if (!HerTokConfig.isUnlockCallsAndGroups()) return orig;
+        ClassLoader cl = owner != null ? owner.getClass().getClassLoader() : HerTokHooks.class.getClassLoader();
+        try {
+            Object condMap = null;
+            if (orig != null) {
+                java.lang.reflect.Field ff = sGroupFeatureField;
+                if (ff == null) {
+                    ff = orig.getClass().getDeclaredField("featureResult");
+                    ff.setAccessible(true);
+                    sGroupFeatureField = ff;
+                }
+                java.lang.reflect.Field mf = sGroupPermMapField;
+                if (mf == null) {
+                    mf = orig.getClass().getDeclaredField("groupPermissionConditionCheckResult");
+                    mf.setAccessible(true);
+                    sGroupPermMapField = mf;
+                }
+                condMap = mf.get(orig);
+                if (isAlreadyAllowed(ff.get(orig))) return orig;
+            }
+            Object fr = getAllowedFeatureResult(cl);
+            if (fr == null) return orig;
+            if (condMap == null) condMap = java.util.Collections.emptyMap();
+            java.lang.reflect.Constructor<?> c = sGroupPermInfoCtor;
+            if (c == null) {
+                Class<?> infoCls = Class.forName(
+                        "com.ss.android.ugc.aweme.im.contacts.api.model.IMGroupChatPermissionInfo", false, cl);
+                Class<?> frCls = fr.getClass();
+                c = infoCls.getDeclaredConstructor(frCls, java.util.Map.class);
+                c.setAccessible(true);
+                sGroupPermInfoCtor = c;
+            }
+            return c.newInstance(fr, condMap);
+        } catch (Throwable ignored) {
+            return orig;
+        }
+    }
+
+    public static void onConversationFeatureProto(Object msg) {
+        if (msg == null || !HerTokConfig.isUnlockCallsAndGroups()) return;
+        try {
+            Class<?> cls = msg.getClass();
+            Object showEnum = sIa6ShowEnum;
+            if (showEnum == null) {
+                java.lang.reflect.Field f = cls.getDeclaredField("voice_call_entrance_status");
+                Object[] constants = f.getType().getEnumConstants();
+                if (constants != null) {
+                    for (Object c : constants) {
+                        if ("FEATURE_STATUS_SHOW".equals(String.valueOf(c))) {
+                            showEnum = c;
+                            sIa6ShowEnum = c;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (showEnum == null) return;
+            for (String fn : new String[]{
+                    "voice_call_entrance_status",
+                    "voice_message_entrance_status",
+                    "voice_message_display_status"}) {
+                try {
+                    java.lang.reflect.Field f = cls.getDeclaredField(fn);
+                    f.setAccessible(true);
+                    f.set(msg, showEnum);
+                } catch (Throwable ignored) {
+                }
+            }
+            for (String tf : new String[]{"voice_call_disabled_tips", "voice_disabled_tips"}) {
+                try {
+                    java.lang.reflect.Field f = cls.getDeclaredField(tf);
+                    f.setAccessible(true);
+                    f.set(msg, "");
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void unlockSingleGroupEntrance(Object ent) {
+        if (ent == null) return;
+        try {
+            Class<?> cls = ent.getClass();
+            java.lang.reflect.Field fc = cls.getDeclaredField("canCreate");
+            fc.setAccessible(true);
+            fc.setBoolean(ent, true);
+            java.lang.reflect.Field fCnt = cls.getDeclaredField("groupCntLimit");
+            fCnt.setAccessible(true);
+            if (fCnt.getType() == long.class) {
+                if (fCnt.getLong(ent) < 50L) fCnt.setLong(ent, 50L);
+            } else if (fCnt.getInt(ent) < 50) {
+                fCnt.setInt(ent, 50);
+            }
+            try {
+                java.lang.reflect.Field fMem = cls.getDeclaredField("groupMemberLimit");
+                fMem.setAccessible(true);
+                if (fMem.getInt(ent) < 100) fMem.setInt(ent, 100);
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static Object onGroupEntranceMap(Object mapObj) {
+        if (!HerTokConfig.isUnlockCallsAndGroups() || !(mapObj instanceof java.util.Map)) return mapObj;
+        try {
+            for (Object v : ((java.util.Map<?, ?>) mapObj).values()) {
+                unlockSingleGroupEntrance(v);
+            }
+        } catch (Throwable ignored) {
+        }
+        return mapObj;
+    }
+
+    public static Object onGroupEntranceSummary(Object guiObj) {
+        if (guiObj == null || !HerTokConfig.isUnlockCallsAndGroups()) return guiObj;
+        try {
+            Class<?> cls = guiObj.getClass();
+            java.lang.reflect.Field fList = cls.getDeclaredField("LIZ");
+            fList.setAccessible(true);
+            Object listObj = fList.get(guiObj);
+            if (listObj instanceof Iterable) {
+                for (Object item : (Iterable<?>) listObj) {
+                    unlockSingleGroupEntrance(item);
+                }
+            }
+            java.lang.reflect.Field fCommon = cls.getDeclaredField("LIZJ");
+            fCommon.setAccessible(true);
+            unlockSingleGroupEntrance(fCommon.get(guiObj));
+        } catch (Throwable ignored) {
+        }
+        return guiObj;
+    }
 }

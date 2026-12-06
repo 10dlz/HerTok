@@ -1785,9 +1785,23 @@ public final class HerTokStudioActivity extends Activity {
 
         private void buildProfilePage() {
             HerTokBadges.AccountSnapshot acc = HerTokBadges.resolveCurrentAccount();
+            String uid = (acc != null && acc.uid != null) ? acc.uid.trim() : "";
+            String myBadgesText = "";
+            if (!uid.isEmpty() || (acc != null && !acc.handle.isEmpty())) {
+                String target = !uid.isEmpty() ? uid : ("@" + acc.handle);
+                List<HerTokBadges.BadgeItem> mine = HerTokBadges.getBadgeItemsForTarget(target);
+                if (!mine.isEmpty()) {
+                    long m = 0L;
+                    for (HerTokBadges.BadgeItem bi : mine) m |= bi.bit;
+                    myBadgesText = "Мои значки: " + HerTokBadges.formatMaskRussian(m);
+                }
+            }
+            String subInfo = (!uid.isEmpty() ? ("UID: " + uid + " · ") : "Открой свой профиль в TikTok · ")
+                    + HerTokBadges.getLastSyncSummary()
+                    + (myBadgesText.isEmpty() ? "" : ("\n" + myBadgesText));
             addInfoCard(body,
                     acc != null && !acc.handle.isEmpty() ? ("@" + acc.handle) : "Аккаунт TikTok",
-                    acc != null && !acc.uid.isEmpty() ? ("UID: " + acc.uid + " · Облачные значки HerTok синхронизированы") : "Открой свой профиль в TikTok для синхронизации");
+                    subInfo);
 
             addSectionHeader(body, "Форма аватарок (Material You)");
             body.addView(buildAvatarShapePickerCard(null));
@@ -1803,10 +1817,35 @@ public final class HerTokStudioActivity extends Activity {
                     "Включить поддержку обложки профиля",
                     HerTokConfig.isProfileBanner(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_PROFILE_BANNER, v));
 
+            addSectionHeader(body, "Управление значками");
+            addActionRow(body, HerMaxShapes.POS_TOP, "Активировать код или ссылку",
+                    "Ввести выданный промокод или deep-link на значок",
+                    () -> {
+                        if (activity != null) {
+                            HerTokBadges.showRedeemCodeDialog(activity, () -> renderPage(PAGE_PROFILE, 0f));
+                        }
+                    });
+            addActionRow(body, HerMaxShapes.POS_MID,
+                    "Владельцы значков (" + HerTokBadges.activeHoldersCount() + ")",
+                    "Список всех подтверждённых аккаунтов со значками",
+                    () -> {
+                        if (activity != null) HerTokBadges.showActiveHoldersDialog(activity);
+                    });
+            addActionRow(body, HerMaxShapes.POS_BOT, "Загрузить стиль профиля в облако",
+                    "Синхронизирует рамку и декор профиля для других пользователей",
+                    () -> {
+                        Toast.makeText(ctx, "Отправка стиля в облако…", Toast.LENGTH_SHORT).show();
+                        HerTokBadges.publishOwnStyleAsync((ok, msg, resolvedUid) ->
+                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show());
+                    });
+
             addSpacer(body, 10);
             addActionButton(body, "Синхронизировать значки сейчас", false, () -> {
-                HerTokBadges.syncFromCloudAsync(true, null);
                 Toast.makeText(ctx, "Обновление облачных значков…", Toast.LENGTH_SHORT).show();
+                HerTokBadges.syncFromCloudAsync(true, (ok, msg, badges) -> {
+                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+                    renderPage(PAGE_PROFILE, 0f);
+                });
             });
         }
 
@@ -1953,6 +1992,11 @@ public final class HerTokStudioActivity extends Activity {
                         HerTokConfig.setBoolean(HerTokConfig.KEY_COMMENT_PHOTOS, v);
                         HerTokConfig.setBoolean(HerTokConfig.KEY_TRANSLATE_COMMENTS, v);
                     });
+
+            addSectionHeader(body, "Звонки, голосовые и группы (все регионы)");
+            addToggleRow(body, HerMaxShapes.POS_SINGLE, "Разблокировать звонки и группы",
+                    "Включает звонки 1 на 1, голосовые и групповые чаты без региональных ограничений",
+                    HerTokConfig.isUnlockCallsAndGroups(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_UNLOCK_CALLS_GROUPS, v));
         }
 
         // =====================================================================
@@ -2429,7 +2473,8 @@ public final class HerTokStudioActivity extends Activity {
             searchIndex.add(new SearchEntry("Авто-огоньки, расписание и стикеры", "Выбор времени HH:MM, дни недели, превью dlz10.xyz (АГАНЕК!!)", "огонек огоньки стикер стикеры аганек dlz10 streak расписание время будильник часы таймер автоотправка", PAGE_STREAKS, HerMaxShapes.GlyphDrawable.ICON_FIRE, 5));
             searchIndex.add(new SearchEntry("Скачивание без водяного знака", "Выбор качества, MP3 звук, фото, AdBlock", "скачать загрузка водяной знак mp3 звук реклама adblock", PAGE_FEED, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, 3));
             searchIndex.add(new SearchEntry("Плеер, 120 Гц и скорость", "Волновая полоса, HDR, автоскролл", "плеер скорость 120 гц перемотка hdr глаза", PAGE_PLAYER, HerMaxShapes.GlyphDrawable.ICON_PLAY, 4));
-            searchIndex.add(new SearchEntry("Приватность Ghost и комментарии", "Скрыть прочтение, набор, визиты, антиудаление", "приватность ghost невидимка прочтение комменты", PAGE_PRIVACY, HerMaxShapes.GlyphDrawable.ICON_SHIELD, 6));
+            searchIndex.add(new SearchEntry("Приватность Ghost, звонки и группы", "Скрыть прочтение, звонки 1 на 1, группы, комменты", "приватность ghost невидимка прочтение комменты звонки группы голосовые", PAGE_PRIVACY, HerMaxShapes.GlyphDrawable.ICON_SHIELD, 6));
+            searchIndex.add(new SearchEntry("Облачные значки и форма аватарок", "Значки, промокод, список владельцев, форма аватара", "значки бейджи код ссылка профиль аватар стиль", PAGE_PROFILE, HerMaxShapes.GlyphDrawable.ICON_BADGE, 6));
             searchIndex.add(new SearchEntry("Редактор экрана v3 и Регион", "Скрытие, прозрачность, масштаб, 60+ стран", "редактор скрыть регион страна vpn пресет", PAGE_SYSTEM, HerMaxShapes.GlyphDrawable.ICON_TUNE, 2));
         }
 
