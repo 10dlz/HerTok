@@ -10,7 +10,9 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -23,8 +25,10 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 
 /**
  * Dynamic accent color mapping across icons, buttons, tags, hearts, switches,
@@ -42,10 +46,20 @@ public final class HerTokAccent {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int TAG_LAST_ACCENT = 0x48544143;
+    private static final int TAG_LOTTIE_HOOKED = 0x48544C54;
     private static volatile long sLastSweepMs = 0L;
     private static volatile Field sTuxIconCslField;
     private static volatile Field sTuxIconColorField;
     private static volatile Method sTuxIconTintMethod;
+    private static volatile boolean sLottieInitDone = false;
+    private static volatile Class<?> sLottieBaseCls;
+    private static volatile Constructor<?> sKeyPathCtor;
+    private static volatile Method sAddValueCallbackMethod;
+    private static volatile Field sLottieAnimNameField;
+    private static volatile Field sFrameStartField;
+    private static volatile Field sFrameEndField;
+    private static volatile Field sFrameProgField;
+    private static volatile Object sLottieCallbackProxy;
 
     private HerTokAccent() {}
 
@@ -205,6 +219,11 @@ public final class HerTokAccent {
                 ColorStateList remapped = remapColorStateList(imgTint);
                 if (remapped != imgTint) iv.setImageTintList(remapped);
             }
+            if ("X.08uT".equals(iv.getClass().getName())) {
+                syncDiggHeartAccent(iv, iv.isSelected());
+            } else {
+                tintLottieView(iv);
+            }
             Drawable d = iv.getDrawable();
             if (d != null) {
                 tintPinkDrawable(d, target, iv);
@@ -243,6 +262,33 @@ public final class HerTokAccent {
                 ((GradientDrawable) gd.mutate()).setColor(remapColorStateList(solid));
                 host.invalidate();
             }
+            int[] cols = gd.getColors();
+            if (cols != null && cols.length >= 2) {
+                boolean touched = false;
+                int[] next = new int[cols.length];
+                for (int i = 0; i < cols.length; i++) {
+                    next[i] = remapColor(cols[i]);
+                    if (next[i] != cols[i]) touched = true;
+                }
+                if (touched) {
+                    ((GradientDrawable) gd.mutate()).setColors(next);
+                    host.invalidate();
+                }
+            }
+            return;
+        }
+        if (d instanceof LayerDrawable) {
+            LayerDrawable ld = (LayerDrawable) d;
+            for (int i = 0; i < ld.getNumberOfLayers(); i++) {
+                tintPinkDrawable(ld.getDrawable(i), target, host);
+            }
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 23 && d instanceof DrawableWrapper) {
+            Drawable inner = ((DrawableWrapper) d).getDrawable();
+            if (inner != null && inner != d) {
+                tintPinkDrawable(inner, target, host);
+            }
             return;
         }
         if (d instanceof StateListDrawable) {
@@ -251,6 +297,121 @@ public final class HerTokAccent {
                 tintPinkDrawable(cur, target, host);
             }
         }
+    }
+
+    public static void syncDiggHeartAweme(Object viewObj, Object awemeObj) {
+        if (!(viewObj instanceof ImageView)) return;
+        boolean liked = ((ImageView) viewObj).isSelected();
+        if (!liked && awemeObj != null) {
+            try {
+                Method m = awemeObj.getClass().getMethod("getUserDigg");
+                Object res = m.invoke(awemeObj);
+                if (res instanceof Number) {
+                    liked = ((Number) res).intValue() == 1;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        syncDiggHeartAccent(viewObj, liked);
+    }
+
+    public static void syncDiggHeartAccent(Object viewObj, boolean liked) {
+        if (!(viewObj instanceof ImageView)) return;
+        ImageView iv = (ImageView) viewObj;
+        tintLottieView(iv);
+        if (!HerTokConfig.isAccentEnabled()) return;
+        if (liked) {
+            iv.setColorFilter(new PorterDuffColorFilter(resolveAccentColor(), PorterDuff.Mode.SRC_IN));
+        } else {
+            iv.clearColorFilter();
+        }
+    }
+
+    public static void tintLottieView(Object viewObj) {
+        if (!(viewObj instanceof ImageView) || !HerTokConfig.isAccentEnabled()) return;
+        ImageView iv = (ImageView) viewObj;
+        if (!ensureLottieReflection(iv.getClass().getClassLoader())) return;
+        if (sLottieBaseCls == null || !sLottieBaseCls.isInstance(iv)) return;
+        if (iv.getTag(TAG_LOTTIE_HOOKED) != null) return;
+        try {
+            String animName = null;
+            if (sLottieAnimNameField != null) {
+                Object raw = sLottieAnimNameField.get(iv);
+                if (raw instanceof String) animName = (String) raw;
+            }
+            String clsName = iv.getClass().getName();
+            boolean isFeedAction = "X.08uS".equals(clsName) || "X.08uT".equals(clsName);
+            boolean isNamedUi = animName != null && (animName.contains("follow")
+                    || animName.contains("like") || animName.contains("digg") || animName.contains("heart"));
+            if (!isFeedAction && !isNamedUi) return;
+
+            Object kp = sKeyPathCtor.newInstance((Object) new String[]{"**"});
+            sAddValueCallbackMethod.invoke(iv, kp, Integer.valueOf(1), sLottieCallbackProxy);
+            sAddValueCallbackMethod.invoke(iv, kp, Integer.valueOf(2), sLottieCallbackProxy);
+            iv.setTag(TAG_LOTTIE_HOOKED, Boolean.TRUE);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean ensureLottieReflection(ClassLoader cl) {
+        if (sLottieInitDone) return sAddValueCallbackMethod != null;
+        sLottieInitDone = true;
+        if (cl == null) cl = HerTokAccent.class.getClassLoader();
+        try {
+            Class<?> base = Class.forName("X.01e3", false, cl);
+            Class<?> kpCls = Class.forName("p8.e", false, cl);
+            Class<?> cbCls = Class.forName("X.01KD", false, cl);
+            Class<?> frameCls = Class.forName("X.01KA", false, cl);
+            Constructor<?> kpCtor = kpCls.getConstructor(String[].class);
+            Method addCb = base.getMethod("addValueCallback", kpCls, Object.class, cbCls);
+            Field animField = base.getDeclaredField("animationName");
+            animField.setAccessible(true);
+            Field fStart = frameCls.getField("LIZJ");
+            Field fEnd = frameCls.getField("LIZLLL");
+            Field fProg = frameCls.getField("LJFF");
+            Object proxy = Proxy.newProxyInstance(cl, new Class<?>[]{cbCls}, (p, m, args) -> {
+                if (m.getDeclaringClass() == Object.class) {
+                    String mn = m.getName();
+                    if ("hashCode".equals(mn)) return System.identityHashCode(p);
+                    if ("equals".equals(mn)) return Boolean.valueOf(args != null && args.length > 0 && p == args[0]);
+                    if ("toString".equals(mn)) return "HerTokLottieAccentCb";
+                }
+                if (args == null || args.length == 0 || args[0] == null) return null;
+                Object fi = args[0];
+                Object sObj = fStart.get(fi);
+                Object eObj = fEnd.get(fi);
+                if (!(sObj instanceof Integer) || !(eObj instanceof Integer)) return sObj;
+                int s = (Integer) sObj;
+                int e = (Integer) eObj;
+                int ms = remapColor(s);
+                int me = remapColor(e);
+                if (ms == s && me == e) {
+                    return lerpColor(s, e, fProg.getFloat(fi));
+                }
+                return lerpColor(ms, me, fProg.getFloat(fi));
+            });
+            sLottieBaseCls = base;
+            sKeyPathCtor = kpCtor;
+            sAddValueCallbackMethod = addCb;
+            sLottieAnimNameField = animField;
+            sFrameStartField = fStart;
+            sFrameEndField = fEnd;
+            sFrameProgField = fProg;
+            sLottieCallbackProxy = proxy;
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static int lerpColor(int s, int e, float t) {
+        if (s == e || t <= 0f) return s;
+        if (t >= 1f) return e;
+        int a = Math.round(Color.alpha(s) + (Color.alpha(e) - Color.alpha(s)) * t);
+        int r = Math.round(Color.red(s) + (Color.red(e) - Color.red(s)) * t);
+        int g = Math.round(Color.green(s) + (Color.green(e) - Color.green(s)) * t);
+        int b = Math.round(Color.blue(s) + (Color.blue(e) - Color.blue(s)) * t);
+        return Color.argb(a, r, g, b);
     }
 
     private static void tintTuxIconDrawable(Drawable d, int target) {

@@ -49,6 +49,7 @@ public final class HerTokFeedUI {
     private static final int TAG_DATE_BINDER = 0x48544442;
     private static final int TAG_RAIL_SLOT = 0x4854524C;
     private static final int TAG_FALLBACK_PILL = 0x48544650;
+    private static final int TAG_LAYOUT_HOOKED = 0x48544C48;
 
     private static volatile int sIdsResolvedForHash = 0;
     private static volatile int sIdPostTime = 0;
@@ -199,8 +200,8 @@ public final class HerTokFeedUI {
         syncDateVisuals(cell, meta);
 
         // Attach once per cell so layout passes refresh the label without any global PreDraw loop
-        if (cell.getTag(TAG_FALLBACK_PILL) == null) {
-            cell.setTag(TAG_FALLBACK_PILL, Boolean.TRUE);
+        if (cell.getTag(TAG_LAYOUT_HOOKED) == null) {
+            cell.setTag(TAG_LAYOUT_HOOKED, Boolean.TRUE);
             cell.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 Object tag = v.getTag(TAG_DATE_BINDER);
                 if (tag instanceof PostMeta) {
@@ -213,9 +214,9 @@ public final class HerTokFeedUI {
     private static void bindAuthorBadgeInCell(View cell, PostMeta meta) {
         if (cell == null || meta == null || meta.authorUid.isEmpty()) return;
         try {
-            View scope = cell;
+            View scope = locateFeedCellRoot(cell);
             if (sIdAuthorRow > 0) {
-                View row = locateViewByIdUpward(cell, sIdAuthorRow);
+                View row = locateViewByIdUpward(scope, sIdAuthorRow);
                 if (row != null) scope = row;
             }
             TextView titleTv = sIdTitle > 0 ? locateTextViewById(scope, sIdTitle) : null;
@@ -228,7 +229,9 @@ public final class HerTokFeedUI {
 
     private static void syncDateVisuals(View cell, PostMeta meta) {
         ensureFeedIds(cell.getContext());
-        TextView nativeSlot = locateNativeDateTextView(cell);
+        View scope = locateFeedCellRoot(cell);
+        TextView nativeSlot = locateNativeDateTextView(scope);
+        if (nativeSlot == null) nativeSlot = locateNativeDateTextView(cell);
         if (!HerTokConfig.isShowDates()) {
             if (nativeSlot != null && nativeSlot.getVisibility() == View.VISIBLE) {
                 CharSequence cur = nativeSlot.getText();
@@ -237,6 +240,7 @@ public final class HerTokFeedUI {
                     nativeSlot.setVisibility(View.GONE);
                 }
             }
+            hideFallbackPill(scope);
             hideFallbackPill(cell);
             return;
         }
@@ -249,7 +253,7 @@ public final class HerTokFeedUI {
             }
             boolean dotVisible = false;
             if (sIdAuthorDot > 0) {
-                View dot = locateViewByIdUpward(cell, sIdAuthorDot);
+                View dot = locateViewByIdUpward(scope, sIdAuthorDot);
                 dotVisible = dot != null && dot.getVisibility() == View.VISIBLE;
             }
             String wantText = dotVisible ? meta.shortLabel : ("· " + meta.shortLabel);
@@ -257,6 +261,7 @@ public final class HerTokFeedUI {
             if (cur == null || !wantText.equals(cur.toString())) {
                 nativeSlot.setText(wantText);
             }
+            nativeSlot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
             ViewGroup.LayoutParams lp = nativeSlot.getLayoutParams();
             if (lp != null && lp.width == 0) {
                 lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -270,28 +275,58 @@ public final class HerTokFeedUI {
             if (nativeSlot.getVisibility() != View.VISIBLE) nativeSlot.setVisibility(View.VISIBLE);
             if (Math.abs(nativeSlot.getAlpha() - 0.80f) > 0.02f) nativeSlot.setAlpha(0.80f);
             nativeSlot.setOnClickListener(v -> showPostDetailsDialog(v.getContext(), meta));
+            hideFallbackPill(scope);
             hideFallbackPill(cell);
         } else if (!commentsShown) {
-            ViewGroup targetContainer = locateFallbackContainer(cell);
-            if (targetContainer != null) {
+            ViewGroup targetContainer = locateFallbackContainer(scope);
+            if (targetContainer instanceof FrameLayout) {
                 mountCornerPill(targetContainer, meta);
             }
         }
     }
 
-    private static void hideFallbackPill(View cell) {
-        View p = cell.findViewWithTag(TAG_FALLBACK_PILL);
-        if (p instanceof TextView && p.getVisibility() != View.GONE) {
-            p.setVisibility(View.GONE);
+    private static View locateFeedCellRoot(View v) {
+        View cur = v;
+        for (int step = 0; cur != null && step < 10; step++) {
+            Object parent = cur.getParent();
+            if (!(parent instanceof View)) break;
+            String pName = parent.getClass().getName();
+            if (pName.contains("ViewPager") || pName.contains("RecyclerView")) break;
+            cur = (View) parent;
+            if (cur.findViewById(sIdPostTime) != null) {
+                // Stop once we have reached a container holding both desc/author rows (e.g. top_widget_container)
+                if (cur.getWidth() >= 800 && cur.getHeight() >= 400) break;
+            }
+        }
+        return cur != null ? cur : v;
+    }
+
+    private static void hideFallbackPill(View root) {
+        if (!(root instanceof ViewGroup)) return;
+        ViewGroup vg = (ViewGroup) root;
+        for (int i = vg.getChildCount() - 1; i >= 0; i--) {
+            View ch = vg.getChildAt(i);
+            if (ch instanceof TextView && Boolean.TRUE.equals(ch.getTag(TAG_FALLBACK_PILL))) {
+                vg.removeViewAt(i);
+            } else if (ch instanceof ViewGroup) {
+                hideFallbackPill(ch);
+            }
         }
     }
 
     private static ViewGroup locateFallbackContainer(View cell) {
-        if (sIdAuthorRow > 0) {
-            View row = locateViewByIdUpward(cell, sIdAuthorRow);
-            if (row instanceof ViewGroup) return (ViewGroup) row;
+        View cur = cell;
+        for (int i = 0; cur != null && i < 10; i++) {
+            if (cur instanceof FrameLayout && cur.getWidth() >= 600 && cur.getHeight() >= 250) {
+                return (ViewGroup) cur;
+            }
+            Object p = cur.getParent();
+            if (!(p instanceof View)) break;
+            String pn = p.getClass().getName();
+            if (pn.contains("ViewPager") || pn.contains("RecyclerView")) break;
+            cur = (View) p;
         }
-        return cell instanceof ViewGroup ? (ViewGroup) cell : null;
+        return cell instanceof FrameLayout ? (FrameLayout) cell : null;
     }
 
     private static void mountCornerPill(ViewGroup container, PostMeta meta) {

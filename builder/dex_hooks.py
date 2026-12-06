@@ -94,14 +94,18 @@ MODEL_TARGET_CLASSES = {
     "LX/07cD;": "avatar_shape",
     "Lcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/SettingsComposeRvmpFragment;": "settings_entry",
     "LX/0BAe;": "feed_double_tap",
+    "LX/1NGR;": "feed_double_tap",
+    "Lcom/ss/android/ugc/feed/platform/panel/digg/DiggPanelComponent;": "feed_double_tap",
     "LX/02xP;": "tux_color_resolver",
     "Lcom/bytedance/tux/drawable/TuxIconDrawable;": "tux_icon_drawable",
     "Lcom/bytedance/tux/tag/TuxTag;": "tux_tag_accent",
     "LX/08uT;": "digg_heart_drawable",
+    "LX/01e3;": "lottie_accent",
     "Lcom/ss/android/ugc/profile/business/ur/nickname/ProfileInfoNicknameProtocol;": "profile_nickname",
     "Lcom/ss/android/ugc/profile/business/ur/nickname/ProfileInfoOtherNicknameProtocol;": "profile_nickname",
     "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarNickNameProtocol;": "profile_nickname",
     "Lcom/ss/android/ugc/profile/business/ur/ProfileNavbarOtherNicknameProtocol;": "profile_nickname",
+    "Lcom/ss/android/ugc/profile/business/ur/platform/AccountUserNameProtocol;": "profile_nickname",
 }
 
 TARGET_FIELDS = {
@@ -545,6 +549,9 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
             counts["accent"] += n
         elif role == "digg_heart_drawable":
             patched, n = patch_digg_heart_drawable_smali(raw)
+            counts["accent"] += n
+        elif role == "lottie_accent":
+            patched, n = patch_lottie_accent_smali(raw)
             counts["accent"] += n
         elif role == "profile_nickname":
             patched, n = patch_profile_nickname_smali(raw)
@@ -1700,16 +1707,18 @@ def patch_author_date_smali(text: str) -> tuple[str, int]:
 
 
 def patch_feed_double_tap_smali(text: str) -> tuple[str, int]:
-    """Intercept left/right edge double-tap in LX/0BAe; before VideoViewCell likes the video."""
+    """Intercept left/right edge double-tap in feed gesture & digg listeners before liking."""
     lines = text.splitlines()
     out: list[str] = []
     i = 0
     hits = 0
-    sig = "onDoubleTap(Landroid/view/MotionEvent;)Z"
+    dt_sig = "onDoubleTap(Landroid/view/MotionEvent;)Z"
+    click_sig = "handleDoubleClick(Landroid/view/MotionEvent;)V"
     while i < len(lines):
         line = lines[i]
         out.append(line)
-        if line.startswith(".method ") and line.strip().endswith(sig):
+        s = line.strip()
+        if line.startswith(".method ") and s.endswith(dt_sig):
             body, i = _collect_method_body(lines, i + 1)
             if not any("->interceptFeedDoubleTap(" in b for b in body) and _read_register_count(body) <= 15:
                 hook = [
@@ -1719,6 +1728,21 @@ def patch_feed_double_tap_smali(text: str) -> tuple[str, int]:
                     "    const/4 v0, 0x1",
                     "    return v0",
                     "    :ht_dt_allow",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        elif line.startswith(".method ") and s.endswith(click_sig):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->interceptFeedDoubleTap(" in b for b in body) and _read_register_count(body) <= 15:
+                hook = [
+                    f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->interceptFeedDoubleTap(Landroid/view/MotionEvent;)Z",
+                    "    move-result v0",
+                    "    if-eqz v0, :ht_dc_allow",
+                    "    return-void",
+                    "    :ht_dc_allow",
                 ]
                 body = _insert_at_first_insn(body, hook)
                 hits += 1
@@ -1818,8 +1842,9 @@ def patch_tux_tag_accent_smali(text: str) -> tuple[str, int]:
 
 
 def patch_digg_heart_drawable_smali(text: str) -> tuple[str, int]:
-    """Tint the feed liked-heart drawable in LX/08uT;->LJII to match active Material You accent."""
-    return _inject_before_return(
+    """Tint liked heart drawable & Lottie DiggAnimationView states to match Material You accent."""
+    total = 0
+    out, n = _inject_before_return(
         text,
         method_sig="LJII(Landroid/content/Context;Lcom/ss/android/ugc/aweme/feed/model/Aweme;)Landroid/graphics/drawable/Drawable;",
         hook_fn=lambda reg, total_regs: (
@@ -1832,10 +1857,59 @@ def patch_digg_heart_drawable_smali(text: str) -> tuple[str, int]:
             else []
         ),
     )
+    total += n
+    out, n_bind = _inject_before_return(
+        out,
+        method_sig="LJFF(Lcom/ss/android/ugc/aweme/feed/model/Aweme;)V",
+        hook_fn=lambda _reg, total_regs: (
+            [
+                f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->syncDiggHeartAweme(Ljava/lang/Object;Ljava/lang/Object;)V",
+            ]
+            if total_regs <= 15
+            else []
+        ),
+    )
+    total += n_bind
+    for sig, flag in (
+        ("LJIIZILJ()V", "0x1"),
+        ("LJIJ(Lcom/ss/android/ugc/aweme/feed/model/Aweme;)V", "0x1"),
+        ("LJIILL()V", "0x0"),
+        ("LJIILLIIL(Lcom/ss/android/ugc/aweme/feed/model/Aweme;)V", "0x0"),
+    ):
+        out, n_s = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, total_regs, f=flag: (
+                [
+                    f"    const/4 v0, {f}",
+                    f"    invoke-static {{p0, v0}}, {HERTOK_HOOKS_DESC}->syncDiggHeartAccent(Ljava/lang/Object;Z)V",
+                ]
+                if total_regs <= 15
+                else []
+            ),
+        )
+        total += n_s
+    return out, total
+
+
+def patch_lottie_accent_smali(text: str) -> tuple[str, int]:
+    """Attach Material You accent color callbacks whenever a UI Lottie animation is bound."""
+    total = 0
+    out = text
+    for sig in ("setAnimation(Ljava/lang/String;)V", "setAnimation(I)V"):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->tintLottieView(Ljava/lang/Object;)V",
+            ],
+        )
+        total += n
+    return out, total
 
 
 def patch_profile_nickname_smali(text: str) -> tuple[str, int]:
-    """Bind UID & refresh HerTok badges/styles on Profile header and navbar nickname views."""
+    """Bind UID & refresh HerTok badges/styles on Profile header, username, and navbar views."""
     total = 0
     out = text
     for sig in (

@@ -938,36 +938,50 @@ public final class HerTokBadges {
         String uid = "";
         String handle = "";
         String nick = "";
-        try {
-            Method ljiij = protocol.getClass().getMethod("LJIJJ");
-            Object common = ljiij.invoke(protocol);
-            if (common != null) {
-                Object upi = invokeAny(common, "getUserProfileInfo");
-                if (upi != null) {
-                    uid = safeTrim(invokeStringGetter(upi, "getUid"));
-                    handle = safeTrim(invokeStringGetter(upi, "getUsername"));
-                    nick = safeTrim(stripMarkers(invokeStringGetter(upi, "getNickname")));
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        if (uid.isEmpty() && protocol.getClass().getName().contains("Other")) {
-            // Try current profile User if UserProfileInfo wasn't populated yet
+        for (String commonGetter : new String[]{"LJIJJ", "LJLI", "getCommonInfo"}) {
             try {
-                Field f = findFieldReflect(protocol.getClass(), "LLJL");
-                Object biz = f != null ? f.get(protocol) : null;
-                Object desc = biz != null ? invokeAny(biz, "getDescribe") : null;
-                if (desc != null && nick.isEmpty()) {
-                    nick = safeTrim(stripMarkers(invokeStringGetter(desc, "getText")));
+                Method m = protocol.getClass().getMethod(commonGetter);
+                Object common = m.invoke(protocol);
+                if (common != null) {
+                    Object upi = invokeAny(common, "getUserProfileInfo");
+                    if (upi != null) {
+                        String u = safeTrim(invokeStringGetter(upi, "getUid"));
+                        String h = safeTrim(invokeStringGetter(upi, "getUsername"));
+                        String n = safeTrim(stripMarkers(invokeStringGetter(upi, "getNickname")));
+                        if (!u.isEmpty()) uid = u;
+                        if (!h.isEmpty()) handle = h;
+                        if (!n.isEmpty()) nick = n;
+                        if (!uid.isEmpty()) break;
+                    }
                 }
             } catch (Throwable ignored) {
             }
+        }
+        try {
+            Field f = findFieldReflect(protocol.getClass(), "LLJL");
+            Object biz = f != null ? f.get(protocol) : null;
+            Object desc = biz != null ? invokeAny(biz, "getDescribe") : null;
+            if (desc != null && nick.isEmpty()) {
+                nick = safeTrim(stripMarkers(invokeStringGetter(desc, "getText")));
+            }
+        } catch (Throwable ignored) {
+        }
+        if (uid.isEmpty() && !protocol.getClass().getName().contains("Other")) {
+            AccountSnapshot me = resolveCurrentAccount();
+            if (me.uid != null && !me.uid.isEmpty()) uid = me.uid.trim();
+            if (handle.isEmpty() && me.handle != null) handle = me.handle.trim();
+            if (nick.isEmpty() && me.nickname != null) nick = safeTrim(stripMarkers(me.nickname));
+        }
+        if (uid.isEmpty() && !handle.isEmpty()) {
+            String key = handle.startsWith("@") ? handle.substring(1) : handle;
+            String mapped = HANDLE_TO_UID.get(key.toLowerCase(Locale.US));
+            if (mapped != null) uid = mapped;
         }
         return new Object[]{uid, handle, nick};
     }
 
     private static TextView findProfileNicknameTextView(Object protocol) {
-        for (String mName : new String[]{"LJLJJLL", "LJJLJLI", "LJLILLLLZI"}) {
+        for (String mName : new String[]{"LJLJJLL", "LJJLJLI", "LJLILLLLZI", "Kz", "LJIILL"}) {
             try {
                 Method m = protocol.getClass().getMethod(mName);
                 Object res = m.invoke(protocol);
@@ -985,8 +999,19 @@ public final class HerTokBadges {
         } catch (Throwable ignored) {
         }
         try {
-            Object container = protocol.getClass().getMethod("LJIILL").invoke(protocol);
-            if (container instanceof TextView) return (TextView) container;
+            Field oykField = findFieldReflect(protocol.getClass(), "LLLILZ");
+            Object oyk = oykField != null ? oykField.get(protocol) : null;
+            if (oyk != null) {
+                Field l2 = findFieldReflect(oyk.getClass(), "LIZIZ");
+                Object tv = l2 != null ? l2.get(oyk) : null;
+                if (tv instanceof TextView) return (TextView) tv;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Field viewField = findFieldReflect(protocol.getClass(), "LLJJJIL");
+            Object v = viewField != null ? viewField.get(protocol) : null;
+            if (v instanceof TextView) return (TextView) v;
         } catch (Throwable ignored) {
         }
         return null;

@@ -45,7 +45,7 @@ import org.json.JSONObject;
  * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "2.4.2";
+    public static final String CURRENT_VERSION = "2.4.3";
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
     private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
     private static final String FALLBACK_SITE = "https://herstore.pages.dev";

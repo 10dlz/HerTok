@@ -907,6 +907,7 @@ public final class HerTokHooks {
 
     public static void onPlayerResumed(Object playerController, String aid) {
         HerGlassEngine.onPlayerResumed(playerController, aid);
+        HerSpeedControl.onPlaying(playerController, aid);
     }
 
     public static void onPlayerPaused(Object playerController, String aid) {
@@ -1055,6 +1056,18 @@ public final class HerTokHooks {
 
     public static Drawable tintLikedHeartDrawable(Drawable drawable) {
         return HerTokAccent.tintLikedHeartDrawable(drawable);
+    }
+
+    public static void syncDiggHeartAccent(Object view, boolean liked) {
+        HerTokAccent.syncDiggHeartAccent(view, liked);
+    }
+
+    public static void syncDiggHeartAweme(Object view, Object aweme) {
+        HerTokAccent.syncDiggHeartAweme(view, aweme);
+    }
+
+    public static void tintLottieView(Object view) {
+        HerTokAccent.tintLottieView(view);
     }
 
     public static void bindProfileProtocol(Object protocol) {
