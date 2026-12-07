@@ -186,13 +186,6 @@ public final class HerTokConfig {
     public static final String KEY_CUR_NICK = "cur_nick";
     public static final String KEY_CUR_AVATAR = "cur_avatar";
 
-    // Easter Egg: Interactive Physics Cats Overlay
-    public static final String KEY_CATS_UNLOCKED = "easter_cats_unlocked";
-    public static final String KEY_CATS_ENABLED = "easter_cats_enabled";
-    public static final String KEY_CATS_ZERO_G = "easter_cats_zero_g";
-    public static final String KEY_CATS_COUNT = "easter_cats_count";
-    public static final String KEY_CATS_SIZE = "easter_cats_size";
-
     public static final String RTDB_BASE = "https://hermax-app-default-rtdb.europe-west1.firebasedatabase.app/hertok";
     public static final String DEFAULT_BADGE_SERVER = RTDB_BASE;
     public static final String DEFAULT_REGION_ISO = "nl";
@@ -410,12 +403,6 @@ public final class HerTokConfig {
     private static volatile String sCurHandle = "";
     private static volatile String sCurNick = "";
     private static volatile String sCurAvatar = "";
-
-    private static volatile boolean sCatsUnlocked = false;
-    private static volatile boolean sCatsEnabled = false;
-    private static volatile boolean sCatsZeroG = false;
-    private static volatile int sCatsCount = 3;
-    private static volatile int sCatsSize = 1;
 
     private HerTokConfig() {}
 
@@ -701,12 +688,6 @@ public final class HerTokConfig {
         sCurNick = nonNull(p.getString(KEY_CUR_NICK, ""));
         sCurAvatar = nonNull(p.getString(KEY_CUR_AVATAR, ""));
 
-        sCatsUnlocked = p.getBoolean(KEY_CATS_UNLOCKED, false);
-        sCatsEnabled = p.getBoolean(KEY_CATS_ENABLED, false);
-        sCatsZeroG = p.getBoolean(KEY_CATS_ZERO_G, false);
-        sCatsCount = Math.max(1, Math.min(8, p.getInt(KEY_CATS_COUNT, 3)));
-        sCatsSize = Math.max(0, Math.min(2, p.getInt(KEY_CATS_SIZE, 1)));
-
         freezeRegionOnce();
     }
 
@@ -859,9 +840,6 @@ public final class HerTokConfig {
         else if (KEY_STREAK_SCHED_JITTER.equals(key)) sStreakSchedJitter = value;
         else if (KEY_STREAK_SCHED_NOTIFY.equals(key)) sStreakSchedNotify = value;
         else if (KEY_PREFER_MAX_QUALITY.equals(key)) sPreferMaxQuality = value;
-        else if (KEY_CATS_UNLOCKED.equals(key)) sCatsUnlocked = value;
-        else if (KEY_CATS_ENABLED.equals(key)) sCatsEnabled = value;
-        else if (KEY_CATS_ZERO_G.equals(key)) sCatsZeroG = value;
 
         if (changed && requiresRestart(key)) sPendingRestart = true;
         notifyListeners();
@@ -894,8 +872,7 @@ public final class HerTokConfig {
         else if (KEY_STREAK_SCHED_DAYS.equals(key)) {
             int masked = value & 127;
             sStreakSchedDays = masked == 0 ? 127 : masked;
-        } else if (KEY_CATS_COUNT.equals(key)) sCatsCount = Math.max(1, Math.min(8, value));
-        else if (KEY_CATS_SIZE.equals(key)) sCatsSize = Math.max(0, Math.min(2, value));
+        }
         notifyListeners();
     }
 
@@ -1213,12 +1190,6 @@ public final class HerTokConfig {
     public static String getCurNick() { ensureInit(); return sCurNick; }
     public static String getCurAvatar() { ensureInit(); return sCurAvatar; }
 
-    public static boolean isCatsUnlocked() { ensureInit(); return sCatsUnlocked; }
-    public static boolean isCatsEnabled() { ensureInit(); return sCatsEnabled; }
-    public static boolean isCatsZeroG() { ensureInit(); return sCatsZeroG; }
-    public static int getCatsCount() { ensureInit(); return sCatsCount; }
-    public static int getCatsSize() { ensureInit(); return sCatsSize; }
-
     public static void addHiddenViewRule(String key, String label) {
         upsertViewRule(key, label, true, 100, 100, 0, 0);
     }
@@ -1383,11 +1354,6 @@ public final class HerTokConfig {
             data.put(KEY_PROF_FRAME_COLOR, sProfFrameColor);
             data.put(KEY_PROF_VIBE, sProfVibe);
             data.put(KEY_UNLOCK_CALLS_GROUPS, isUnlockCallsAndGroups());
-            data.put(KEY_CATS_UNLOCKED, sCatsUnlocked);
-            data.put(KEY_CATS_ENABLED, sCatsEnabled);
-            data.put(KEY_CATS_ZERO_G, sCatsZeroG);
-            data.put(KEY_CATS_COUNT, sCatsCount);
-            data.put(KEY_CATS_SIZE, sCatsSize);
             root.put("settings", data);
             return root.toString(2);
         } catch (Throwable t) {

@@ -128,44 +128,14 @@ public final class HerNavStyler {
         return sActiveDockVisible ? sActiveDockTopFromBottomPx : 0;
     }
 
-    public static int getActiveDockTopFromBottomPx(Activity act) {
-        return isMainHostInstance(act) ? getActiveDockTopFromBottomPx() : 0;
-    }
-
     public static boolean isDockCurrentlyVisible() {
         return sActiveDockVisible && sActiveDockTopFromBottomPx > 0;
-    }
-
-    public static boolean isDockCurrentlyVisible(Activity act) {
-        return isMainHostInstance(act) && isDockCurrentlyVisible();
-    }
-
-    public static boolean isMainHostInstance(Activity act) {
-        if (act == null) return false;
-        Activity main = sLastActivity.get();
-        return main == act && isMainHostActivity(act.getClass().getName());
-    }
-
-    public static int getActiveDockTopScreenY(Activity act) {
-        if (!isDockCurrentlyVisible(act)) return 0;
-        LiquidDockOverlay ov = sLastOverlay.get();
-        if (ov != null && ov.isShown() && ov.getHeight() > 0) {
-            int[] loc = new int[2];
-            ov.getLocationOnScreen(loc);
-            if (loc[1] > 0) return loc[1];
-        }
-        return 0;
     }
 
     public static boolean isOnVideoFeedTab() {
         LiquidDockOverlay ov = sLastOverlay.get();
         if (ov == null || !sActiveDockVisible) return true;
         return ov.activeKind == TAB_HOME || ov.activeKind == TAB_FRIENDS;
-    }
-
-    public static boolean isOnVideoFeedTab(Activity act) {
-        if (!isMainHostInstance(act)) return true;
-        return isOnVideoFeedTab();
     }
 
     public static void refreshActive() {

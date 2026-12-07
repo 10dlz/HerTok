@@ -50,7 +50,6 @@ public final class HerTokFeedUI {
     private static final int TAG_RAIL_SLOT = 0x4854524C;
     private static final int TAG_FALLBACK_PILL = 0x48544650;
     private static final int TAG_LAYOUT_HOOKED = 0x48544C48;
-    private static final int TAG_DATE_SLOT_HOOKED = 0x48544453;
 
     private static volatile int sIdsResolvedForHash = 0;
     private static volatile int sIdPostTime = 0;
@@ -231,7 +230,6 @@ public final class HerTokFeedUI {
     private static void syncDateVisuals(View cell, PostMeta meta) {
         ensureFeedIds(cell.getContext());
         View scope = locateFeedCellRoot(cell);
-        HerSeekBar.syncCellClearance(scope);
         TextView nativeSlot = locateNativeDateTextView(scope);
         if (nativeSlot == null) nativeSlot = locateNativeDateTextView(cell);
         if (!HerTokConfig.isShowDates()) {
@@ -259,10 +257,24 @@ public final class HerTokFeedUI {
                 dotVisible = dot != null && dot.getVisibility() == View.VISIBLE;
             }
             String wantText = dotVisible ? meta.shortLabel : ("· " + meta.shortLabel);
-            nativeSlot.setTag(TAG_DATE_BINDER, wantText);
-            applyDateSlotStyle(nativeSlot, wantText);
+            CharSequence cur = nativeSlot.getText();
+            if (cur == null || !wantText.equals(cur.toString())) {
+                nativeSlot.setText(wantText);
+            }
+            nativeSlot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            ViewGroup.LayoutParams lp = nativeSlot.getLayoutParams();
+            if (lp != null && lp.width == 0) {
+                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                if (lp instanceof android.widget.LinearLayout.LayoutParams) {
+                    ((android.widget.LinearLayout.LayoutParams) lp).weight = 0f;
+                }
+                nativeSlot.setLayoutParams(lp);
+            }
+            nativeSlot.setMinWidth(0);
+            nativeSlot.setMinimumWidth(0);
+            if (nativeSlot.getVisibility() != View.VISIBLE) nativeSlot.setVisibility(View.VISIBLE);
+            if (Math.abs(nativeSlot.getAlpha() - 0.80f) > 0.02f) nativeSlot.setAlpha(0.80f);
             nativeSlot.setOnClickListener(v -> showPostDetailsDialog(v.getContext(), meta));
-            ensureDateSlotGuard(nativeSlot);
             hideFallbackPill(scope);
             hideFallbackPill(cell);
         } else if (!commentsShown) {
@@ -273,83 +285,17 @@ public final class HerTokFeedUI {
         }
     }
 
-    private static void applyDateSlotStyle(TextView nativeSlot, String wantText) {
-        if (nativeSlot == null) return;
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            try {
-                nativeSlot.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
-            } catch (Throwable ignored) {
-            }
-        }
-        CharSequence cur = nativeSlot.getText();
-        if (cur == null || !wantText.equals(cur.toString())) {
-            nativeSlot.setText(wantText);
-        }
-        nativeSlot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        nativeSlot.setSingleLine(true);
-        nativeSlot.setMaxLines(1);
-        nativeSlot.setMaxWidth(Integer.MAX_VALUE);
-        nativeSlot.setIncludeFontPadding(false);
-        nativeSlot.setPadding(0, 0, 0, 0);
-        ViewGroup.LayoutParams lp = nativeSlot.getLayoutParams();
-        if (lp != null) {
-            boolean changed = false;
-            if (lp.width == 0) {
-                lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                changed = true;
-            }
-            if (lp instanceof android.widget.LinearLayout.LayoutParams) {
-                android.widget.LinearLayout.LayoutParams llp = (android.widget.LinearLayout.LayoutParams) lp;
-                if (llp.weight != 0f) { llp.weight = 0f; changed = true; }
-                if (llp.gravity != Gravity.CENTER_VERTICAL) { llp.gravity = Gravity.CENTER_VERTICAL; changed = true; }
-                if (llp.topMargin != 0) { llp.topMargin = 0; changed = true; }
-                if (llp.bottomMargin != 0) { llp.bottomMargin = 0; changed = true; }
-            }
-            if (changed) nativeSlot.setLayoutParams(lp);
-        }
-        nativeSlot.setMinWidth(0);
-        nativeSlot.setMinimumWidth(0);
-        if (nativeSlot.getVisibility() != View.VISIBLE) nativeSlot.setVisibility(View.VISIBLE);
-        if (Math.abs(nativeSlot.getAlpha() - 0.82f) > 0.02f) nativeSlot.setAlpha(0.82f);
-    }
-
-    private static void ensureDateSlotGuard(TextView nativeSlot) {
-        if (nativeSlot == null || nativeSlot.getTag(TAG_DATE_SLOT_HOOKED) != null) return;
-        nativeSlot.setTag(TAG_DATE_SLOT_HOOKED, Boolean.TRUE);
-        nativeSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (!HerTokConfig.isShowDates() || !(v instanceof TextView)) return;
-            Object tag = v.getTag(TAG_DATE_BINDER);
-            if (!(tag instanceof String) || ((String) tag).isEmpty()) return;
-            if (isCommentSheetVisible(v.getRootView())) return;
-            final TextView tv = (TextView) v;
-            final String want = (String) tag;
-            if (tv.getVisibility() != View.VISIBLE
-                    || tv.getMaxWidth() < Integer.MAX_VALUE / 2
-                    || (tv.getLayoutParams() instanceof android.widget.LinearLayout.LayoutParams
-                    && ((android.widget.LinearLayout.LayoutParams) tv.getLayoutParams()).gravity != Gravity.CENTER_VERTICAL)
-                    || !want.equals(String.valueOf(tv.getText()))) {
-                tv.post(() -> {
-                    if (HerTokConfig.isShowDates() && !isCommentSheetVisible(tv.getRootView())) {
-                        Object curTag = tv.getTag(TAG_DATE_BINDER);
-                        if (curTag instanceof String) applyDateSlotStyle(tv, (String) curTag);
-                    }
-                });
-            }
-        });
-    }
-
     private static View locateFeedCellRoot(View v) {
         View cur = v;
-        int minW = Math.round(v.getResources().getDisplayMetrics().widthPixels * 0.70f);
-        int minH = Math.round(v.getResources().getDisplayMetrics().heightPixels * 0.30f);
-        for (int step = 0; cur != null && step < 12; step++) {
+        for (int step = 0; cur != null && step < 10; step++) {
             Object parent = cur.getParent();
             if (!(parent instanceof View)) break;
             String pName = parent.getClass().getName();
             if (pName.contains("ViewPager") || pName.contains("RecyclerView")) break;
             cur = (View) parent;
-            if (cur.findViewById(sIdPostTime) != null && cur.getWidth() >= minW && cur.getHeight() >= minH) {
-                break;
+            if (cur.findViewById(sIdPostTime) != null) {
+                // Stop once we have reached a container holding both desc/author rows (e.g. top_widget_container)
+                if (cur.getWidth() >= 800 && cur.getHeight() >= 400) break;
             }
         }
         return cur != null ? cur : v;
@@ -408,22 +354,10 @@ public final class HerTokFeedUI {
                 FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.START);
                 lp.leftMargin = Math.round(12 * d);
-                Activity act = unwrapActivity(container.getContext());
-                int dockTop = HerNavStyler.getActiveDockTopFromBottomPx(act);
-                lp.bottomMargin = Math.max(Math.round(108 * d), dockTop + Math.round(46 * d));
+                lp.bottomMargin = Math.round(108 * d);
                 container.addView(pill, lp);
             } else {
                 container.addView(pill);
-            }
-        } else if (container instanceof FrameLayout && pill.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            float d = container.getResources().getDisplayMetrics().density;
-            Activity act = unwrapActivity(container.getContext());
-            int dockTop = HerNavStyler.getActiveDockTopFromBottomPx(act);
-            int wantBot = Math.max(Math.round(108 * d), dockTop + Math.round(46 * d));
-            FrameLayout.LayoutParams flp = (FrameLayout.LayoutParams) pill.getLayoutParams();
-            if (flp.bottomMargin != wantBot) {
-                flp.bottomMargin = wantBot;
-                pill.setLayoutParams(flp);
             }
         }
         String want = (container instanceof FrameLayout) ? meta.shortLabel : ("· " + meta.shortLabel);
@@ -454,14 +388,7 @@ public final class HerTokFeedUI {
     }
 
     private static TextView locateNativeDateTextView(View cell) {
-        if (sIdPostTime <= 0 || cell == null) return null;
-        if (sIdAuthorRow > 0) {
-            View row = locateViewByIdUpward(cell, sIdAuthorRow);
-            if (row != null) {
-                View hit = row.findViewById(sIdPostTime);
-                if (hit instanceof TextView) return (TextView) hit;
-            }
-        }
+        if (sIdPostTime <= 0) return null;
         return locateTextViewById(cell, sIdPostTime);
     }
 
