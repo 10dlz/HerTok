@@ -88,17 +88,20 @@ public final class HerTokEntryRow {
                 });
             }
 
-            // Segmented pill switcher: [ TikTok | <spark> Настройки HerTok ]
+            // Segmented pill switcher: [ TikTok | HerTok ]
             LinearLayout segPill = new LinearLayout(uiCtx);
             segPill.setOrientation(LinearLayout.HORIZONTAL);
             segPill.setGravity(Gravity.CENTER_VERTICAL);
-            segPill.setBackground(HerMaxShapes.pill(theme.surfaceElevated, 0, 0f));
-            int segPad = Math.round(4 * d);
+            float segRad = theme.isMinimal() ? 8 * d : (theme.isIosGlass() ? 11 * d : 999f);
+            int segBg = theme.isIosGlass() ? (theme.isDark ? 0xFF1C1C1E : 0xFFE5E5EA) : theme.surfaceElevated;
+            float segStroke = theme.isMinimal() ? Math.max(1f, 0.85f * d) : 0f;
+            segPill.setBackground(HerMaxShapes.rounded(segBg, theme.strokeSubtle, segStroke, segRad));
+            int segPad = Math.round((theme.isMaterialYou() ? 3.5f : 2.5f) * d);
             segPill.setPadding(segPad, segPad, segPad, segPad);
 
             TabItem tabTikTok = buildTabButton(uiCtx, "TikTok", 0, true, theme, d);
-            TabItem tabHerTok = buildTabButton(uiCtx, "Настройки HerTok",
-                    HerMaxShapes.GlyphDrawable.ICON_SPARK, false, theme, d);
+            TabItem tabHerTok = buildTabButton(uiCtx, "HerTok",
+                    HerMaxShapes.GlyphDrawable.ICON_TUNE, false, theme, d);
 
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                     0, Math.round(38 * d), 1f);
@@ -139,7 +142,10 @@ public final class HerTokEntryRow {
                 tabHeader.setBackgroundColor(t.bgCanvas);
                 headerDivider.setBackgroundColor(t.hairline);
                 hertokPane.setBackgroundColor(t.bgCanvas);
-                segPill.setBackground(HerMaxShapes.pill(t.surfaceElevated, 0, 0f));
+                float dynRad = t.isMinimal() ? 8 * d : (t.isIosGlass() ? 11 * d : 999f);
+                int dynBg = t.isIosGlass() ? (t.isDark ? 0xFF1C1C1E : 0xFFE5E5EA) : t.surfaceElevated;
+                float dynStroke = t.isMinimal() ? Math.max(1f, 0.85f * d) : 0f;
+                segPill.setBackground(HerMaxShapes.rounded(dynBg, t.strokeSubtle, dynStroke, dynRad));
                 styleTabButton(tabTikTok, !onHerTok[0], t);
                 styleTabButton(tabHerTok, onHerTok[0], t);
                 applyEmbeddedWindowBars(act, t);
@@ -233,13 +239,37 @@ public final class HerTokEntryRow {
     }
 
     private static void styleTabButton(TabItem item, boolean selected, HerTokTheme theme) {
-        int fg = selected ? theme.onPrimaryContainer : theme.textSecondary;
+        int fg = selected
+                ? (theme.isIosGlass() ? theme.textPrimary : theme.onPrimaryContainer)
+                : theme.textSecondary;
         item.label.setTextColor(fg);
         item.label.setTypeface(Typeface.create("sans-serif-medium", selected ? Typeface.BOLD : Typeface.NORMAL));
-        item.root.setBackground(selected ? HerMaxShapes.pill(theme.primaryContainer, 0, 0f) : null);
+        if (selected) {
+            float d = item.root.getResources().getDisplayMetrics().density;
+            float rad = theme.isMinimal() ? 6 * d : (theme.isIosGlass() ? 8.5f * d : 999f);
+            int selBg;
+            int selStroke = 0;
+            if (theme.isIosGlass()) {
+                selBg = theme.isDark ? 0xFF3A3A3C : 0xFFFFFFFF;
+                selStroke = theme.isDark ? 0x26FFFFFF : 0x12000000;
+            } else if (theme.isMinimal()) {
+                selBg = theme.primaryAccent;
+            } else {
+                selBg = theme.primaryContainer;
+            }
+            item.root.setBackground(HerMaxShapes.rounded(selBg, selStroke, Math.max(1f, 0.7f * d), rad));
+            if (theme.isMinimal()) {
+                item.label.setTextColor(theme.onPrimaryAccent);
+            }
+        } else {
+            item.root.setBackground(null);
+        }
         if (item.icon != null && item.iconType != 0) {
+            int icCol = selected
+                    ? (theme.isMinimal() ? theme.onPrimaryAccent : theme.primaryAccent)
+                    : theme.textSecondary;
             item.icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(
-                    item.iconType, selected ? theme.primaryAccent : theme.textSecondary));
+                    item.iconType, icCol, !theme.isMinimal() && selected));
         }
     }
 
@@ -291,7 +321,7 @@ public final class HerTokEntryRow {
         txtCol.addView(title);
 
         TextView sub = new TextView(activity);
-        sub.setText("Темы Material You, панель iPhone, огоньки и фильтры");
+        sub.setText("Лента, плеер, стили интерфейса и приватность");
         sub.setTextColor(theme.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         txtCol.addView(sub);

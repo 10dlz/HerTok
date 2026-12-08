@@ -92,9 +92,14 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/trill/download/configuration/AwemeVideoDownloadConfiguration;": "download_config",
     "Lcom/ss/android/ugc/trill/download/configuration/IMPrivateVideoDownloadConfiguration;": "download_config",
     "LX/07cD;": "avatar_shape",
+    "LX/0OUy;": "avatar_shape",
+    "LX/08mU;": "avatar_shape",
+    "LX/09BH;": "avatar_shape",
     "Lcom/ss/android/ugc/aweme/setting/ui/rvmpcompose/SettingsComposeRvmpFragment;": "settings_entry",
     "LX/0BAe;": "feed_double_tap",
     "LX/1NGR;": "feed_double_tap",
+    "LX/1IQd;": "feed_double_tap",
+    "LX/1IQf;": "feed_double_tap",
     "Lcom/ss/android/ugc/feed/platform/panel/digg/DiggPanelComponent;": "feed_double_tap",
     "LX/02xP;": "tux_color_resolver",
     "Lcom/bytedance/tux/drawable/TuxIconDrawable;": "tux_icon_drawable",
@@ -111,6 +116,8 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/im/saas/host/impl/feature/privacy/IMPrivacySettingsImpl;": "im_privacy_settings",
     "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUserBizInfo;": "im_user_biz_info",
     "LX/0IA4;": "im_conv_feature_proto",
+    "LX/090B;": "profile_post_api",
+    "LX/0PNY;": "profile_aweme_model",
 }
 
 TARGET_FIELDS = {
@@ -408,6 +415,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "settings_entry": 0,
         "double_tap_seek": 0,
         "unlock_calls_groups": 0,
+        "profile_feed_guard": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -577,6 +585,12 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "im_conv_feature_proto":
             patched, n = patch_im_conv_feature_proto_smali(raw)
             counts["unlock_calls_groups"] += n
+        elif role == "profile_post_api":
+            patched, n = patch_profile_post_api_smali(raw)
+            counts["profile_feed_guard"] += n
+        elif role == "profile_aweme_model":
+            patched, n = patch_profile_aweme_model_smali(raw)
+            counts["profile_feed_guard"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -818,10 +832,18 @@ def patch_feed_item_list_smali(text: str) -> tuple[str, int]:
     out, n1 = _inject_before_return(
         text,
         method_sig="getItems()Ljava/util/List;",
-        hook_fn=lambda reg, _regs: [
-            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->filterFeedItems(Ljava/util/List;)Ljava/util/List;",
-            f"    move-result-object {reg}",
-        ],
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->filterFeedItems("
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;Ljava/util/List;)Ljava/util/List;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else [
+                f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->filterFeedItems(Ljava/util/List;)Ljava/util/List;",
+                f"    move-result-object {reg}",
+            ]
+        ),
     )
     total += n1
 
@@ -834,11 +856,19 @@ def patch_feed_item_list_smali(text: str) -> tuple[str, int]:
         out_lines.append(line)
         if line.startswith(".method ") and line.strip().endswith(setter_sig):
             body, i = _collect_method_body(lines, i + 1)
-            if not any("->filterFeedAdsOnly(" in b for b in body):
-                hook = [
-                    f"    invoke-static/range {{p1 .. p1}}, {HERTOK_HOOKS_DESC}->filterFeedAdsOnly(Ljava/util/List;)Ljava/util/List;",
-                    "    move-result-object p1",
-                ]
+            reg_cnt = _read_register_count(body)
+            if not any("->filterFeed" in b for b in body):
+                if reg_cnt <= 16:
+                    hook = [
+                        f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->filterFeedSetItems("
+                        "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;Ljava/util/List;)Ljava/util/List;",
+                        "    move-result-object p1",
+                    ]
+                else:
+                    hook = [
+                        f"    invoke-static/range {{p1 .. p1}}, {HERTOK_HOOKS_DESC}->filterFeedAdsOnly(Ljava/util/List;)Ljava/util/List;",
+                        "    move-result-object p1",
+                    ]
                 body = _insert_at_first_insn(body, hook)
                 total += 1
             out_lines.extend(body)
@@ -847,6 +877,67 @@ def patch_feed_item_list_smali(text: str) -> tuple[str, int]:
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out_lines) + trailing, total
+
+
+_FEED_GET_ITEMS_RE = re.compile(
+    r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+"
+    r"Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;->getItems\(\)Ljava/util/List;\s*$"
+)
+
+
+def patch_profile_post_api_smali(text: str) -> tuple[str, int]:
+    """Tag every FeedItemList returned by Profile/Locate API client (LX/090B) so For-You filters skip it."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    ret_suffix = ")Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;"
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and line.strip().endswith(ret_suffix):
+            body, i = _collect_method_body(lines, i + 1)
+            if any("->markProfileFeedList(" in b for b in body):
+                out.extend(body)
+            else:
+                for b in body:
+                    rm = _RETURN_RE.match(b)
+                    if rm and (rm.group(3) or ""):
+                        reg = rm.group(3)
+                        out.append(
+                            f"    invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->markProfileFeedList("
+                            "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;)"
+                            "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;"
+                        )
+                        out.append(f"    move-result-object {reg}")
+                        hits += 1
+                    out.append(b)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_profile_aweme_model_smali(text: str) -> tuple[str, int]:
+    """Ensure LX/0PNY (Profile posts, Locate/JustWatched, Publish merge) always gets raw mutable backing lists."""
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for line in lines:
+        m = _FEED_GET_ITEMS_RE.match(line)
+        if m:
+            indent, rng, regs = m.groups()
+            suffix = rng or ""
+            out.append(
+                f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->getProfileFeedItems("
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;)Ljava/util/List;"
+            )
+            hits += 1
+        else:
+            out.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
 
 
 def patch_acl_common_share_smali(text: str) -> tuple[str, int]:
@@ -1813,8 +1904,15 @@ def patch_desc_date_smali(text: str) -> tuple[str, int]:
 def patch_author_date_smali(text: str) -> tuple[str, int]:
     total = 0
     out = text
+    out, n_vc = _inject_before_return(
+        out,
+        method_sig="onViewCreated(Landroid/view/View;)V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindAuthorDate(Ljava/lang/Object;)V",
+        ],
+    )
+    total += n_vc
     for sig in (
-        "onViewCreated(Landroid/view/View;)V",
         "a7(Ljava/lang/Object;)V",
         "s4(Ljava/lang/Object;)V",
         "T1(Ljava/lang/Object;)V",
@@ -1823,19 +1921,26 @@ def patch_author_date_smali(text: str) -> tuple[str, int]:
         out, n = _inject_before_return(
             out,
             method_sig=sig,
-            hook_fn=lambda _reg, _regs: [
-                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindAuthorDate(Ljava/lang/Object;)V",
-            ],
+            hook_fn=lambda _reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->bindAuthorDateItem(Ljava/lang/Object;Ljava/lang/Object;)V",
+                ]
+                if total_regs <= 16
+                else [
+                    f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->bindAuthorDate(Ljava/lang/Object;)V",
+                ]
+            ),
         )
         total += n
-    out, n_es = _inject_before_return(
-        out,
-        method_sig="es()V",
-        hook_fn=lambda _reg, _regs: [
-            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->keepPostTimeVisible(Ljava/lang/Object;)V",
-        ],
-    )
-    total += n_es
+    for vis_sig in ("es()V", "onViewAttached(Landroid/view/View;)V"):
+        out, n_es = _inject_before_return(
+            out,
+            method_sig=vis_sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->keepPostTimeVisible(Ljava/lang/Object;)V",
+            ],
+        )
+        total += n_es
     return out, total
 
 
@@ -2087,11 +2192,21 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
         if line.startswith(".method "):
             body, i = _collect_method_body(lines, i + 1)
             body_txt = "\n".join(body)
+            rc = _read_register_count(body)
             if (
                 "onHolderSelected: awemeId=" in body_txt
-                and "->bindPostDate(" not in body_txt
-                and _read_register_count(body) <= 16
+                and "->bindPostDate" not in body_txt
+                and rc <= 16
             ):
+                if "f4(ILcom/ss/android/ugc/aweme/feed/model/Aweme;)V" in line:
+                    body = _insert_at_first_insn(
+                        body,
+                        [
+                            f"    invoke-static {{p0, p2}}, {HERTOK_HOOKS_DESC}->bindPostDate("
+                            "Ljava/lang/Object;Ljava/lang/Object;)V"
+                        ],
+                    )
+                    hits += 1
                 am = aid_re.search(body_txt)
                 if am:
                     reg = am.group(1)
@@ -2100,10 +2215,16 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
                     inserted = False
                     for b in body:
                         if not inserted and if_re.match(b):
-                            patched_body.append(
-                                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->bindPostDate("
-                                "Ljava/lang/Object;Ljava/lang/Object;)V"
-                            )
+                            if "f4(ILcom/ss/android/ugc/aweme/feed/model/Aweme;)V" in line:
+                                patched_body.append(
+                                    f"    invoke-static {{p0, p2, {reg}}}, {HERTOK_HOOKS_DESC}->bindPostDatePair("
+                                    "Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"
+                                )
+                            else:
+                                patched_body.append(
+                                    f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->bindPostDate("
+                                    "Ljava/lang/Object;Ljava/lang/Object;)V"
+                                )
                             inserted = True
                             hits += 1
                         patched_body.append(b)
@@ -2112,8 +2233,25 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
             if i < len(lines):
                 out_lines.append(lines[i])
         i += 1
-    trailing = "\n" if text.endswith("\n") else ""
-    return "\n".join(out_lines) + trailing, hits
+    out_txt = "\n".join(out_lines) + ("\n" if text.endswith("\n") else "")
+    for sig in (
+        "T1(Ljava/lang/Object;)V",
+        "Kr(Lcom/ss/android/ugc/aweme/feed/model/VideoItemParams;)V",
+    ):
+        out_txt, n_bind = _inject_before_return(
+            out_txt,
+            method_sig=sig,
+            hook_fn=lambda _reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->bindAuthorDateItem("
+                    "Ljava/lang/Object;Ljava/lang/Object;)V"
+                ]
+                if total_regs <= 16
+                else None
+            ),
+        )
+        hits += n_bind
+    return out_txt, hits
 
 
 def patch_player_settings_smali(text: str) -> tuple[str, int]:
@@ -2208,7 +2346,7 @@ def patch_player_view_config_smali(text: str) -> tuple[str, int]:
 
 
 def patch_avatar_shape_smali(text: str) -> tuple[str, int]:
-    """Hook LX/07cD; (SmartCircleImageView) to render Material You Expressive avatar shapes."""
+    """Hook LX/07cD; avatars and LX/0OUy;, LX/08mU;, LX/09BH; Story/Live rings to match Material You shapes."""
     lines = text.splitlines()
     out_lines: list[str] = []
     i = 0
@@ -2216,6 +2354,10 @@ def patch_avatar_shape_smali(text: str) -> tuple[str, int]:
     draw_circle_re = re.compile(
         r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/graphics/Canvas;->"
         r"drawCircle\(FFFLandroid/graphics/Paint;\)V\s*$"
+    )
+    draw_arc_re = re.compile(
+        r"^(\s*)invoke-virtual(/range)?\s+\{([^}]+)\},\s+Landroid/graphics/Canvas;->"
+        r"drawArc\(Landroid/graphics/RectF;FFZLandroid/graphics/Paint;\)V\s*$"
     )
     round_field_re = re.compile(r"^(\s*)iput-boolean\s+([vp]\d+),\s+([vp]\d+),\s+LX/08Wi;->LIZIZ:Z\s*$")
     super_ondraw_re = re.compile(
@@ -2241,10 +2383,14 @@ def patch_avatar_shape_smali(text: str) -> tuple[str, int]:
             out_lines.extend(body)
             if i < len(lines):
                 out_lines.append(lines[i])
-        elif line.startswith(".method ") and s.endswith("LJIIIZ(Landroid/graphics/Canvas;)V"):
+        elif line.startswith(".method ") and (
+            s.endswith("LJIIIZ(Landroid/graphics/Canvas;)V")
+            or s.endswith("onDraw(Landroid/graphics/Canvas;)V")
+        ):
             body, i = _collect_method_body(lines, i + 1)
             if not any("->drawAvatarCircle(" in b for b in body):
                 nb = []
+                is_07cd = s.endswith("LJIIIZ(Landroid/graphics/Canvas;)V")
                 for b in body:
                     dm = draw_circle_re.match(b)
                     if dm:
@@ -2256,13 +2402,37 @@ def patch_avatar_shape_smali(text: str) -> tuple[str, int]:
                         )
                         hits += 1
                         continue
-                    sm = super_ondraw_re.match(b)
-                    if sm and _read_register_count(body) <= 15:
-                        indent = sm.group(1)
-                        nb.append(f"{indent}invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->clipAvatarCanvas(Landroid/view/View;Landroid/graphics/Canvas;)I")
-                        nb.append(f"{indent}move-result v0")
-                        nb.append(b)
-                        nb.append(f"{indent}invoke-static {{p1, v0}}, {HERTOK_HOOKS_DESC}->restoreAvatarCanvas(Landroid/graphics/Canvas;I)V")
+                    if is_07cd:
+                        sm = super_ondraw_re.match(b)
+                        if sm and _read_register_count(body) <= 15:
+                            indent = sm.group(1)
+                            nb.append(f"{indent}invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->clipAvatarCanvas(Landroid/view/View;Landroid/graphics/Canvas;)I")
+                            nb.append(f"{indent}move-result v0")
+                            nb.append(b)
+                            nb.append(f"{indent}invoke-static {{p1, v0}}, {HERTOK_HOOKS_DESC}->restoreAvatarCanvas(Landroid/graphics/Canvas;I)V")
+                            hits += 1
+                            continue
+                    nb.append(b)
+                body = nb
+            out_lines.extend(body)
+            if i < len(lines):
+                out_lines.append(lines[i])
+        elif line.startswith(".method ") and (
+            s.endswith("LJFF(Landroid/graphics/Canvas;)V")
+            or s.endswith("LIZJ(Landroid/graphics/Canvas;)V")
+        ):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->drawAvatarRingArc(" in b for b in body):
+                nb = []
+                for b in body:
+                    am = draw_arc_re.match(b)
+                    if am:
+                        indent, rng, regs = am.groups()
+                        suffix = rng or ""
+                        nb.append(
+                            f"{indent}invoke-static{suffix} {{{regs}}}, {HERTOK_HOOKS_DESC}->drawAvatarRingArc("
+                            "Landroid/graphics/Canvas;Landroid/graphics/RectF;FFZLandroid/graphics/Paint;)V"
+                        )
                         hits += 1
                         continue
                     nb.append(b)
@@ -2382,7 +2552,13 @@ def patch_field_reads_smali(text: str) -> tuple[str, int]:
             continue
         indent, dst_reg, obj_reg, owner, field_name, field_type = m.groups()
         if owner == "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;" and field_name == "items":
-            out.append(f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->rawFeedItems(Ljava/util/List;)Ljava/util/List;")
+            if dst_reg != obj_reg:
+                out.append(
+                    f"{indent}invoke-static {{{obj_reg}, {dst_reg}}}, {HERTOK_HOOKS_DESC}->rawFeedItems("
+                    "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;Ljava/util/List;)Ljava/util/List;"
+                )
+            else:
+                out.append(f"{indent}invoke-static {{{dst_reg}}}, {HERTOK_HOOKS_DESC}->rawFeedItems(Ljava/util/List;)Ljava/util/List;")
             out.append(f"{indent}move-result-object {dst_reg}")
             hits += 1
         elif owner == "Lcom/ss/android/ugc/aweme/search/pages/result/topsearch/core/model/SearchMixFeedList;" and field_name == "mItems":

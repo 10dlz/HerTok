@@ -53,6 +53,7 @@ public final class HerMaxSwitch extends View {
 
     public void setTheme(HerTokTheme theme) {
         this.theme = theme;
+        requestLayout();
         invalidate();
     }
 
@@ -95,7 +96,13 @@ public final class HerMaxSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(HerMaxShapes.dp(getContext(), 52), HerMaxShapes.dp(getContext(), 32));
+        if (theme != null && theme.isIosGlass()) {
+            setMeasuredDimension(HerMaxShapes.dp(getContext(), 51), HerMaxShapes.dp(getContext(), 31));
+        } else if (theme != null && theme.isMinimal()) {
+            setMeasuredDimension(HerMaxShapes.dp(getContext(), 44), HerMaxShapes.dp(getContext(), 24));
+        } else {
+            setMeasuredDimension(HerMaxShapes.dp(getContext(), 52), HerMaxShapes.dp(getContext(), 32));
+        }
     }
 
     @Override
@@ -106,6 +113,57 @@ public final class HerMaxSwitch extends View {
         trackRect.set(pad, pad, w - pad, h - pad);
         float radius = trackRect.height() * 0.5f;
 
+        if (theme != null && theme.isIosGlass()) {
+            int trackOff = theme.isDark ? 0xFF39393D : 0xFFE9E9EA;
+            boolean customTint = HerTokConfig.getCustomAccentRgb() != 0
+                    || (!"system".equals(theme.id) && !"pixel".equals(theme.id) && !"mono".equals(theme.id));
+            int trackOn = customTint ? theme.primaryAccent : 0xFF34C759;
+            trackPaint.setColor(blendColor(trackOff, trackOn, progress));
+            canvas.drawRoundRect(trackRect, radius, radius, trackPaint);
+
+            float inset = HerMaxShapes.dpf(getContext(), 2.0f);
+            float r = (trackRect.height() * 0.5f) - inset;
+            float startX = trackRect.left + inset + r;
+            float endX = trackRect.right - inset - r;
+            float cx = startX + (endX - startX) * progress;
+            float cy = h * 0.5f;
+            float stretch = (float) Math.sin(progress * Math.PI) * HerMaxShapes.dpf(getContext(), 2.8f);
+
+            thumbPaint.setColor(0x28000000);
+            canvas.drawRoundRect(new RectF(cx - r - stretch, cy - r + HerMaxShapes.dpf(getContext(), 1.0f),
+                    cx + r + stretch, cy + r + HerMaxShapes.dpf(getContext(), 1.2f)), r, r, thumbPaint);
+            thumbPaint.setColor(0xFFFFFFFF);
+            canvas.drawRoundRect(new RectF(cx - r - stretch, cy - r, cx + r + stretch, cy + r), r, r, thumbPaint);
+            return;
+        }
+
+        if (theme != null && theme.isMinimal()) {
+            int trackOff = theme.bgCanvas;
+            int trackOn = theme.primaryAccent;
+            trackPaint.setColor(blendColor(trackOff, trackOn, progress));
+            canvas.drawRoundRect(trackRect, radius, radius, trackPaint);
+
+            if (progress < 0.99f) {
+                borderPaint.setStrokeWidth(HerMaxShapes.dpf(getContext(), 1.2f));
+                int offStroke = theme.isDark ? 0x52FFFFFF : 0x3D000000;
+                borderPaint.setColor(blendColor(offStroke, 0x00000000, progress));
+                canvas.drawRoundRect(trackRect, radius, radius, borderPaint);
+            }
+
+            float inset = HerMaxShapes.dpf(getContext(), 3.2f);
+            float r = (trackRect.height() * 0.5f) - inset;
+            float startX = trackRect.left + inset + r;
+            float endX = trackRect.right - inset - r;
+            float cx = startX + (endX - startX) * progress;
+            float cy = h * 0.5f;
+            int thumbOff = theme.isDark ? 0xFFD4D7E0 : 0xFF525866;
+            int thumbOn = theme.onPrimaryAccent;
+            thumbPaint.setColor(blendColor(thumbOff, thumbOn, progress));
+            canvas.drawCircle(cx, cy, r, thumbPaint);
+            return;
+        }
+
+        borderPaint.setStrokeWidth(HerMaxShapes.dpf(getContext(), 1.8f));
         int trackOff = theme.surfaceElevated;
         int trackOn = theme.primaryAccent;
         trackPaint.setColor(blendColor(trackOff, trackOn, progress));

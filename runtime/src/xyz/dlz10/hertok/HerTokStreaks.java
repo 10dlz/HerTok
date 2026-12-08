@@ -75,8 +75,9 @@ public final class HerTokStreaks {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
-    private static final ExecutorService IMG_EXEC = Executors.newFixedThreadPool(2);
-    private static final LruCache<String, Bitmap> STICKER_BMP_CACHE = new LruCache<>(32);
+    private static final ExecutorService IMG_EXEC = Executors.newFixedThreadPool(6);
+    private static final ExecutorService PREVIEW_EXEC = Executors.newSingleThreadExecutor();
+    private static final LruCache<String, Bitmap> STICKER_BMP_CACHE = new LruCache<>(64);
     private static volatile boolean sLoaded = false;
     private static volatile long sLastAutoCheckMs = 0L;
     private static volatile long sLastRemindToastMs = 0L;
@@ -1826,8 +1827,18 @@ public final class HerTokStreaks {
 
             root = new LinearLayout(ctx);
             root.setOrientation(LinearLayout.VERTICAL);
-            root.setBackground(HerMaxShapes.herStoreHeroDrawable(
-                    ctx, theme.surfaceCard, theme.primaryAccent, theme.secondaryContainer, theme.strokeSubtle, 26 * d));
+            float cardRad = HerMaxShapes.styleCardRadiusPx(theme, d);
+            if (theme.isIosGlass()) {
+                root.setBackground(HerMaxShapes.iosGlassCorners(
+                        theme.surfaceCard, theme.strokeSubtle, theme.isDark, d,
+                        cardRad, cardRad, cardRad, cardRad));
+            } else if (theme.isMinimal()) {
+                root.setBackground(HerMaxShapes.rounded(
+                        theme.surfaceCard, theme.strokeSubtle, Math.max(1f, 0.9f * d), cardRad));
+            } else {
+                root.setBackground(HerMaxShapes.herStoreHeroDrawable(
+                        ctx, theme.surfaceCard, theme.primaryAccent, theme.secondaryContainer, theme.strokeSubtle, cardRad));
+            }
             root.setPadding((int) (16 * d), (int) (14 * d), (int) (16 * d), (int) (16 * d));
 
             // Header: dlz10.xyz avatar + name + online dot + streak badge
@@ -1904,8 +1915,12 @@ public final class HerTokStreaks {
             inRow.setGravity(Gravity.START | Gravity.BOTTOM);
             LinearLayout inBubble = new LinearLayout(ctx);
             inBubble.setOrientation(LinearLayout.VERTICAL);
-            inBubble.setBackground(HerMaxShapes.corners(theme.surfaceElevated, 0, 0f,
-                    18 * d, 18 * d, 18 * d, 5 * d));
+            float bRad = theme.isMinimal() ? 10 * d : 18 * d;
+            float bTail = theme.isMinimal() ? 4 * d : 5 * d;
+            inBubble.setBackground(HerMaxShapes.corners(theme.surfaceElevated,
+                    theme.isMinimal() ? theme.strokeSubtle : 0,
+                    theme.isMinimal() ? Math.max(1f, 0.7f * d) : 0f,
+                    bRad, bRad, bRad, bTail));
             inBubble.setPadding((int) (14 * d), (int) (9 * d), (int) (14 * d), (int) (9 * d));
 
             TextView inSender = new TextView(ctx);
@@ -1933,8 +1948,12 @@ public final class HerTokStreaks {
             outLp.topMargin = (int) (10 * d);
 
             FrameLayout stickerFrame = new FrameLayout(ctx);
-            stickerFrame.setBackground(HerMaxShapes.corners(theme.primaryContainer, 0, 0f,
-                    20 * d, 20 * d, 6 * d, 20 * d));
+            float sRad = theme.isMinimal() ? 11 * d : 20 * d;
+            float sTail = theme.isMinimal() ? 4 * d : 6 * d;
+            stickerFrame.setBackground(HerMaxShapes.corners(theme.primaryContainer,
+                    theme.isMinimal() ? theme.strokeSubtle : 0,
+                    theme.isMinimal() ? Math.max(1f, 0.7f * d) : 0f,
+                    sRad, sRad, sTail, sRad));
             stickerFrame.setPadding((int) (10 * d), (int) (10 * d), (int) (10 * d), (int) (10 * d));
 
             stickerImg = new ImageView(ctx);
@@ -1953,7 +1972,9 @@ public final class HerTokStreaks {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             fbLp.gravity = Gravity.CENTER;
             stickerFrame.addView(stickerFallback, fbLp);
-            outRow.addView(stickerFrame);
+            LinearLayout.LayoutParams sfLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            outRow.addView(stickerFrame, sfLp);
 
             stickerCaption = new TextView(ctx);
             stickerCaption.setTextColor(theme.textSecondary);
@@ -1963,6 +1984,11 @@ public final class HerTokStreaks {
 
             root.addView(outRow, outLp);
             update(getSelectedSticker(), false);
+            HerMotion.touch(root);
+            root.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                update(getSelectedSticker(), true);
+            });
         }
 
         public void update(UserSticker sticker, boolean animate) {
@@ -1973,9 +1999,8 @@ public final class HerTokStreaks {
                     : "";
             if (useSticker && sticker != null) {
                 if (!sticker.thumbUrls.isEmpty()) {
-                    stickerImg.setVisibility(View.VISIBLE);
-                    stickerFallback.setVisibility(View.GONE);
-                    loadBitmapInto(sticker.thumbUrls, stickerImg, stickerFallback, sticker.title);
+                    loadBitmapInto(sticker.thumbUrls, stickerImg, stickerFallback,
+                            sticker.title.isEmpty() ? "Стикер" : sticker.title, true);
                 } else {
                     stickerImg.setVisibility(View.GONE);
                     stickerFallback.setVisibility(View.VISIBLE);
@@ -2018,6 +2043,11 @@ public final class HerTokStreaks {
     }
 
     public static void loadBitmapInto(List<String> urls, ImageView iv, TextView fallbackView, String fallbackText) {
+        loadBitmapInto(urls, iv, fallbackView, fallbackText, false);
+    }
+
+    public static void loadBitmapInto(
+            List<String> urls, ImageView iv, TextView fallbackView, String fallbackText, boolean highPriority) {
         if (urls == null || urls.isEmpty() || iv == null) return;
         String cacheKey = urls.get(0);
         if (cacheKey == null || cacheKey.isEmpty()) return;
@@ -2028,14 +2058,21 @@ public final class HerTokStreaks {
             if (fallbackView != null) fallbackView.setVisibility(View.GONE);
             return;
         }
+        if (fallbackView != null) {
+            fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : "Стикер");
+            fallbackView.setVisibility(View.VISIBLE);
+            iv.setVisibility(View.INVISIBLE);
+        }
         iv.setTag(cacheKey);
         final List<String> candidates = new ArrayList<>(urls);
-        IMG_EXEC.execute(() -> {
+        ExecutorService exec = highPriority ? PREVIEW_EXEC : IMG_EXEC;
+        exec.execute(() -> {
             Bitmap bmp = null;
             for (String u : candidates) {
                 if (u == null || !u.startsWith("http")) continue;
                 bmp = fetchBitmap(u);
-                if (bmp != null) break;
+                if (bmp != null && !bmp.isRecycled() && bmp.getWidth() > 2 && bmp.getHeight() > 2) break;
+                bmp = null;
             }
             if (bmp != null) {
                 STICKER_BMP_CACHE.put(cacheKey, bmp);

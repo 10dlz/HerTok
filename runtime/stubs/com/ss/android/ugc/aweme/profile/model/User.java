@@ -12,6 +12,7 @@ public class User {
     public boolean isPreventDownload() { return false; }
     public String getNickname() { return nickname; }
     public String getUid() { return null; }
+    public String getSecUid() { return null; }
     public String getUniqueId() { return null; }
     public UrlModel getAvatarLarger() { return null; }
     public UrlModel getAvatar300() { return null; }

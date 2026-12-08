@@ -191,6 +191,8 @@ public final class HerTokFlags {
     }
 
     public static boolean isGlassVideoCaptureActive() {
+        if (HerTokConfig.isWeakPhoneMode()) return false;
+        if (HerTokConfig.isAmbientGlow()) return true;
         if (!HerTokConfig.isLiveGlass()) return false;
         String mode = HerTokConfig.getDesignMode();
         return "glass".equalsIgnoreCase(mode) || "fluent".equalsIgnoreCase(mode) || HerTokConfig.isNavGlass();

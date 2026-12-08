@@ -124,18 +124,75 @@ public final class HerNavStyler {
         MAIN.postDelayed(() -> applyToActivity(activity), 1300L);
     }
 
+    private static volatile long sFriendsEnteredMs = 0L;
+    private static volatile int sLastReportedKind = TAB_HOME;
+
     public static int getActiveDockTopFromBottomPx() {
         return sActiveDockVisible ? sActiveDockTopFromBottomPx : 0;
+    }
+
+    public static int getActiveDockTopFromBottomPx(Activity act) {
+        return isMainHostInstance(act) ? getActiveDockTopFromBottomPx() : 0;
     }
 
     public static boolean isDockCurrentlyVisible() {
         return sActiveDockVisible && sActiveDockTopFromBottomPx > 0;
     }
 
+    public static boolean isDockCurrentlyVisible(Activity act) {
+        return isMainHostInstance(act) && isDockCurrentlyVisible();
+    }
+
+    public static boolean isMainHostInstance(Activity act) {
+        if (act == null) return false;
+        Activity main = sLastActivity.get();
+        return main == act && isMainHostActivity(act.getClass().getName());
+    }
+
+    public static int getActiveDockTopScreenY(Activity act) {
+        if (!isDockCurrentlyVisible(act)) return 0;
+        LiquidDockOverlay ov = sLastOverlay.get();
+        if (ov != null && ov.isShown() && ov.getHeight() > 0) {
+            int[] loc = new int[2];
+            ov.getLocationOnScreen(loc);
+            if (loc[1] > 0) return loc[1];
+        }
+        return 0;
+    }
+
     public static boolean isOnVideoFeedTab() {
         LiquidDockOverlay ov = sLastOverlay.get();
         if (ov == null || !sActiveDockVisible) return true;
         return ov.activeKind == TAB_HOME || ov.activeKind == TAB_FRIENDS;
+    }
+
+    public static boolean isOnVideoFeedTab(Activity act) {
+        if (!isMainHostInstance(act)) return true;
+        return isOnVideoFeedTab();
+    }
+
+    public static boolean isFriendsTabActive() {
+        LiquidDockOverlay ov = sLastOverlay.get();
+        return ov != null && sActiveDockVisible && ov.activeKind == TAB_FRIENDS;
+    }
+
+    public static boolean isFriendsTabActive(Activity act) {
+        return isMainHostInstance(act) && isFriendsTabActive();
+    }
+
+    public static long getFriendsEnteredMs() {
+        return sFriendsEnteredMs;
+    }
+
+    static void notifyActiveKind(int kind) {
+        int prev = sLastReportedKind;
+        sLastReportedKind = kind;
+        if (kind == TAB_FRIENDS && prev != TAB_FRIENDS) {
+            sFriendsEnteredMs = SystemClock.uptimeMillis();
+            HerSeekBar.onFriendsTabEntered();
+        } else if (kind == TAB_HOME && prev == TAB_FRIENDS) {
+            HerSeekBar.onHomeTabReturned();
+        }
     }
 
     public static void refreshActive() {
@@ -341,7 +398,7 @@ public final class HerNavStyler {
         }
 
         // Preserve original margins & height once, then float cleanly above gesture bar
-        int sidePx = "md3".equals(mode) ? Math.round(12 * d) : Math.round(16 * d);
+        int sidePx = "md3".equals(mode) ? Math.round(12 * d) : ("minimal".equals(mode) ? Math.round(10 * d) : Math.round(16 * d));
         int origBottom = 0;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
@@ -451,7 +508,7 @@ public final class HerNavStyler {
 
     private static ViewGroup.LayoutParams buildOverlayLayoutParams(
             ViewGroup host, ViewGroup bar, int dockHeightPx, String mode, float d) {
-        int sidePx = "md3".equals(mode) ? Math.round(12 * d) : Math.round(16 * d);
+        int sidePx = "md3".equals(mode) ? Math.round(12 * d) : ("minimal".equals(mode) ? Math.round(10 * d) : Math.round(16 * d));
         int botPx = Math.round(10 * d);
         ViewGroup.LayoutParams blp = bar.getLayoutParams();
         if (blp instanceof ViewGroup.MarginLayoutParams) {
@@ -465,6 +522,15 @@ public final class HerNavStyler {
             flp.bottomMargin = botPx;
             return flp;
         }
+        if (host instanceof android.widget.RelativeLayout) {
+            android.widget.RelativeLayout.LayoutParams rlp = new android.widget.RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx);
+            rlp.addRule(android.widget.RelativeLayout.ALIGN_PARENT_BOTTOM);
+            rlp.leftMargin = sidePx;
+            rlp.rightMargin = sidePx;
+            rlp.bottomMargin = botPx;
+            return rlp;
+        }
         ViewGroup.MarginLayoutParams mlp = new ViewGroup.MarginLayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dockHeightPx);
         mlp.leftMargin = sidePx;
@@ -476,7 +542,8 @@ public final class HerNavStyler {
     public static String normalizeMode(String raw) {
         if (raw == null || raw.isEmpty() || "glass".equalsIgnoreCase(raw)) return "ios_glass";
         if ("ios_split".equalsIgnoreCase(raw)) return "ios_split";
-        if ("md3".equalsIgnoreCase(raw)) return "md3";
+        if ("md3".equalsIgnoreCase(raw) || "material_you".equalsIgnoreCase(raw)) return "md3";
+        if ("minimal".equalsIgnoreCase(raw)) return "minimal";
         if ("compact".equalsIgnoreCase(raw)) return "compact";
         return "ios_glass";
     }
@@ -793,6 +860,7 @@ public final class HerNavStyler {
         private float createPressScale = 1f;
         private boolean fingerDown = false;
         private boolean dragging = false;
+        private boolean downOnSplitPlus = false;
         private float downX = 0f;
         private float downY = 0f;
         private long lastFrameMs = 0L;
@@ -936,7 +1004,8 @@ public final class HerNavStyler {
                 return;
             }
             if (shouldShow && bar != null) {
-                float ty = bar.getTranslationY();
+                int dy = (bar.getHeight() > 0 && getHeight() > 0) ? (bar.getTop() - getTop()) : 0;
+                float ty = bar.getTranslationY() + dy;
                 if (Math.abs(getTranslationY() - ty) > 0.5f) setTranslationY(ty);
                 float a = bar.getAlpha();
                 if (Math.abs(getAlpha() - a) > 0.02f) setAlpha(a);
@@ -982,7 +1051,8 @@ public final class HerNavStyler {
                     }
                 }
                 if (shouldShow) {
-                    float ty = bar.getTranslationY();
+                    int dy = (bar.getHeight() > 0 && getHeight() > 0) ? (bar.getTop() - getTop()) : 0;
+                    float ty = bar.getTranslationY() + dy;
                     if (Math.abs(getTranslationY() - ty) > 0.5f) setTranslationY(ty);
                     float a = bar.getAlpha();
                     if (Math.abs(getAlpha() - a) > 0.02f) setAlpha(a);
@@ -1016,6 +1086,7 @@ public final class HerNavStyler {
             long now = SystemClock.uptimeMillis();
             if (pendingKind >= 0 && now < pendingUntilMs) {
                 activeKind = pendingKind;
+                notifyActiveKind(activeKind);
                 if (badgeChanged) invalidate();
                 return;
             }
@@ -1023,6 +1094,7 @@ public final class HerNavStyler {
             for (TabSlot s : slots) {
                 if (s.kind == TAB_CREATE || s.nativeView == null) continue;
                 if (isNativeTabSelected(s.nativeView)) {
+                    notifyActiveKind(s.kind);
                     if (activeKind != s.kind || badgeChanged) {
                         activeKind = s.kind;
                         invalidate();
@@ -1077,6 +1149,14 @@ public final class HerNavStyler {
             return processDockTouch(ev.getActionMasked(), x, y);
         }
 
+        private boolean isInSplitPlusZone(float x, float y, float slop) {
+            return !splitPlusRect.isEmpty()
+                    && x >= splitPlusRect.left - slop
+                    && x <= splitPlusRect.right + slop
+                    && y >= splitPlusRect.top - slop
+                    && y <= splitPlusRect.bottom + slop;
+        }
+
         private boolean processDockTouch(int action, float x, float y) {
             String mode = normalizeMode(HerTokConfig.getDesignMode());
             List<TabSlot> pillSlots = getMainPillSlots(mode);
@@ -1089,10 +1169,15 @@ public final class HerNavStyler {
                     downY = y;
                     fingerDown = true;
                     dragging = false;
+                    downOnSplitPlus = false;
                     lastHoverIndex = -1;
-                    if (splitPlus != null && splitPlusRect.contains(x, y)) {
+                    if (splitPlus != null && isInSplitPlusZone(x, y, 6f * d)) {
+                        downOnSplitPlus = true;
                         createPressScale = 0.88f;
                         invalidate();
+                        return true;
+                    }
+                    if (splitPlus != null && x > mainPillRect.right + 4f * d) {
                         return true;
                     }
                     int downIdx = findPillIndexAt(x, pillSlots.size());
@@ -1110,7 +1195,15 @@ public final class HerNavStyler {
 
                 case MotionEvent.ACTION_MOVE:
                     if (!fingerDown) return false;
-                    if (Math.abs(x - downX) > 7f * d) dragging = true;
+                    if (downOnSplitPlus) {
+                        float wantScale = isInSplitPlusZone(x, y, 16f * d) ? 0.88f : 1.0f;
+                        if (Math.abs(createPressScale - wantScale) > 0.01f) {
+                            createPressScale = wantScale;
+                            invalidate();
+                        }
+                        return true;
+                    }
+                    if (Math.abs(x - downX) > 10f * d) dragging = true;
                     if (dragging && mainPillRect.width() > 0f && !pillSlots.isEmpty()) {
                         int idx = findPillIndexAt(x, pillSlots.size());
                         if (idx >= 0 && idx < pillSlots.size()) {
@@ -1134,8 +1227,22 @@ public final class HerNavStyler {
                 case MotionEvent.ACTION_UP:
                     fingerDown = false;
                     createPressScale = 1f;
-                    if (splitPlus != null && splitPlusRect.contains(x, y) && !dragging) {
-                        triggerSlot(splitPlus);
+                    if (downOnSplitPlus) {
+                        downOnSplitPlus = false;
+                        if (splitPlus != null && isInSplitPlusZone(x, y, 16f * d)) {
+                            triggerSlot(splitPlus);
+                        }
+                        dragging = false;
+                        invalidate();
+                        return true;
+                    }
+                    if (splitPlus != null && !dragging && x > mainPillRect.right + 4f * d) {
+                        if (isInSplitPlusZone(x, y, 8f * d)) {
+                            triggerSlot(splitPlus);
+                        } else {
+                            snapTargetToActive(pillSlots);
+                        }
+                        dragging = false;
                         invalidate();
                         return true;
                     }
@@ -1158,6 +1265,7 @@ public final class HerNavStyler {
                 case MotionEvent.ACTION_CANCEL:
                     fingerDown = false;
                     dragging = false;
+                    downOnSplitPlus = false;
                     createPressScale = 1f;
                     snapTargetToActive(pillSlots);
                     invalidate();
@@ -1173,6 +1281,7 @@ public final class HerNavStyler {
             }
             if (slot.kind != TAB_CREATE) {
                 activeKind = slot.kind;
+                notifyActiveKind(slot.kind);
                 if (previewMode) {
                     previewActiveKind = slot.kind;
                 } else {
@@ -1306,11 +1415,14 @@ public final class HerNavStyler {
 
             boolean lightBg = isLightSurfaceContext();
             boolean isMd3 = "md3".equals(mode);
+            boolean isMinimal = "minimal".equals(mode);
             boolean isCompact = "compact".equals(mode);
-            boolean showLabels = !isCompact && HerTokConfig.isDockLabels();
+            boolean showLabels = !isCompact && !isMinimal && HerTokConfig.isDockLabels();
             float customRad = Math.min(mainPillRect.height() * 0.5f, HerTokConfig.getGlassRadiusDp() * d);
-            float pillRad = isMd3 ? Math.min(mainPillRect.height() * 0.5f, 26 * d)
-                    : Math.max(customRad, mainPillRect.height() * 0.48f);
+            float pillRad = isMinimal
+                    ? Math.min(mainPillRect.height() * 0.5f, 16 * d)
+                    : (isMd3 ? Math.min(mainPillRect.height() * 0.5f, 26 * d)
+                            : Math.max(customRad, mainPillRect.height() * 0.48f));
 
             // Step spring physics for droplet indicator
             int activeIdx = -1;
@@ -1354,8 +1466,10 @@ public final class HerNavStyler {
                 dragLift = targetLift;
             }
 
-            // 1. Draw Main Pill Surface (authentic iPhone Liquid Glass OR Material You 3 tonal bar)
-            if (isMd3) {
+            // 1. Draw Main Pill Surface (iPhone Liquid Glass, Material You 3 tonal bar, or Minimal flat bar)
+            if (isMinimal) {
+                drawMinimalBarSurface(canvas, mainPillRect, pillRad, lightBg);
+            } else if (isMd3) {
                 drawMd3BarSurface(canvas, mainPillRect, pillRad, lightBg);
             } else {
                 drawAppleLiquidGlassSurface(canvas, mainPillRect, pillRad, lightBg);
@@ -1369,44 +1483,66 @@ public final class HerNavStyler {
                 canvas.scale(createPressScale, createPressScale, pcx, pcy);
                 float pr = splitPlusRect.height() * 0.5f;
                 drawAppleLiquidGlassSurface(canvas, splitPlusRect, pr, lightBg);
-                int plusColor = lightBg ? 0xFF111318 : 0xFFFFFFFF;
-                drawPlusGlyph(canvas, pcx, pcy, 10.5f * d, plusColor, 2.3f * d);
+                int plusColor = lightBg ? 0xFF11141C : 0xFFFFFFFF;
+                float plusBox = 20f * d;
+                HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
+                        pcx - plusBox * 0.5f, pcy - plusBox * 0.5f, plusBox,
+                        plusColor, false, 2.05f * d);
                 canvas.restore();
             }
 
-            // 3. Draw Active Indicator (iPhone Liquid Glass Droplet OR MD3 Tonal Pill)
+            // 3. Draw Active Indicator (iPhone Liquid Glass Droplet, MD3 Tonal Pill, or Minimal Underline Bar)
+            HerTokTheme th = HerTokTheme.resolve(getContext());
             if (dropletX >= 0f && !pillSlots.isEmpty()) {
                 float sw = pillSlotWidth(pillSlots.size());
                 float speedStretch = clamp(Math.abs(dropletVel) * 0.00018f, 0f, 0.14f);
                 float liftBoost = dragLift * 0.06f;
-                float dw = Math.min(sw - 2 * d, sw * (0.88f + speedStretch + liftBoost));
-                float dh = isMd3
-                        ? (showLabels ? 30 * d : mainPillRect.height() - 10 * d)
-                        : (mainPillRect.height() - (7.5f - dragLift * 1.8f) * d);
-                float dcy = isMd3 && showLabels
-                        ? (mainPillRect.top + 6 * d + dh * 0.5f)
-                        : mainPillRect.centerY();
-                float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 4 * d, mainPillRect.right - 4 * d - dw);
-                dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
 
-                if (isMd3) {
-                    HerTokTheme th = HerTokTheme.resolve(getContext());
+                if (isMinimal) {
+                    // Clean Minimal: zero bulky active box — razor-sharp accent indicator pill below active icon
+                    float barW = Math.min(20f * d, sw * 0.36f);
+                    float barH = 2.6f * d;
+                    float bx = clamp(dropletX - barW * 0.5f,
+                            mainPillRect.left + 8 * d, mainPillRect.right - 8 * d - barW);
+                    float by = mainPillRect.bottom - 8.5f * d;
+                    dropletRect.set(bx, by, bx + barW, by + barH);
+                    dropletFillPaint.setShader(null);
+                    dropletFillPaint.setColor(th.primaryAccent);
+                    canvas.drawRoundRect(dropletRect, barH * 0.5f, barH * 0.5f, dropletFillPaint);
+                } else if (isMd3) {
+                    // Genuine Material You 3 Expressive: secondaryContainer capsule around icon area only
+                    float dw = Math.min(sw - 6 * d, 62f * d);
+                    float dh = showLabels ? 30f * d : Math.min(mainPillRect.height() - 12 * d, 36f * d);
+                    float dcy = showLabels
+                            ? (mainPillRect.top + 8f * d + dh * 0.5f)
+                            : mainPillRect.centerY();
+                    float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 4 * d, mainPillRect.right - 4 * d - dw);
+                    dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
                     dropletFillPaint.setShader(null);
                     dropletFillPaint.setColor(th.secondaryContainer);
                     canvas.drawRoundRect(dropletRect, dh * 0.5f, dh * 0.5f, dropletFillPaint);
                 } else {
+                    // Genuine iOS 26 Liquid Glass Droplet lens
+                    float dw = Math.min(sw - 2 * d, sw * (0.90f + speedStretch + liftBoost));
+                    float dh = mainPillRect.height() - (7.0f - dragLift * 2.0f) * d;
+                    float dcy = mainPillRect.centerY();
+                    float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 3.5f * d, mainPillRect.right - 3.5f * d - dw);
+                    dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
                     drawAppleDroplet(canvas, dropletRect, dh * 0.5f, lightBg, dragLift);
                 }
             }
 
-            // 4. Draw Crisp SF-Symbols-inspired Icons + Optional Labels + Badges
-            HerTokTheme th = HerTokTheme.resolve(getContext());
-            int activeIconColor = isMd3
-                    ? th.onSecondaryContainer
-                    : (lightBg ? 0xFF0A0D14 : 0xFFFFFFFF);
-            int inactiveIconColor = isMd3
-                    ? th.textSecondary
-                    : (lightBg ? 0x99161922 : 0xB8FFFFFF);
+            // 4. Draw Flagship Vector Icons + Optional Labels + Badges
+            int activeIconColor = isMinimal
+                    ? th.primaryAccent
+                    : (isMd3
+                            ? th.onSecondaryContainer
+                            : (lightBg ? th.primaryAccent : 0xFFFFFFFF));
+            int inactiveIconColor = isMinimal
+                    ? (lightBg ? 0x8012151C : 0x85FFFFFF)
+                    : (isMd3
+                            ? th.textSecondary
+                            : (lightBg ? 0x99161A22 : 0xB8FFFFFF));
             float iconPx = HerTokConfig.getDockIconSizeDp() * d;
             float iconR = iconPx * 0.48f;
 
@@ -1414,29 +1550,49 @@ public final class HerNavStyler {
                 TabSlot slot = pillSlots.get(i);
                 float cx = slotCenterX(i, pillSlots.size());
                 boolean selected = (slot.kind == activeKind);
-                float iconCy = showLabels && slot.kind != TAB_CREATE
-                        ? (mainPillRect.top + mainPillRect.height() * 0.38f)
-                        : mainPillRect.centerY();
+                float iconCy;
+                if (isMd3 && showLabels && slot.kind != TAB_CREATE) {
+                    iconCy = mainPillRect.top + 8f * d + 15f * d;
+                } else if (isMinimal && slot.kind != TAB_CREATE) {
+                    iconCy = mainPillRect.centerY() - 2.2f * d;
+                } else if (showLabels && slot.kind != TAB_CREATE) {
+                    iconCy = mainPillRect.top + mainPillRect.height() * 0.37f;
+                } else {
+                    iconCy = mainPillRect.centerY();
+                }
 
                 int color = selected ? activeIconColor : inactiveIconColor;
-                float scale = (slot.kind == TAB_CREATE) ? createPressScale : (selected ? (1.0f + dragLift * 0.05f) : 1.0f);
+                int secColor = isMinimal
+                        ? (selected
+                                ? HerVectorIcons.deriveSecondary(th.primaryAccent, 0.90f)
+                                : HerVectorIcons.deriveSecondary(th.primaryAccent, 0.72f))
+                        : HerVectorIcons.deriveSecondary(color, isMd3 ? 0.36f : 0.42f);
+                float scale = (slot.kind == TAB_CREATE)
+                        ? createPressScale
+                        : (selected ? (1.08f + dragLift * 0.08f) : 1.0f);
 
                 canvas.save();
                 canvas.scale(scale, scale, cx, iconCy);
-                drawTabIcon(canvas, slot.kind, cx, iconCy, iconR, color, selected, lightBg, isMd3);
+                drawTabIcon(canvas, slot.kind, cx, iconCy, iconR, color, secColor, selected, lightBg, isMd3, isMinimal);
                 canvas.restore();
 
-                // Unread red badge dot (clean Apple style)
+                // Clean notification badge dot with subtle separator halo
                 if (slot.hasBadge && slot.kind != TAB_CREATE) {
                     float bx = cx + iconR * 0.85f;
                     float by = iconCy - iconR * 0.72f;
-                    canvas.drawCircle(bx, by, 3.6f * d, badgePaint);
+                    int ringCol = isMd3 ? th.surfaceCard : (lightBg ? 0xFFF4F6FB : 0xFF14161D);
+                    iconFillPaint.setColor(ringCol);
+                    canvas.drawCircle(bx, by, 4.4f * d, iconFillPaint);
+                    canvas.drawCircle(bx, by, 3.1f * d, badgePaint);
                 }
 
-                // Clean SF-style label below icon (pre-cached Typefaces, zero allocation)
+                // Crisp SF / M3 label below icon
                 if (showLabels && slot.label != null && !slot.label.isEmpty() && slot.kind != TAB_CREATE) {
-                    labelPaint.setColor(color);
-                    labelPaint.setTextSize(9.8f * d);
+                    int labelCol = isMd3
+                            ? (selected ? th.textPrimary : th.textSecondary)
+                            : color;
+                    labelPaint.setColor(labelCol);
+                    labelPaint.setTextSize(10.0f * d);
                     labelPaint.setTypeface(selected ? TF_LABEL_BOLD : TF_LABEL_NORM);
                     float ly = mainPillRect.bottom - 7.5f * d;
                     canvas.drawText(slot.label, cx, ly, labelPaint);
@@ -1451,12 +1607,12 @@ public final class HerNavStyler {
         private void drawAppleLiquidGlassSurface(Canvas canvas, RectF rect, float radius, boolean lightBg) {
             float alphaFrac = clamp(HerTokConfig.getGlassAlpha() / 100f, 0.22f, 0.95f);
 
-            // Subtle ambient drop shadow
-            shadowPaint.setColor(lightBg ? 0x1A000000 : 0x42000000);
-            tempRect.set(rect.left + 1.5f * d, rect.top + 3.5f * d, rect.right - 1.5f * d, rect.bottom + 4.5f * d);
+            // Multi-layer soft ambient depth shadow
+            shadowPaint.setColor(lightBg ? 0x16000000 : 0x4A000000);
+            tempRect.set(rect.left + 1.5f * d, rect.top + 3.5f * d, rect.right - 1.5f * d, rect.bottom + 5.0f * d);
             canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
 
-            // Optional real live blurred video refraction from HerGlassEngine (clipped strictly inside the pill)
+            // Live blurred video backdrop refraction from HerGlassEngine (clipped inside glass boundary)
             Bitmap live = (!previewMode && HerTokConfig.isLiveGlass() && !lightBg)
                     ? HerGlassEngine.getBackdropBitmap() : null;
             if (live != null && !live.isRecycled()) {
@@ -1467,21 +1623,21 @@ public final class HerNavStyler {
                 int bw = live.getWidth();
                 int bh = live.getHeight();
                 videoSrcRect.set(0, Math.max(0, (int) (bh * 0.78f)), bw, bh);
-                bmpPaint.setAlpha(Math.round(185 * (1.15f - alphaFrac * 0.4f)));
+                bmpPaint.setAlpha(Math.round(195 * (1.15f - alphaFrac * 0.4f)));
                 canvas.drawBitmap(live, videoSrcRect, rect, bmpPaint);
                 canvas.restoreToCount(save);
             }
 
-            // Frosted monochrome Apple Liquid Glass body tint
-            int baseRgb = lightBg ? 0x00F6F7FA : 0x0016181E;
+            // Frosted optical Apple iOS 26 Liquid Glass body tint
+            int baseRgb = lightBg ? 0x00F5F7FC : 0x0013161E;
             int baseAlpha = lightBg
-                    ? Math.round(clamp(alphaFrac + 0.14f, 0.55f, 0.92f) * 255)
-                    : Math.round(clamp(alphaFrac * 0.86f, 0.34f, 0.84f) * 255);
+                    ? Math.round(clamp(alphaFrac + 0.16f, 0.62f, 0.93f) * 255)
+                    : Math.round(clamp(alphaFrac * 0.80f, 0.32f, 0.80f) * 255);
             bgPaint.setShader(null);
             bgPaint.setColor((baseAlpha << 24) | baseRgb);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
 
-            // Soft optical top-to-bottom liquid sheen & razor-thin specular rim (cached shaders, zero GC)
+            // Diagonal Fresnel liquid sheen + chromatic glass specular rim (cached shaders, zero GC)
             if (cachedSheenShader == null || cachedRimShader == null
                     || cachedGlassLight != lightBg
                     || Math.abs(cachedGlassTop - rect.top) > 0.5f
@@ -1489,28 +1645,28 @@ public final class HerNavStyler {
                 cachedGlassTop = rect.top;
                 cachedGlassBot = rect.bottom;
                 cachedGlassLight = lightBg;
-                int sheenTop = lightBg ? 0x66FFFFFF : 0x26FFFFFF;
-                int sheenMid = 0x00FFFFFF;
-                int sheenBot = lightBg ? 0x18FFFFFF : 0x0FFFFFFF;
+                int sheenTop = lightBg ? 0x7AFFFFFF : 0x32FFFFFF;
+                int sheenMid = 0x04FFFFFF;
+                int sheenBot = lightBg ? 0x20D8E8FF : 0x16B8D4FF;
                 cachedSheenShader = new LinearGradient(
                         0f, rect.top, 0f, rect.bottom,
                         new int[]{sheenTop, sheenMid, sheenBot},
-                        new float[]{0f, 0.42f, 1f},
+                        new float[]{0f, 0.44f, 1f},
                         Shader.TileMode.CLAMP);
                 cachedRimShader = new LinearGradient(
-                        0f, rect.top, 0f, rect.bottom,
+                        rect.left, rect.top, rect.right, rect.bottom,
                         new int[]{
-                            lightBg ? 0xCCFFFFFF : 0x54FFFFFF,
-                            lightBg ? 0x28000000 : 0x14FFFFFF,
-                            lightBg ? 0x55FFFFFF : 0x28FFFFFF
+                            lightBg ? 0xEAFFFFFF : 0x6EFFFFFF,
+                            lightBg ? 0x3894A3B8 : 0x18FFFFFF,
+                            lightBg ? 0x78E0F0FF : 0x42C8E4FF
                         },
-                        new float[]{0f, 0.5f, 1f},
+                        new float[]{0f, 0.48f, 1f},
                         Shader.TileMode.CLAMP);
             }
             glossPaint.setShader(cachedSheenShader);
             canvas.drawRoundRect(rect, radius, radius, glossPaint);
 
-            float strokeW = Math.max(1f, 0.78f * d);
+            float strokeW = Math.max(1.2f, 0.9f * d);
             rimPaint.setStrokeWidth(strokeW);
             rimPaint.setShader(cachedRimShader);
             tempRect.set(rect.left + strokeW * 0.5f, rect.top + strokeW * 0.5f,
@@ -1521,34 +1677,42 @@ public final class HerNavStyler {
 
         private void drawAppleDroplet(Canvas canvas, RectF rect, float radius, boolean lightBg, float lift) {
             if (lightBg) {
-                // On light frosted glass, active pill is luminous crisp white glass with whisper shadow
-                shadowPaint.setColor(0x18000000);
-                tempRect.set(rect.left, rect.top + 1.5f * d, rect.right, rect.bottom + 2.5f * d);
+                shadowPaint.setColor(0x22000000);
+                tempRect.set(rect.left, rect.top + 1.8f * d, rect.right, rect.bottom + 3.2f * d);
                 canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
 
                 dropletFillPaint.setShader(new LinearGradient(
                         0f, rect.top, 0f, rect.bottom,
-                        0xF0FFFFFF, 0xCCFFFFFF, Shader.TileMode.CLAMP));
+                        0xFAFFFFFF, 0xDCEAF2FF, Shader.TileMode.CLAMP));
                 canvas.drawRoundRect(rect, radius, radius, dropletFillPaint);
             } else {
-                // On dark/video frosted glass, active pill is translucent liquid crystal highlight
-                int topA = Math.round((0.23f + lift * 0.08f) * 255);
-                int botA = Math.round((0.12f + lift * 0.06f) * 255);
+                // Multi-stop translucent liquid lens dome + soft inner bounce glow
+                int topA = Math.round((0.30f + lift * 0.14f) * 255);
+                int midA = Math.round((0.15f + lift * 0.08f) * 255);
+                int botA = Math.round((0.20f + lift * 0.08f) * 255);
                 dropletFillPaint.setShader(new LinearGradient(
                         0f, rect.top, 0f, rect.bottom,
-                        (topA << 24) | 0x00FFFFFF,
-                        (botA << 24) | 0x00FFFFFF,
+                        new int[]{(topA << 24) | 0x00F4F8FF, (midA << 24) | 0x00DCEBFF, (botA << 24) | 0x00FFFFFF},
+                        new float[]{0f, 0.52f, 1f},
                         Shader.TileMode.CLAMP));
                 canvas.drawRoundRect(rect, radius, radius, dropletFillPaint);
             }
 
-            // Crisp top specular edge on the droplet
-            float sw = Math.max(1f, 0.65f * d);
+            // Inner meniscus dome sheen in top 42% of droplet
+            tempRect.set(rect.left + 3 * d, rect.top + 1.5f * d, rect.right - 3 * d, rect.top + rect.height() * 0.44f);
+            float domeR = tempRect.height() * 0.5f;
+            dropletFillPaint.setShader(new LinearGradient(
+                    0f, tempRect.top, 0f, tempRect.bottom,
+                    lightBg ? 0x99FFFFFF : 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(tempRect, domeR, domeR, dropletFillPaint);
+
+            // Crisp Fresnel top-left / ice-blue bottom-right specular rim on the droplet
+            float sw = Math.max(1.2f, 0.85f * d);
             dropletRimPaint.setStrokeWidth(sw);
             dropletRimPaint.setShader(new LinearGradient(
-                    0f, rect.top, 0f, rect.bottom,
-                    new int[]{lightBg ? 0xFFFFFFFF : 0x5CFFFFFF, 0x08FFFFFF, lightBg ? 0x44FFFFFF : 0x22FFFFFF},
-                    new float[]{0f, 0.55f, 1f},
+                    rect.left, rect.top, rect.right, rect.bottom,
+                    new int[]{lightBg ? 0xFFFFFFFF : 0x8AFFFFFF, 0x14FFFFFF, lightBg ? 0x72C4E4FF : 0x52BCE0FF},
+                    new float[]{0f, 0.50f, 1f},
                     Shader.TileMode.CLAMP));
             tempRect.set(rect.left + sw * 0.5f, rect.top + sw * 0.5f,
                     rect.right - sw * 0.5f, rect.bottom - sw * 0.5f);
@@ -1558,124 +1722,100 @@ public final class HerNavStyler {
 
         private void drawMd3BarSurface(Canvas canvas, RectF rect, float radius, boolean lightBg) {
             HerTokTheme th = HerTokTheme.resolve(getContext());
-            shadowPaint.setColor(lightBg ? 0x16000000 : 0x36000000);
+            shadowPaint.setColor(lightBg ? 0x18000000 : 0x3A000000);
             tempRect.set(rect.left + 1 * d, rect.top + 3 * d, rect.right - 1 * d, rect.bottom + 3.5f * d);
             canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
 
             bgPaint.setShader(null);
             bgPaint.setColor(th.surfaceCard);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
+
+            rimPaint.setShader(null);
+            rimPaint.setStrokeWidth(Math.max(1f, 0.65f * d));
+            rimPaint.setColor(lightBg ? 0x12000000 : 0x14FFFFFF);
+            float inset = rimPaint.getStrokeWidth() * 0.5f;
+            tempRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+            canvas.drawRoundRect(tempRect, Math.max(1f, radius - inset), Math.max(1f, radius - inset), rimPaint);
+        }
+
+        private void drawMinimalBarSurface(Canvas canvas, RectF rect, float radius, boolean lightBg) {
+            bgPaint.setShader(null);
+            bgPaint.setColor(lightBg ? 0xF7FFFFFF : 0xF2050608);
+            canvas.drawRoundRect(rect, radius, radius, bgPaint);
+
+            rimPaint.setShader(null);
+            rimPaint.setStrokeWidth(Math.max(1f, 0.8f * d));
+            rimPaint.setColor(lightBg ? 0x1F000000 : 0x26FFFFFF);
+            float inset = rimPaint.getStrokeWidth() * 0.5f;
+            tempRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+            canvas.drawRoundRect(tempRect, Math.max(1f, radius - inset), Math.max(1f, radius - inset), rimPaint);
         }
 
         private void drawTabIcon(
                 Canvas canvas, int kind, float cx, float cy, float r,
-                int color, boolean active, boolean lightBg, boolean isMd3) {
-            float stroke = 1.85f * d;
-            iconFillPaint.setColor(color);
-            iconStrokePaint.setColor(color);
-            iconStrokePaint.setStrokeWidth(stroke);
+                int color, int secColor, boolean active, boolean lightBg, boolean isMd3, boolean isMinimal) {
+            float box = r * 2.10f;
+            float strokeW = (isMinimal ? 1.52f : (isMd3 ? 1.88f : 1.95f)) * d;
 
             switch (kind) {
                 case TAB_HOME:
-                    drawHomeGlyph(canvas, cx, cy, r, active);
+                    HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_HOME,
+                            cx - box * 0.5f, cy - box * 0.5f, box, color, secColor, active, strokeW);
                     break;
                 case TAB_FRIENDS:
-                    drawFriendsGlyph(canvas, cx, cy, r, active);
+                    HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_FRIENDS,
+                            cx - box * 0.5f, cy - box * 0.5f, box, color, secColor, active, strokeW);
                     break;
                 case TAB_CREATE: {
-                    // Refined monochrome iOS pill/circle "+" button (never gaudy cyan/pink!)
                     HerTokTheme th = HerTokTheme.resolve(getContext());
-                    float bw = r * 2.55f;
-                    float bh = r * 1.82f;
-                    tempRect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
                     if (isMd3) {
+                        float bw = r * 2.55f;
+                        float bh = r * 1.96f;
+                        tempRect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
                         iconFillPaint.setColor(th.primaryContainer);
-                        canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconFillPaint);
-                        drawPlusGlyph(canvas, cx, cy, r * 0.62f, th.onPrimaryContainer, 2.1f * d);
+                        canvas.drawRoundRect(tempRect, 12f * d, 12f * d, iconFillPaint);
+                        float pBox = r * 1.48f;
+                        HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
+                                cx - pBox * 0.5f, cy - pBox * 0.5f, pBox, th.onPrimaryContainer, false, 2.1f * d);
+                    } else if (isMinimal) {
+                        float bw = r * 2.35f;
+                        float bh = r * 1.72f;
+                        tempRect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
+                        iconStrokePaint.setColor(lightBg ? 0x33000000 : 0x3DFFFFFF);
+                        iconStrokePaint.setStrokeWidth(Math.max(1f, 0.85f * d));
+                        canvas.drawRoundRect(tempRect, 8f * d, 8f * d, iconStrokePaint);
+                        float pBox = r * 1.38f;
+                        HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
+                                cx - pBox * 0.5f, cy - pBox * 0.5f, pBox,
+                                lightBg ? 0xFF0A0D14 : 0xFFFFFFFF, false, 1.65f * d);
                     } else {
-                        iconFillPaint.setColor(lightBg ? 0x1A000000 : 0x26FFFFFF);
+                        float bw = r * 2.52f;
+                        float bh = r * 1.84f;
+                        tempRect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
+                        iconFillPaint.setColor(lightBg ? 0x16000000 : 0x24FFFFFF);
                         canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconFillPaint);
-                        drawPlusGlyph(canvas, cx, cy, r * 0.60f, lightBg ? 0xFF111318 : 0xFFFFFFFF, 2.1f * d);
+                        float pBox = r * 1.45f;
+                        HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
+                                cx - pBox * 0.5f, cy - pBox * 0.5f, pBox,
+                                lightBg ? 0xFF0A0D14 : 0xFFFFFFFF, false, 2.05f * d);
                     }
                     break;
                 }
                 case TAB_INBOX:
-                    drawInboxGlyph(canvas, cx, cy, r, active);
+                    HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_INBOX,
+                            cx - box * 0.5f, cy - box * 0.5f, box, color, secColor, active, strokeW);
                     break;
                 case TAB_PROFILE:
-                    drawProfileGlyph(canvas, cx, cy, r, color, active);
+                    drawProfileGlyph(canvas, cx, cy, r, color, secColor, active, strokeW);
                     break;
                 default:
-                    drawGridGlyph(canvas, cx, cy, r, active);
+                    HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_GRID,
+                            cx - box * 0.5f, cy - box * 0.5f, box, color, secColor, active, strokeW);
                     break;
             }
         }
 
-        private void drawHomeGlyph(Canvas canvas, float cx, float cy, float r, boolean filled) {
-            iconPath.reset();
-            float w = r * 0.92f;
-            float h = r * 0.88f;
-            float roofY = cy - h * 0.98f;
-            float eaveY = cy - h * 0.14f;
-            float botY = cy + h * 0.92f;
-            // Clean rounded house silhouette (SF Symbols house.fill / house)
-            iconPath.moveTo(cx, roofY);
-            iconPath.lineTo(cx + w, eaveY);
-            iconPath.lineTo(cx + w * 0.82f, eaveY);
-            iconPath.lineTo(cx + w * 0.82f, botY);
-            iconPath.lineTo(cx - w * 0.82f, botY);
-            iconPath.lineTo(cx - w * 0.82f, eaveY);
-            iconPath.lineTo(cx - w, eaveY);
-            iconPath.close();
-            if (filled) {
-                canvas.drawPath(iconPath, iconFillPaint);
-            } else {
-                canvas.drawPath(iconPath, iconStrokePaint);
-            }
-        }
-
-        private void drawFriendsGlyph(Canvas canvas, float cx, float cy, float r, boolean filled) {
-            Paint p = filled ? iconFillPaint : iconStrokePaint;
-            // Main person (left-center)
-            float mx = cx - r * 0.18f;
-            canvas.drawCircle(mx, cy - r * 0.38f, r * 0.34f, p);
-            tempRect.set(mx - r * 0.62f, cy + r * 0.12f, mx + r * 0.62f, cy + r * 1.15f);
-            iconPath.reset();
-            iconPath.addArc(tempRect, 195f, 150f);
-            if (filled) {
-                iconPath.close();
-                canvas.drawPath(iconPath, iconFillPaint);
-            } else {
-                canvas.drawPath(iconPath, iconStrokePaint);
-            }
-            // Secondary person (right, subtly offset)
-            float sx = cx + r * 0.54f;
-            canvas.drawCircle(sx, cy - r * 0.26f, r * 0.24f, p);
-            tempRect.set(sx - r * 0.42f, cy + r * 0.20f, sx + r * 0.46f, cy + r * 0.98f);
-            iconPath.reset();
-            iconPath.addArc(tempRect, 250f, 95f);
-            canvas.drawPath(iconPath, iconStrokePaint);
-        }
-
-        private void drawInboxGlyph(Canvas canvas, float cx, float cy, float r, boolean filled) {
-            float w = r * 0.94f;
-            float h = r * 0.78f;
-            tempRect.set(cx - w, cy - h, cx + w, cy + h * 0.78f);
-            float cr = r * 0.48f;
-            iconPath.reset();
-            iconPath.addRoundRect(tempRect, cr, cr, Path.Direction.CW);
-            // Subtle tail at bottom-left
-            iconPath.moveTo(cx - w * 0.42f, cy + h * 0.68f);
-            iconPath.lineTo(cx - w * 0.68f, cy + h * 1.08f);
-            iconPath.lineTo(cx - w * 0.05f, cy + h * 0.74f);
-            if (filled) {
-                canvas.drawPath(iconPath, iconFillPaint);
-            } else {
-                canvas.drawPath(iconPath, iconStrokePaint);
-            }
-        }
-
-        private void drawProfileGlyph(Canvas canvas, float cx, float cy, float r, int color, boolean active) {
+        private void drawProfileGlyph(Canvas canvas, float cx, float cy, float r, int color, int secColor, boolean active, float strokeW) {
             Bitmap av = sCachedProfileAvatar;
             if (av != null && !av.isRecycled()) {
                 String shape = HerTokConfig.getAvatarShape();
@@ -1703,37 +1843,9 @@ public final class HerNavStyler {
                     return;
                 }
             }
-            Paint p = active ? iconFillPaint : iconStrokePaint;
-            canvas.drawCircle(cx, cy - r * 0.36f, r * 0.36f, p);
-            tempRect.set(cx - r * 0.68f, cy + r * 0.14f, cx + r * 0.68f, cy + r * 1.24f);
-            iconPath.reset();
-            iconPath.addArc(tempRect, 195f, 150f);
-            if (active) {
-                iconPath.close();
-                canvas.drawPath(iconPath, iconFillPaint);
-            } else {
-                canvas.drawPath(iconPath, iconStrokePaint);
-            }
-        }
-
-        private void drawGridGlyph(Canvas canvas, float cx, float cy, float r, boolean filled) {
-            Paint p = filled ? iconFillPaint : iconStrokePaint;
-            float s = r * 0.36f;
-            float g = r * 0.44f;
-            float cr = r * 0.16f;
-            for (int dx : new int[]{-1, 1}) {
-                for (int dy : new int[]{-1, 1}) {
-                    tempRect.set(cx + dx * g - s, cy + dy * g - s, cx + dx * g + s, cy + dy * g + s);
-                    canvas.drawRoundRect(tempRect, cr, cr, p);
-                }
-            }
-        }
-
-        private void drawPlusGlyph(Canvas canvas, float cx, float cy, float arm, int color, float strokeW) {
-            iconStrokePaint.setColor(color);
-            iconStrokePaint.setStrokeWidth(strokeW);
-            canvas.drawLine(cx - arm, cy, cx + arm, cy, iconStrokePaint);
-            canvas.drawLine(cx, cy - arm, cx, cy + arm, iconStrokePaint);
+            float box = r * 2.10f;
+            HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PROFILE,
+                    cx - box * 0.5f, cy - box * 0.5f, box, color, secColor, active, strokeW);
         }
 
         private static float clamp(float v, float lo, float hi) {

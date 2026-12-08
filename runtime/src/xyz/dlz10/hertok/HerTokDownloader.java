@@ -28,6 +28,9 @@ import android.view.SurfaceView;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -80,6 +83,8 @@ public final class HerTokDownloader {
         public final int height;
         public final int bitrateKbps;
         public final long approxBytes;
+        public final int fps;
+        public final boolean isHdr;
         public final List<String> urls;
         public final UrlModel sourceModel;
 
@@ -92,12 +97,28 @@ public final class HerTokDownloader {
                 long approxBytes,
                 List<String> urls,
                 UrlModel sourceModel) {
+            this(label, codec, width, height, bitrateKbps, approxBytes, 0, false, urls, sourceModel);
+        }
+
+        public VideoTrack(
+                String label,
+                String codec,
+                int width,
+                int height,
+                int bitrateKbps,
+                long approxBytes,
+                int fps,
+                boolean isHdr,
+                List<String> urls,
+                UrlModel sourceModel) {
             this.label = label == null ? "HD" : label;
             this.codec = codec == null ? "H.264" : codec;
             this.width = width;
             this.height = height;
             this.bitrateKbps = bitrateKbps;
             this.approxBytes = approxBytes;
+            this.fps = Math.max(0, fps);
+            this.isHdr = isHdr;
             this.urls = urls == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(urls));
             this.sourceModel = sourceModel;
         }
@@ -107,7 +128,11 @@ public final class HerTokDownloader {
         public final String aid;
         public final String author;
         public final String handle;
+        public final String authorNickname;
+        public final String authorAvatarUrl;
         public final String title;
+        public final String musicTitle;
+        public final String musicAuthor;
         public final String videoUrl;
         public final List<String> videoUrls;
         public final List<VideoTrack> videoTracks;
@@ -118,8 +143,10 @@ public final class HerTokDownloader {
         public final int durationSec;
         public final int width;
         public final int height;
+        public final long views;
         public final long likes;
         public final long comments;
+        public final long shares;
         public final long createdSec;
         public final String regionIso;
         public final long capturedAtMs;
@@ -143,10 +170,44 @@ public final class HerTokDownloader {
                 long comments,
                 long createdSec,
                 String regionIso) {
+            this(aid, author, handle, "", "", title, "", "", videoUrl, videoUrls, videoTracks,
+                    audioUrl, audioUrls, coverUrl, photoUrls, durationSec, width, height,
+                    0L, likes, comments, 0L, createdSec, regionIso);
+        }
+
+        CapturedMedia(
+                String aid,
+                String author,
+                String handle,
+                String authorNickname,
+                String authorAvatarUrl,
+                String title,
+                String musicTitle,
+                String musicAuthor,
+                String videoUrl,
+                List<String> videoUrls,
+                List<VideoTrack> videoTracks,
+                String audioUrl,
+                List<String> audioUrls,
+                String coverUrl,
+                List<String> photoUrls,
+                int durationSec,
+                int width,
+                int height,
+                long views,
+                long likes,
+                long comments,
+                long shares,
+                long createdSec,
+                String regionIso) {
             this.aid = aid;
             this.author = author;
             this.handle = handle == null ? "" : handle;
-            this.title = title;
+            this.authorNickname = authorNickname == null ? "" : authorNickname;
+            this.authorAvatarUrl = authorAvatarUrl == null ? "" : authorAvatarUrl;
+            this.title = title == null ? "" : title;
+            this.musicTitle = musicTitle == null ? "" : musicTitle;
+            this.musicAuthor = musicAuthor == null ? "" : musicAuthor;
             this.videoUrl = videoUrl == null ? "" : videoUrl;
             this.videoUrls = videoUrls == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(videoUrls));
             this.videoTracks = videoTracks == null ? Collections.emptyList() : Collections.unmodifiableList(new ArrayList<>(videoTracks));
@@ -157,8 +218,10 @@ public final class HerTokDownloader {
             this.durationSec = durationSec;
             this.width = width;
             this.height = height;
-            this.likes = likes;
-            this.comments = comments;
+            this.views = Math.max(0L, views);
+            this.likes = Math.max(0L, likes);
+            this.comments = Math.max(0L, comments);
+            this.shares = Math.max(0L, shares);
             this.createdSec = createdSec;
             this.regionIso = regionIso == null ? "" : regionIso;
             this.capturedAtMs = System.currentTimeMillis();
@@ -204,12 +267,18 @@ public final class HerTokDownloader {
             if (aid.isEmpty()) aid = String.valueOf(System.currentTimeMillis());
             String author = "user";
             String handle = "";
+            String authorNick = "";
+            String authorAv = "";
             User u = aweme.getAuthor();
             if (u != null) {
                 handle = safeStr(HerTokBadges.stripMarkers(u.getUniqueId()));
-                String nick = safeStr(HerTokBadges.stripMarkers(u.getNickname()));
+                authorNick = safeStr(HerTokBadges.stripMarkers(u.getNickname()));
                 if (!handle.isEmpty()) author = sanitizeSlug(handle);
-                else if (!nick.isEmpty()) author = sanitizeSlug(nick);
+                else if (!authorNick.isEmpty()) author = sanitizeSlug(authorNick);
+                authorAv = firstUrl(u.getAvatarMedium());
+                if (authorAv.isEmpty()) authorAv = firstUrl(u.getAvatar300());
+                if (authorAv.isEmpty()) authorAv = firstUrl(u.getAvatarThumb());
+                if (authorAv.isEmpty()) authorAv = firstUrl(u.getAvatarLarger());
             }
             String desc = safeStr(aweme.getDesc());
             HerSegmentSkip.indexCaption(aid, desc);
@@ -238,36 +307,39 @@ public final class HerTokDownloader {
                 h = tracks.get(0).height;
             }
 
-            List<String> audioList = extractAudioUrls(aweme.getMusic());
+            Music mus = aweme.getMusic();
+            List<String> audioList = extractAudioUrls(mus);
             String aUrl = audioList.isEmpty() ? "" : audioList.get(0);
-            String cover = vid != null ? firstUrl(vid.getCover()) : "";
+            String musicTitle = reflectStr(mus, "getMusicName");
+            String musicAuthor = reflectStr(mus, "getAuthorName");
 
+            List<String> photos = extractPhotoUrls(aweme.getPhotoModeImageInfo());
+            String cover = vid != null ? firstUrl(vid.getCover()) : "";
+            if (cover.isEmpty() && !photos.isEmpty()) cover = photos.get(0);
+
+            long views = 0L;
             long likes = 0L;
             long cmts = 0L;
+            long shares = 0L;
             try {
                 AwemeStatistics st = aweme.getStatistics();
                 if (st != null) {
+                    views = st.getPlayCount();
                     likes = st.getDiggCount();
                     cmts = st.getCommentCount();
+                    shares = reflectLong(st, "getShareCount");
                 }
             } catch (Throwable ignored) {
             }
-            long ct = aweme.getCreateTime();
-            if (ct > 100000000000L) ct /= 1000L;
+            long ct = HerTokFeedUI.resolvePostEpochSec(aweme, aid);
 
-            List<String> photos = extractPhotoUrls(aweme.getPhotoModeImageInfo());
-            String region = "";
-            try {
-                Method m = aweme.getClass().getMethod("getRegion");
-                Object reg = m.invoke(aweme);
-                if (reg instanceof String) region = ((String) reg).trim();
-            } catch (Throwable ignored) {
-            }
+            String region = reflectStr(aweme, "getRegion");
 
             if (!vUrl.isEmpty() || !aUrl.isEmpty() || !photos.isEmpty()) {
                 return new CapturedMedia(
-                        aid, author, handle, desc, vUrl, allVideoUrls, tracks,
-                        aUrl, audioList, cover, photos, durSec, w, h, likes, cmts, ct, region);
+                        aid, author, handle, authorNick, authorAv, desc, musicTitle, musicAuthor,
+                        vUrl, allVideoUrls, tracks,
+                        aUrl, audioList, cover, photos, durSec, w, h, views, likes, cmts, shares, ct, region);
             }
         } catch (Throwable ignored) {
         }
@@ -282,12 +354,23 @@ public final class HerTokDownloader {
         }
     }
 
+    public static void cacheAwemeQuiet(Aweme aweme) {
+        CapturedMedia item = buildMediaSnapshot(aweme);
+        if (item != null) {
+            RECENT_MEDIA.put(item.aid, item);
+        }
+    }
+
     public static void markAidActive(String aid) {
         if (aid == null || aid.isEmpty()) return;
         CapturedMedia m = RECENT_MEDIA.get(aid);
         if (m != null) {
             sLatest = m;
-            HerTokHistory.recordWatched(m);
+            // Videos are recorded by HerTokHooks.onPlayerProgress once posMs >= 1500L;
+            // pure photo slideshows record immediately when swiped onto.
+            if (!m.photoUrls.isEmpty() && m.videoUrls.isEmpty()) {
+                HerTokHistory.recordWatched(m);
+            }
         }
     }
 
@@ -427,20 +510,29 @@ public final class HerTokDownloader {
                     }
                     String codec = br.isBytevc1() > 0 ? "HEVC" : "H.264";
                     int kbps = br.getBitRate() > 0 ? Math.max(1, br.getBitRate() / 1000) : 0;
+                    int fps = 0;
+                    boolean hdr = false;
+                    try {
+                        fps = (int) Math.max(0L, br.getFps());
+                        hdr = br.getHdrBit() > 0 || br.getHdrType() > 0;
+                    } catch (Throwable ignored) {
+                    }
                     long approx = br.getSize() > 0 ? br.getSize()
                             : (pa != null && pa.getSize() > 0 ? pa.getSize()
                             : (kbps > 0 && rawDur > 0 ? ((long) kbps * 1000L * rawDur) / 8L : 0L));
                     String lbl = formatQualityLabel(bw, bh, gear);
                     int minDim = Math.min(bw, bh);
-                    String key = codec + "_" + (minDim > 0 ? minDim : gear);
+                    String key = codec + "_" + (minDim > 0 ? minDim : gear) + (hdr ? "_hdr" : "");
                     VideoTrack prev = dedup.get(key);
-                    if (prev == null || kbps > prev.bitrateKbps) {
+                    if (prev == null || kbps > prev.bitrateKbps || fps > prev.fps) {
                         List<String> merged = mergeUnique(urls, prev != null ? prev.urls : null);
-                        dedup.put(key, new VideoTrack(lbl, codec, bw, bh, kbps, approx, merged, pa));
+                        dedup.put(key, new VideoTrack(lbl, codec, bw, bh, kbps, approx,
+                                fps > 0 ? fps : (prev != null ? prev.fps : 0),
+                                hdr || (prev != null && prev.isHdr), merged, pa));
                     } else {
                         List<String> merged = mergeUnique(prev.urls, urls);
                         dedup.put(key, new VideoTrack(prev.label, prev.codec, prev.width, prev.height,
-                                prev.bitrateKbps, prev.approxBytes, merged, prev.sourceModel));
+                                prev.bitrateKbps, prev.approxBytes, prev.fps, prev.isHdr, merged, prev.sourceModel));
                     }
                 }
             }
@@ -650,23 +742,117 @@ public final class HerTokDownloader {
         Dialog dlg = HerMaxSheet.createDialog(act, true);
         LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
-        // HerStore eyebrow pill
-        TextView eyebrow = makeEyebrowBadge(act, theme, "HERTOK DOWNLOAD · БЕЗ ВОДЯНОГО ЗНАКА", d);
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        elp.bottomMargin = Math.round(6 * d);
-        sheet.addView(eyebrow, elp);
-
         String handleLabel = target != null && !target.handle.isEmpty()
                 ? ("@" + target.handle)
-                : (target != null && !target.author.isEmpty() ? target.author : "Текущий ролик");
+                : (target != null && !target.authorNickname.isEmpty()
+                ? target.authorNickname
+                : (target != null && !target.author.isEmpty() ? target.author : "Текущий ролик"));
         String cap = target != null && !target.title.isEmpty()
-                ? (target.title.length() > 74 ? target.title.substring(0, 74) + "..." : target.title)
-                : "Выбери качество видео, аудио или режим сохранения";
-        HerMaxSheet.addHeader(sheet, theme, "Скачать без знака · " + handleLabel, cap);
+                ? (target.title.length() > 86 ? target.title.substring(0, 86) + "..." : target.title)
+                : "Выбери качество потока, звук MP3, обложку или чистый кадр";
 
-        // HerStore-style monospace meta tags strip
+        // Rich 3-style preview card with 9:16 cover thumbnail, author, caption, music & spec chips
+        float heroRad = theme.isMinimal() ? 12 * d : (theme.isIosGlass() ? 18 * d : 22 * d);
+        LinearLayout previewCard = new LinearLayout(act);
+        previewCard.setOrientation(LinearLayout.VERTICAL);
+        previewCard.setPadding(Math.round(13 * d), Math.round(12 * d), Math.round(13 * d), Math.round(12 * d));
+        previewCard.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, heroRad));
+
+        LinearLayout heroTop = new LinearLayout(act);
+        heroTop.setOrientation(LinearLayout.HORIZONTAL);
+        heroTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout thumbBox = new FrameLayout(act);
+        float thumbRad = theme.isMinimal() ? 8 * d : (theme.isIosGlass() ? 12 * d : 14 * d);
+        int thumbBg = theme.isDark ? 0xFF252730 : 0xFFE5E7EF;
+        thumbBox.setBackground(HerMaxShapes.squircleCard(thumbBg, theme.strokeSubtle, thumbRad));
+        ImageView placeholderIco = new ImageView(act);
+        placeholderIco.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                target != null && !target.photoUrls.isEmpty()
+                        ? HerMaxShapes.GlyphDrawable.ICON_LAYERS
+                        : HerMaxShapes.GlyphDrawable.ICON_PLAY,
+                theme.primaryAccent, !theme.isMinimal()));
+        thumbBox.addView(placeholderIco, new FrameLayout.LayoutParams(
+                Math.round(22 * d), Math.round(22 * d), Gravity.CENTER));
+
+        ImageView coverIv = new ImageView(act);
+        coverIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbBox.addView(coverIv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (target != null && !target.coverUrl.isEmpty()) {
+            HerMaxSheet.loadRoundedThumbAsync(coverIv, target.coverUrl, Math.round(160 * d), thumbRad);
+        }
+
+        if (target != null && (target.durationSec > 0 || !target.photoUrls.isEmpty())) {
+            TextView badge = new TextView(act);
+            badge.setText(!target.photoUrls.isEmpty()
+                    ? (target.photoUrls.size() + " фото")
+                    : formatDuration(target.durationSec));
+            badge.setTextSize(9.5f);
+            badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            badge.setTextColor(0xFFFFFFFF);
+            badge.setPadding(Math.round(5 * d), Math.round(2 * d), Math.round(5 * d), Math.round(2 * d));
+            badge.setBackground(HerMaxShapes.squircleCard(0xB8000000, 0, 6 * d));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.END);
+            blp.rightMargin = Math.round(4 * d);
+            blp.bottomMargin = Math.round(4 * d);
+            thumbBox.addView(badge, blp);
+        }
+
+        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                Math.round(58 * d), Math.round(78 * d));
+        tblp.rightMargin = Math.round(12 * d);
+        heroTop.addView(thumbBox, tblp);
+
+        LinearLayout metaCol = new LinearLayout(act);
+        metaCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView eyebrow = makeEyebrowBadge(act, theme, "БЕЗ ВОДЯНОГО ЗНАКА", d);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.bottomMargin = Math.round(4 * d);
+        metaCol.addView(eyebrow, elp);
+
+        TextView titleTv = new TextView(act);
+        titleTv.setText("Скачать · " + handleLabel);
+        titleTv.setTextSize(16f);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        titleTv.setTextColor(theme.textPrimary);
+        metaCol.addView(titleTv);
+
+        TextView capTv = new TextView(act);
+        capTv.setText(cap);
+        capTv.setTextSize(12.2f);
+        capTv.setMaxLines(2);
+        capTv.setEllipsize(TextUtils.TruncateAt.END);
+        capTv.setTextColor(theme.textSecondary);
+        capTv.setPadding(0, Math.round(2 * d), 0, 0);
+        metaCol.addView(capTv);
+
+        if (target != null && (!target.musicTitle.isEmpty() || !target.musicAuthor.isEmpty())) {
+            String mLine = !target.musicTitle.isEmpty()
+                    ? (target.musicAuthor.isEmpty() ? target.musicTitle : (target.musicTitle + " — " + target.musicAuthor))
+                    : target.musicAuthor;
+            TextView musTv = new TextView(act);
+            musTv.setText("Звук: " + mLine);
+            musTv.setTextSize(11f);
+            musTv.setSingleLine(true);
+            musTv.setEllipsize(TextUtils.TruncateAt.END);
+            musTv.setTextColor(theme.primaryAccent);
+            musTv.setPadding(0, Math.round(3 * d), 0, 0);
+            metaCol.addView(musTv);
+        }
+
+        heroTop.addView(metaCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        previewCard.addView(heroTop);
+
         if (target != null) {
+            HorizontalScrollView tagsHsv = new HorizontalScrollView(act);
+            tagsHsv.setHorizontalScrollBarEnabled(false);
             LinearLayout tagsRow = new LinearLayout(act);
             tagsRow.setOrientation(LinearLayout.HORIZONTAL);
             tagsRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -675,10 +861,17 @@ public final class HerTokDownloader {
                 if (top.width > 0 && top.height > 0) {
                     addMetaChip(act, tagsRow, theme, top.width + "×" + top.height, d);
                 }
+                if (top.fps > 0) {
+                    addMetaChip(act, tagsRow, theme, top.fps + " FPS", d);
+                }
+                if (top.isHdr) {
+                    addMetaChip(act, tagsRow, theme, "HDR", d);
+                }
                 addMetaChip(act, tagsRow, theme, top.codec, d);
-            }
-            if (target.durationSec > 0) {
-                addMetaChip(act, tagsRow, theme, formatDuration(target.durationSec), d);
+                if (top.approxBytes > 0L) {
+                    addMetaChip(act, tagsRow, theme,
+                            String.format(Locale.US, "~%.1f МБ", top.approxBytes / 1048576.0), d);
+                }
             }
             if (!target.photoUrls.isEmpty()) {
                 addMetaChip(act, tagsRow, theme, target.photoUrls.size() + " ФОТО", d);
@@ -687,12 +880,18 @@ public final class HerTokDownloader {
                 addMetaChip(act, tagsRow, theme, target.regionIso.toUpperCase(Locale.ROOT), d);
             }
             if (tagsRow.getChildCount() > 0) {
+                tagsHsv.addView(tagsRow);
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                tlp.bottomMargin = Math.round(12 * d);
-                sheet.addView(tagsRow, tlp);
+                tlp.topMargin = Math.round(10 * d);
+                previewCard.addView(tagsHsv, tlp);
             }
         }
+
+        LinearLayout.LayoutParams pclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pclp.bottomMargin = Math.round(10 * d);
+        sheet.addView(previewCard, pclp);
 
         ScrollView scroll = new ScrollView(act);
         scroll.setVerticalScrollBarEnabled(false);
@@ -705,7 +904,12 @@ public final class HerTokDownloader {
             for (int i = 0; i < maxTracks; i++) {
                 final VideoTrack tr = target.videoTracks.get(i);
                 final boolean best = (i == 0);
+                int pos = maxTracks == 1
+                        ? HerMaxShapes.POS_SINGLE
+                        : (i == 0 ? HerMaxShapes.POS_TOP : (i == maxTracks - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
                 StringBuilder title = new StringBuilder(tr.label).append(" · ").append(tr.codec);
+                if (tr.fps >= 50) title.append(" ").append(tr.fps).append("fps");
+                if (tr.isHdr) title.append(" HDR");
                 if (best) title.append(" · Лучшее");
                 StringBuilder sub = new StringBuilder();
                 if (tr.width > 0 && tr.height > 0) sub.append(tr.width).append("×").append(tr.height);
@@ -719,7 +923,7 @@ public final class HerTokDownloader {
                 }
                 if (sub.length() == 0) sub.append("Чистый поток MP4");
 
-                addChooserRow(list, d, HerMaxSheet.buildActionRow(
+                addStyledGroupRow(list, theme, pos, i == maxTracks - 1, d, HerMaxSheet.buildActionRow(
                         act, theme,
                         HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD,
                         theme.categoryBg[0], theme.categoryFg[0],
@@ -729,13 +933,12 @@ public final class HerTokDownloader {
                             dlg.dismiss();
                             String qTag = "_" + sanitizeSlug(tr.label.replace(" ", ""));
                             maybeCopyMeta(act, target);
-                            Toast.makeText(act, "Скачиваем " + tr.label + " без знака...", Toast.LENGTH_SHORT).show();
                             downloadMediaUrlsAsync(act, tr.urls, false, buildMediaSlug(target, false) + qTag, null);
                         }));
             }
         } else if (target == null || target.photoUrls.isEmpty()) {
             addSheetSectionLabel(act, list, theme, "ВИДЕО БЕЗ ВОДЯНОГО ЗНАКА", d);
-            addChooserRow(list, d, HerMaxSheet.buildActionRow(
+            addStyledGroupRow(list, theme, HerMaxShapes.POS_SINGLE, true, d, HerMaxSheet.buildActionRow(
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD,
                     theme.categoryBg[0], theme.categoryFg[0],
@@ -743,32 +946,41 @@ public final class HerTokDownloader {
                     "Сначала открой или пролистай ролик в ленте",
                     () -> {
                         dlg.dismiss();
-                        Toast.makeText(act, "Видеопоток ещё не захвачен — пролистай на ролик", Toast.LENGTH_SHORT).show();
+                        HerMaxSheet.showFloatingBanner(act, "Видеопоток ещё не захвачен",
+                                "Открой или пролистай ролик в ленте",
+                                HerMaxShapes.GlyphDrawable.ICON_INFO, -1);
                     }));
         }
 
-        addSheetSectionLabel(act, list, theme, "ЗВУК, ФОТО И ИНСТРУМЕНТЫ", d);
+        addSheetSectionLabel(act, list, theme, "АУДИО, ОБЛОЖКА И ЭКСПОРТ", d);
+        List<View> extraRows = new ArrayList<>();
 
         final List<String> audioUrls = target != null ? target.audioUrls : Collections.<String>emptyList();
-        addChooserRow(list, d, HerMaxSheet.buildActionRow(
+        String audioSub = !audioUrls.isEmpty()
+                ? (target != null && !target.musicTitle.isEmpty()
+                        ? ("Оригинальный звук · " + target.musicTitle)
+                        : "Оригинальная аудиодорожка без видео")
+                : "Звуковая дорожка не найдена";
+        extraRows.add(HerMaxSheet.buildActionRow(
                 act, theme,
                 HerMaxShapes.GlyphDrawable.ICON_MUSIC,
                 theme.categoryBg[1], theme.categoryFg[1],
-                "Только звук (MP3)",
-                !audioUrls.isEmpty() ? "Оригинальная аудиодорожка без видео" : "Звуковая дорожка не найдена",
+                "Только звук (MP3 / M4A)",
+                audioSub,
                 () -> {
                     dlg.dismiss();
                     if (audioUrls.isEmpty()) {
-                        Toast.makeText(act, "Аудиодорожка недоступна", Toast.LENGTH_SHORT).show();
+                        HerMaxSheet.showFloatingBanner(act, "Аудиодорожка недоступна",
+                                "В этом посте нет отдельного аудиопотока",
+                                HerMaxShapes.GlyphDrawable.ICON_INFO, -1);
                         return;
                     }
                     maybeCopyMeta(act, target);
-                    Toast.makeText(act, "Скачиваем аудиодорожку MP3...", Toast.LENGTH_SHORT).show();
                     downloadMediaUrlsAsync(act, audioUrls, true, buildMediaSlug(target, true), null);
                 }));
 
         if (target != null && !target.photoUrls.isEmpty()) {
-            addChooserRow(list, d, HerMaxSheet.buildActionRow(
+            extraRows.add(HerMaxSheet.buildActionRow(
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_LAYERS,
                     theme.categoryBg[2], theme.categoryFg[2],
@@ -776,37 +988,77 @@ public final class HerTokDownloader {
                     "Оригиналы слайдшоу без водяного знака",
                     () -> {
                         dlg.dismiss();
-                        Toast.makeText(act, "Скачиваем " + target.photoUrls.size() + " фото...", Toast.LENGTH_SHORT).show();
                         downloadAllPhotosAsync(act, target, null);
                     }));
         }
 
-        addChooserRow(list, d, HerMaxSheet.buildActionRow(
+        if (target != null && !target.coverUrl.isEmpty()) {
+            extraRows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_SPARK,
+                    theme.categoryBg[2], theme.categoryFg[2],
+                    "Скачать обложку (HD JPG)",
+                    "Чистый постер ролика в полном разрешении",
+                    () -> {
+                        dlg.dismiss();
+                        String slug = (target.author.isEmpty() ? "post" : target.author) + "_cover";
+                        downloadImageAsync(act, target.coverUrl, slug, null);
+                    }));
+        }
+
+        extraRows.add(HerMaxSheet.buildActionRow(
                 act, theme,
                 HerMaxShapes.GlyphDrawable.ICON_EYE,
                 theme.categoryBg[3], theme.categoryFg[3],
-                "Чистый кадр (PNG)",
-                "Скриншот видеоповерхности без интерфейса",
+                "Чистый кадр с экрана (PNG)",
+                "Снимок текущего видеокадра без интерфейса",
                 () -> {
                     dlg.dismiss();
                     captureCleanFrameAsync(act, null);
                 }));
 
+        if (target != null && !target.videoUrl.isEmpty()) {
+            extraRows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_COPY,
+                    theme.categoryBg[5], theme.categoryFg[5],
+                    "Скопировать прямую ссылку CDN",
+                    "Прямой поток MP4 без водяного знака в буфер обмена",
+                    () -> {
+                        dlg.dismiss();
+                        try {
+                            ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("HerTok Stream", target.videoUrl));
+                            HerMaxSheet.showFloatingBanner(act, "Ссылка потока скопирована",
+                                    handleLabel + " · прямой CDN MP4",
+                                    HerMaxShapes.GlyphDrawable.ICON_CHECK, 100);
+                        } catch (Throwable ignored) {
+                        }
+                    }));
+        }
+
         if (nativeSaveFallback != null) {
-            addChooserRow(list, d, HerMaxSheet.buildActionRow(
+            extraRows.add(HerMaxSheet.buildActionRow(
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_BOLT,
                     theme.categoryBg[4], theme.categoryFg[4],
                     "Штатное сохранение TikTok",
-                    "Быстрый системный экспорт с подавлением водяного знака",
+                    "Системный экспорт с подавлением водяного знака",
                     () -> {
                         dlg.dismiss();
                         nativeSaveFallback.run();
                     }));
         }
 
+        for (int i = 0; i < extraRows.size(); i++) {
+            int pos = extraRows.size() == 1
+                    ? HerMaxShapes.POS_SINGLE
+                    : (i == 0 ? HerMaxShapes.POS_TOP : (i == extraRows.size() - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
+            addStyledGroupRow(list, theme, pos, i == extraRows.size() - 1, d, extraRows.get(i));
+        }
+
         scroll.addView(list);
-        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.56f);
+        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.50f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         if (list.getChildCount() > 5) slp.height = maxH;
@@ -822,25 +1074,32 @@ public final class HerTokDownloader {
         HerMaxSheet.present(dlg, sheet, true);
     }
 
-    private static void addChooserRow(LinearLayout list, float d, View row) {
+    private static void addStyledGroupRow(
+            LinearLayout list, HerTokTheme theme, int pos, boolean isLast, float d, View row) {
+        if (theme.isIosGlass() || theme.isMinimal()) {
+            float insetDp = theme.isMinimal() ? 44f : 54f;
+            row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, insetDp));
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Math.round(7 * d);
+        lp.bottomMargin = (theme.isIosGlass() || theme.isMinimal())
+                ? (isLast ? Math.round(4 * d) : 0)
+                : Math.round(7 * d);
         list.addView(row, lp);
     }
 
     private static void addSheetSectionLabel(Context ctx, LinearLayout parent, HerTokTheme theme, String text, float d) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
-        tv.setTextSize(10.5f);
-        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tv.setLetterSpacing(0.08f);
-        tv.setTextColor(theme.textSecondary);
+        tv.setTextSize(11f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setLetterSpacing(theme.isIosGlass() ? 0.03f : 0.07f);
+        tv.setTextColor(theme.isMaterialYou() ? theme.primaryAccent : theme.textSecondary);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Math.round(parent.getChildCount() == 0 ? 2 * d : 8 * d);
+        lp.topMargin = Math.round(parent.getChildCount() == 0 ? 2 * d : 10 * d);
         lp.bottomMargin = Math.round(6 * d);
-        tv.setPadding(Math.round(2 * d), 0, 0, 0);
+        tv.setPadding(Math.round((theme.isIosGlass() ? 10 : 4) * d), 0, 0, 0);
         parent.addView(tv, lp);
     }
 
@@ -848,11 +1107,13 @@ public final class HerTokDownloader {
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextSize(10f);
-        tv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        tv.setLetterSpacing(0.06f);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setLetterSpacing(0.05f);
         tv.setTextColor(theme.primaryAccent);
-        tv.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
-        tv.setBackground(HerMaxShapes.squircleCard(theme.primaryContainer, theme.strokeSubtle, Math.round(8 * d)));
+        tv.setPadding(Math.round(8 * d), Math.round(3 * d), Math.round(8 * d), Math.round(3 * d));
+        float rad = theme.isMinimal() ? 6 * d : 999f;
+        tv.setBackground(HerMaxShapes.squircleCard(theme.primaryContainer,
+                theme.isMinimal() ? theme.strokeSubtle : 0, rad));
         return tv;
     }
 
@@ -860,10 +1121,14 @@ public final class HerTokDownloader {
         TextView chip = new TextView(ctx);
         chip.setText(text);
         chip.setTextSize(10.5f);
-        chip.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         chip.setTextColor(theme.textPrimary);
-        chip.setPadding(Math.round(8 * d), Math.round(4 * d), Math.round(8 * d), Math.round(4 * d));
-        chip.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, Math.round(8 * d)));
+        chip.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+        float rad = theme.isMinimal() ? 6 * d : (theme.isIosGlass() ? 999f : 10 * d);
+        int bg = theme.isIosGlass()
+                ? (theme.isDark ? 0xFF2C2C2E : 0xFFEFEFF4)
+                : theme.surfaceCard;
+        chip.setBackground(HerMaxShapes.squircleCard(bg, theme.strokeSubtle, rad));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = Math.round(6 * d);
@@ -900,19 +1165,26 @@ public final class HerTokDownloader {
             return;
         }
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        final int total = media.photoUrls.size();
+        HerMaxSheet.showFloatingBanner(ctx, "Скачивание слайдшоу",
+                "0 / " + total + " фото без водяного знака",
+                HerMaxShapes.GlyphDrawable.ICON_LAYERS, 3);
         IO_EXEC.execute(() -> {
             int okCnt = 0;
-            int total = media.photoUrls.size();
             for (int i = 0; i < total; i++) {
                 String u = media.photoUrls.get(i);
+                int pct = Math.min(96, Math.max(5, ((i + 1) * 95) / Math.max(1, total)));
+                HerMaxSheet.showFloatingBanner(app, "Слайдшоу без знака",
+                        "Фото " + (i + 1) + " из " + total,
+                        HerMaxShapes.GlyphDrawable.ICON_LAYERS, pct);
                 try {
                     String slug = (media.author.isEmpty() ? "slide" : media.author) + "_p" + (i + 1);
-                    if (downloadUrlsSync(app, Collections.singletonList(u), false, true, slug) != null) okCnt++;
+                    if (downloadUrlsSync(app, Collections.singletonList(u), false, true, slug, false) != null) okCnt++;
                 } catch (Throwable ignored) {
                 }
             }
             notifyResult(app, callback, okCnt > 0,
-                    "Сохранено фото: " + okCnt + "/" + total + " в " + resolveRelativeFolder(false, true));
+                    "Фото: " + okCnt + "/" + total + " -> " + resolveRelativeFolder(false, true));
         });
     }
 
@@ -1022,13 +1294,18 @@ public final class HerTokDownloader {
             return;
         }
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
+        final String kindTitle = isAudio ? "Загрузка аудио без знака"
+                : (isImage ? "Загрузка изображения HD" : "Загрузка видео без знака");
+        final int kindIcon = isAudio ? HerMaxShapes.GlyphDrawable.ICON_MUSIC
+                : (isImage ? HerMaxShapes.GlyphDrawable.ICON_SPARK : HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD);
+        HerMaxSheet.showFloatingBanner(ctx, kindTitle, "Подключение к CDN...", kindIcon, 3);
         IO_EXEC.execute(() -> {
             try {
-                String savedDesc = downloadUrlsSync(app, urls, isAudio, isImage, slug);
+                String savedDesc = downloadUrlsSync(app, urls, isAudio, isImage, slug, true);
                 if (savedDesc != null) {
-                    notifyResult(app, callback, true, "Сохранено: " + savedDesc);
+                    notifyResult(app, callback, true, savedDesc);
                 } else {
-                    notifyResult(app, callback, false, "Не удалось скачать медиа ни с одного зеркала");
+                    notifyResult(app, callback, false, "Не удалось скачать ни с одного зеркала");
                 }
             } catch (Throwable t) {
                 notifyResult(app, callback, false, "Ошибка скачивания: " + t.getMessage());
@@ -1064,7 +1341,7 @@ public final class HerTokDownloader {
     }
 
     private static String downloadUrlsSync(
-            Context app, List<String> urls, boolean isAudio, boolean isImage, String slug) throws Exception {
+            Context app, List<String> urls, boolean isAudio, boolean isImage, String slug, boolean emitProgress) throws Exception {
         Throwable lastErr = null;
         for (String urlStr : urls) {
             if (urlStr == null || urlStr.isEmpty()) continue;
@@ -1109,7 +1386,7 @@ public final class HerTokDownloader {
                 maybeCopyMetaForUrl(app, urlStr);
 
                 try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768)) {
-                    return writeToPublicMedia(app, in, fileName, mime, isAudio, isImage, expectedLen);
+                    return writeToPublicMedia(app, in, fileName, mime, isAudio, isImage, expectedLen, emitProgress);
                 }
             } catch (Throwable t) {
                 lastErr = t;
@@ -1204,7 +1481,15 @@ public final class HerTokDownloader {
 
     private static String writeToPublicMedia(
             Context ctx, InputStream in, String fileName, String mime, boolean isAudio, boolean isImage, long expectedBytes) throws Exception {
+        return writeToPublicMedia(ctx, in, fileName, mime, isAudio, isImage, expectedBytes, false);
+    }
+
+    private static String writeToPublicMedia(
+            Context ctx, InputStream in, String fileName, String mime, boolean isAudio, boolean isImage, long expectedBytes, boolean emitProgress) throws Exception {
         String relFolder = resolveRelativeFolder(isAudio, isImage);
+        String bannerTitle = isAudio ? "Сохранение звука" : (isImage ? "Сохранение фото HD" : "Скачивание без знака");
+        int bannerIcon = isAudio ? HerMaxShapes.GlyphDrawable.ICON_MUSIC
+                : (isImage ? HerMaxShapes.GlyphDrawable.ICON_SPARK : HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD);
         if (Build.VERSION.SDK_INT >= 29) {
             ContentResolver cr = ctx.getContentResolver();
             Uri collection;
@@ -1227,7 +1512,8 @@ public final class HerTokDownloader {
             if (itemUri == null) throw new IllegalStateException("MediaStore insert returned null");
             try (OutputStream out = cr.openOutputStream(itemUri)) {
                 if (out == null) throw new IllegalStateException("Cannot open MediaStore stream");
-                long written = copyStreamCount(in, out);
+                long written = copyStreamCount(in, out, expectedBytes,
+                        emitProgress ? ctx : null, bannerTitle, fileName, bannerIcon);
                 if (written <= 0L || (expectedBytes > 0L && written != expectedBytes)) {
                     throw new IllegalStateException("Неполный поток (" + written + "/" + expectedBytes + ")");
                 }
@@ -1252,7 +1538,8 @@ public final class HerTokDownloader {
         }
         File outFile = new File(dir, fileName);
         try (FileOutputStream fos = new FileOutputStream(outFile)) {
-            long written = copyStreamCount(in, fos);
+            long written = copyStreamCount(in, fos, expectedBytes,
+                    emitProgress ? ctx : null, bannerTitle, fileName, bannerIcon);
             if (written <= 0L || (expectedBytes > 0L && written != expectedBytes)) {
                 throw new IllegalStateException("Неполный поток");
             }
@@ -1264,14 +1551,35 @@ public final class HerTokDownloader {
         return outFile.getAbsolutePath();
     }
 
-    private static long copyStreamCount(InputStream in, OutputStream out) throws Exception {
+    private static long copyStreamCount(
+            InputStream in, OutputStream out, long expectedBytes,
+            Context progressCtx, String bannerTitle, String fileName, int bannerIcon) throws Exception {
         byte[] buf = new byte[32768];
         long total = 0L;
+        int lastPct = -1;
+        long lastEmitMs = 0L;
         int n;
         while ((n = in.read(buf)) >= 0) {
             if (n > 0) {
                 out.write(buf, 0, n);
                 total += n;
+                if (progressCtx != null) {
+                    long now = System.currentTimeMillis();
+                    if (expectedBytes > 0L) {
+                        int pct = Math.max(4, Math.min(99, (int) ((total * 100L) / expectedBytes)));
+                        if (pct - lastPct >= 4 && (now - lastEmitMs >= 140L || pct >= 99)) {
+                            lastPct = pct;
+                            lastEmitMs = now;
+                            String sub = String.format(Locale.US, "%.1f / %.1f МБ · %s",
+                                    total / 1048576.0, expectedBytes / 1048576.0, fileName);
+                            HerMaxSheet.showFloatingBanner(progressCtx, bannerTitle, sub, bannerIcon, pct);
+                        }
+                    } else if (now - lastEmitMs >= 260L) {
+                        lastEmitMs = now;
+                        String sub = String.format(Locale.US, "%.1f МБ · %s", total / 1048576.0, fileName);
+                        HerMaxSheet.showFloatingBanner(progressCtx, bannerTitle, sub, bannerIcon, 55);
+                    }
+                }
             }
         }
         out.flush();
@@ -1281,8 +1589,35 @@ public final class HerTokDownloader {
     private static void notifyResult(Context ctx, DownloadCallback cb, boolean ok, String msg) {
         MAIN.post(() -> {
             if (cb != null) cb.onResult(ok, msg);
-            if (ctx != null) Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+            HerMaxSheet.showFloatingBanner(
+                    ctx,
+                    ok ? "Сохранено без знака" : "Ошибка загрузки",
+                    msg,
+                    ok ? HerMaxShapes.GlyphDrawable.ICON_CHECK : HerMaxShapes.GlyphDrawable.ICON_CLOSE,
+                    ok ? 100 : -1);
         });
+    }
+
+    private static String reflectStr(Object target, String method) {
+        if (target == null) return "";
+        try {
+            Method m = target.getClass().getMethod(method);
+            Object v = m.invoke(target);
+            return v instanceof String ? ((String) v).trim() : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static long reflectLong(Object target, String method) {
+        if (target == null) return 0L;
+        try {
+            Method m = target.getClass().getMethod(method);
+            Object v = m.invoke(target);
+            return v instanceof Number ? ((Number) v).longValue() : 0L;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 
     private static String safeStr(String s) {

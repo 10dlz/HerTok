@@ -16,6 +16,9 @@ import java.lang.reflect.Method;
 public final class HerSpeedControl {
     private static volatile String sLastAppliedAid = "";
     private static volatile long sLastApplyAtMs = 0L;
+    private static volatile String sActiveAid = "";
+    private static volatile String sOverrideAid = "";
+    private static volatile float sOverrideSpeed = -1f;
     private static volatile WeakReference<Object> sLatestController = new WeakReference<>(null);
     private static volatile long sLatestPosMs = 0L;
     private static volatile long sLatestDurMs = 0L;
@@ -30,6 +33,13 @@ public final class HerSpeedControl {
     public static void onPlaying(Object playerController, String aid) {
         if (playerController == null) return;
         sLatestController = new WeakReference<>(playerController);
+        if (aid != null && !aid.isEmpty()) {
+            sActiveAid = aid;
+            if (!aid.equals(sOverrideAid)) {
+                sOverrideAid = "";
+                sOverrideSpeed = -1f;
+            }
+        }
         if (aid != null && !aid.isEmpty() && !aid.equals(sLastAppliedAid)) {
             sLatestPosMs = 0L;
             long dur = resolveControllerDurationMs(playerController, aid);
@@ -52,8 +62,12 @@ public final class HerSpeedControl {
             if (posMs >= 0L) sLatestPosMs = posMs;
             if (durMs > 0L) sLatestDurMs = durMs;
         }
-        float target = HerTokConfig.getDefaultSpeed();
-        if (Math.abs(target - 1.0f) < 0.02f || playerController == null || aid == null || aid.isEmpty()) {
+        if (aid != null && !aid.isEmpty()) {
+            sActiveAid = aid;
+        }
+        boolean hasOverride = aid != null && !aid.isEmpty() && aid.equals(sOverrideAid) && sOverrideSpeed > 0.1f;
+        float target = hasOverride ? sOverrideSpeed : HerTokConfig.getDefaultSpeed();
+        if ((!hasOverride && Math.abs(target - 1.0f) < 0.02f) || playerController == null || aid == null || aid.isEmpty()) {
             return;
         }
         long now = SystemClock.uptimeMillis();
@@ -63,6 +77,14 @@ public final class HerSpeedControl {
         sLastAppliedAid = aid;
         sLastApplyAtMs = now;
         setSpeed(playerController, target);
+    }
+
+    public static float getEffectiveSpeed() {
+        String cur = sActiveAid;
+        if (cur != null && !cur.isEmpty() && cur.equals(sOverrideAid) && sOverrideSpeed > 0.1f) {
+            return sOverrideSpeed;
+        }
+        return HerTokConfig.getDefaultSpeed();
     }
 
     public static boolean seekRelativeSeconds(int deltaSec) {
@@ -80,9 +102,18 @@ public final class HerSpeedControl {
         float pct = (targetMs * 100f) / (float) dur;
         if (seekToPercent(ctrl, pct)) {
             sLatestPosMs = targetMs;
+            HerSeekBar.notifyExternalSeek(targetMs, dur);
             return true;
         }
         return false;
+    }
+
+    public static long getLastPosMs() {
+        return sLatestPosMs;
+    }
+
+    public static long getLastDurMs() {
+        return sLatestDurMs;
     }
 
     private static long resolveLivePositionMs(Object playerController) {
@@ -126,6 +157,17 @@ public final class HerSpeedControl {
     public static boolean setCurrentSpeed(float speed) {
         Object ctrl = sLatestController.get();
         if (ctrl == null) return false;
+        String aid = sActiveAid;
+        if (aid == null || aid.isEmpty()) {
+            HerTokDownloader.CapturedMedia latest = HerTokDownloader.getLatest();
+            if (latest != null && latest.aid != null) aid = latest.aid;
+        }
+        if (aid != null && !aid.isEmpty()) {
+            sOverrideAid = aid;
+            sOverrideSpeed = speed;
+            sLastAppliedAid = aid;
+            sLastApplyAtMs = SystemClock.uptimeMillis();
+        }
         setSpeed(ctrl, speed);
         return true;
     }

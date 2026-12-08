@@ -208,6 +208,16 @@ def build_hertok_apk(
             compress_type=zipfile.ZIP_DEFLATED,
         )
     ]
+    cats_assets_dir = paths.root_dir / "assets" / "hertok_cats"
+    if cats_assets_dir.is_dir():
+        for cat_asset in sorted(cats_assets_dir.glob("*.webp")):
+            additions.append(
+                ApkEntrySpec(
+                    name=f"assets/hertok_cats/{cat_asset.name}",
+                    data=cat_asset.read_bytes(),
+                    compress_type=zipfile.ZIP_DEFLATED,
+                )
+            )
 
     work_dir = Path(tempfile.mkdtemp(prefix="hertok_apk_"))
     try:

@@ -4,6 +4,8 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.app.Dialog;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -21,14 +23,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextPaint;
+import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.text.style.ClickableSpan;
 import android.text.style.DynamicDrawableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.ImageSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.util.Base64;
@@ -37,6 +43,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -70,7 +77,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -153,7 +159,8 @@ public final class HerTokBadges {
     private static final ConcurrentHashMap<String, String> UID_TO_HANDLE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> NICK_TO_UID = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> NICK_LOW_TO_UID = new ConcurrentHashMap<>();
-    private static final CopyOnWriteArrayList<WeakReference<TextView>> TRACKED_VIEWS = new CopyOnWriteArrayList<>();
+    private static final Object TRACK_LOCK = new Object();
+    private static final ArrayList<WeakReference<TextView>> TRACKED_VIEWS = new ArrayList<>();
 
     private static volatile PublicKey sPublicKey;
     private static volatile long sLastSyncMs = 0L;
@@ -165,6 +172,20 @@ public final class HerTokBadges {
     private static final int TAG_TAP_GUARD = 0x7A104404;
     private static final int TAG_BOUND_IDENTITY = 0x7A104405;
     private static final int TAG_BOUND_HANDLE = 0x7A104406;
+    private static final int TAG_FRAME_OVERLAY = 0x7A104407;
+    private static final int TAG_FRAME_SIG = 0x7A104408;
+
+    private static final class HerNickColorSpan extends ForegroundColorSpan {
+        HerNickColorSpan(int color) { super(color); }
+    }
+
+    private static final class HerNickTypefaceSpan extends TypefaceSpan {
+        HerNickTypefaceSpan(String family) { super(family); }
+    }
+
+    private static final class HerNickStyleSpan extends StyleSpan {
+        HerNickStyleSpan(int style) { super(style); }
+    }
 
     public static final class GrantRecord {
         public final String uid;
@@ -607,7 +628,7 @@ public final class HerTokBadges {
                             o.optString("v", ""),
                             o.optLong("t", 0L)));
                 }
-                styleChanged = LIVE_STYLES.size() != parsedStyles.size();
+                styleChanged = !stylesEqual(LIVE_STYLES, parsedStyles);
                 LIVE_STYLES.clear();
                 LIVE_STYLES.putAll(parsedStyles);
             }
@@ -621,6 +642,23 @@ public final class HerTokBadges {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean stylesEqual(Map<String, StyleRecord> a, Map<String, StyleRecord> b) {
+        if (a.size() != b.size()) return false;
+        for (Map.Entry<String, StyleRecord> e : a.entrySet()) {
+            StyleRecord mine = e.getValue();
+            StyleRecord other = b.get(e.getKey());
+            if (other == null || mine.ts != other.ts
+                    || !mine.nickFont.equals(other.nickFont)
+                    || !mine.nickColor.equals(other.nickColor)
+                    || !mine.frame.equals(other.frame)
+                    || !mine.frameColor.equals(other.frameColor)
+                    || !mine.vibe.equals(other.vibe)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean grantsEqual(Map<String, GrantRecord> a, Map<String, GrantRecord> b) {
@@ -890,6 +928,42 @@ public final class HerTokBadges {
         return sb.toString();
     }
 
+    /**
+     * Extracts readable nickname/handle characters from a CharSequence while excluding
+     * HerTok PUA markers and TikTok ReplacementSpan placeholder characters (e.g. '1'/'2'/'1234'
+     * backing inline dropdown/verified icon spans such as LX/0EDc).
+     */
+    private static String extractVisibleNicknameText(CharSequence cs) {
+        if (cs == null) return "";
+        int len = cs.length();
+        if (len == 0) return "";
+        boolean[] masked = null;
+        if (cs instanceof Spanned) {
+            Spanned sp = (Spanned) cs;
+            ReplacementSpan[] reps = sp.getSpans(0, len, ReplacementSpan.class);
+            if (reps != null && reps.length > 0) {
+                masked = new boolean[len];
+                for (ReplacementSpan rep : reps) {
+                    int s = Math.max(0, sp.getSpanStart(rep));
+                    int e = Math.min(len, sp.getSpanEnd(rep));
+                    for (int k = s; k < e; k++) {
+                        masked[k] = true;
+                    }
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder(len);
+        for (int i = 0; i < len; i++) {
+            if (masked != null && masked[i]) continue;
+            char c = cs.charAt(i);
+            if ((c >= 0xE000 && c <= 0xF8FF) || c == '\uFFFC' || c == '\u200E' || c == '\u200F') {
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
     private static boolean containsSessionMarker(CharSequence cs) {
         if (cs == null) return false;
         int len = cs.length();
@@ -898,6 +972,134 @@ public final class HerTokBadges {
             if (c >= MARK_FIRST && c <= MARK_LAST) return true;
         }
         return false;
+    }
+
+    private static long extractSessionMarkerMask(CharSequence cs) {
+        if (cs == null) return 0L;
+        long mask = 0L;
+        int len = cs.length();
+        for (int i = 0; i < len; i++) {
+            char c = cs.charAt(i);
+            if (c >= MARK_FIRST && c <= MARK_LAST) {
+                mask |= (1L << (c - MARK_FIRST));
+            }
+        }
+        return mask;
+    }
+
+    private static SpannableStringBuilder stripHerTokSpansAndMarkers(CharSequence source) {
+        SpannableStringBuilder ssb = source instanceof SpannableStringBuilder
+                ? new SpannableStringBuilder(source)
+                : new SpannableStringBuilder(source != null ? source : "");
+        int len = ssb.length();
+        if (len == 0) return ssb;
+
+        BadgeClickSpan[] clickSpans = ssb.getSpans(0, len, BadgeClickSpan.class);
+        if (clickSpans != null) {
+            for (BadgeClickSpan sp : clickSpans) ssb.removeSpan(sp);
+        }
+        HerNickColorSpan[] colSpans = ssb.getSpans(0, len, HerNickColorSpan.class);
+        if (colSpans != null) {
+            for (HerNickColorSpan sp : colSpans) ssb.removeSpan(sp);
+        }
+        HerNickTypefaceSpan[] tfSpans = ssb.getSpans(0, len, HerNickTypefaceSpan.class);
+        if (tfSpans != null) {
+            for (HerNickTypefaceSpan sp : tfSpans) ssb.removeSpan(sp);
+        }
+        HerNickStyleSpan[] stSpans = ssb.getSpans(0, len, HerNickStyleSpan.class);
+        if (stSpans != null) {
+            for (HerNickStyleSpan sp : stSpans) ssb.removeSpan(sp);
+        }
+        ImageSpan[] imgSpans = ssb.getSpans(0, len, ImageSpan.class);
+        if (imgSpans != null) {
+            for (ImageSpan sp : imgSpans) {
+                if (sp.getDrawable() instanceof BadgeGlyphDrawable) {
+                    ssb.removeSpan(sp);
+                }
+            }
+        }
+
+        for (int i = ssb.length() - 1; i >= 0; i--) {
+            char c = ssb.charAt(i);
+            if (c >= 0xE000 && c <= 0xF8FF) {
+                ssb.delete(i, i + 1);
+            }
+        }
+        return ssb;
+    }
+
+    private static int findBadgeInsertPos(Spanned sp) {
+        int pos = sp.length();
+        if (pos == 0) return 0;
+        ReplacementSpan[] reps = sp.getSpans(0, pos, ReplacementSpan.class);
+        if (reps == null || reps.length == 0) return pos;
+
+        boolean progressed = true;
+        while (progressed && pos > 0) {
+            progressed = false;
+            int minStart = pos;
+            for (ReplacementSpan rep : reps) {
+                if (rep instanceof ImageSpan && ((ImageSpan) rep).getDrawable() instanceof BadgeGlyphDrawable) {
+                    continue;
+                }
+                int st = sp.getSpanStart(rep);
+                int en = sp.getSpanEnd(rep);
+                if (st >= 0 && en >= pos && st < pos) {
+                    if (st < minStart) minStart = st;
+                }
+            }
+            if (minStart < pos) {
+                pos = minStart;
+                progressed = true;
+            }
+            while (pos > 0) {
+                char prev = sp.charAt(pos - 1);
+                if (prev == '\u200E' || prev == '\u200F' || prev == '\uFFFC') {
+                    pos--;
+                    progressed = true;
+                } else {
+                    break;
+                }
+            }
+        }
+        return pos;
+    }
+
+    /**
+     * Inserts badge marker chars at insertPos WITHOUT letting TikTok spans set with
+     * Spanned.SPAN_INCLUSIVE_EXCLUSIVE (0x11, e.g. LX/0EDc at index insertPos) expand to
+     * swallow the inserted badge characters.
+     */
+    private static void insertAtPreservingTrailingSpans(SpannableStringBuilder ssb, int insertPos, CharSequence text) {
+        if (text == null || text.length() == 0) return;
+        int len = ssb.length();
+        Object[] all = ssb.getSpans(0, len, Object.class);
+        List<Object> detached = new ArrayList<>();
+        List<Integer> starts = new ArrayList<>();
+        List<Integer> ends = new ArrayList<>();
+        List<Integer> flags = new ArrayList<>();
+        if (all != null) {
+            for (Object sp : all) {
+                int st = ssb.getSpanStart(sp);
+                int en = ssb.getSpanEnd(sp);
+                if (st >= insertPos && en >= st) {
+                    detached.add(sp);
+                    starts.add(st);
+                    ends.add(en);
+                    flags.add(ssb.getSpanFlags(sp));
+                    ssb.removeSpan(sp);
+                }
+            }
+        }
+        ssb.insert(insertPos, text);
+        int delta = text.length();
+        for (int i = 0; i < detached.size(); i++) {
+            int newSt = Math.min(ssb.length(), starts.get(i) + delta);
+            int newEn = Math.min(ssb.length(), ends.get(i) + delta);
+            if (newEn >= newSt) {
+                ssb.setSpan(detached.get(i), newSt, newEn, flags.get(i));
+            }
+        }
     }
 
     public static void bindUidToView(View view, String uid, String handle, String rawNick) {
@@ -912,7 +1114,7 @@ public final class HerTokBadges {
         }
         if (resolvedUid.isEmpty() || "0".equals(resolvedUid)) return;
         observeAccount(resolvedUid, cleanHandle, rawNick);
-        String curClean = tv.getText() != null ? stripMarkers(tv.getText().toString()).trim() : "";
+        String curClean = tv.getText() != null ? extractVisibleNicknameText(tv.getText()).trim() : "";
         String boundNick = stripMarkers(rawNick);
         boundNick = boundNick != null ? boundNick.trim() : "";
         tv.setTag(TAG_BOUND_UID, resolvedUid);
@@ -934,13 +1136,127 @@ public final class HerTokBadges {
             TextView tv = findProfileNicknameTextView(protocol);
             if (tv != null) {
                 bindUidToView(tv, uid, handle, nick);
+                applyProfileAvatarDecorNear(tv, uid);
                 MAIN.post(() -> {
                     TextView lateTv = findProfileNicknameTextView(protocol);
-                    if (lateTv != null) bindUidToView(lateTv, uid, handle, nick);
+                    if (lateTv != null) {
+                        bindUidToView(lateTv, uid, handle, nick);
+                        applyProfileAvatarDecorNear(lateTv, uid);
+                    }
                 });
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    private static StyleRecord resolveEffectiveStyle(String uid) {
+        if (uid == null || uid.isEmpty()) return null;
+        StyleRecord cloud = LIVE_STYLES.get(uid.trim());
+        String myUid = resolveCurrentAccount().uid;
+        if (myUid != null && !myUid.isEmpty() && myUid.equals(uid.trim())) {
+            String localFr = HerTokConfig.getProfFrame();
+            String localFc = HerTokConfig.getProfFrameColor();
+            String localFont = HerTokConfig.getProfNickFont();
+            String localNc = HerTokConfig.getProfNickColor();
+            String localVibe = HerTokConfig.getProfVibe();
+            boolean hasLocal = !"none".equals(localFr) || !"normal".equals(localFont)
+                    || !localNc.isEmpty() || !localVibe.isEmpty();
+            if (cloud == null && hasLocal) {
+                return new StyleRecord(uid, "", localFont, localNc, localFr, localFc, localVibe, 0L);
+            }
+        }
+        return cloud;
+    }
+
+    private static void applyProfileAvatarDecorNear(TextView anchorTv, String uid) {
+        if (anchorTv == null || uid == null || uid.isEmpty()) return;
+        try {
+            View headerRoot = locateProfileHeaderScope(anchorTv);
+            if (!(headerRoot instanceof ViewGroup)) return;
+            View avatarView = findProfileAvatarCandidate((ViewGroup) headerRoot, anchorTv.getResources().getDisplayMetrics().density, 0);
+            if (avatarView == null) return;
+
+            StyleRecord st = resolveEffectiveStyle(uid);
+            String frame = st != null ? st.frame : "none";
+            String frameColor = st != null ? st.frameColor : "theme";
+            String wantSig = frame + "|" + frameColor;
+            Object curSig = avatarView.getTag(TAG_FRAME_SIG);
+            if (wantSig.equals(curSig)) return;
+            avatarView.setTag(TAG_FRAME_SIG, wantSig);
+
+            Object oldDr = avatarView.getTag(TAG_FRAME_OVERLAY);
+            if (oldDr instanceof Drawable) {
+                avatarView.getOverlay().remove((Drawable) oldDr);
+                avatarView.setTag(TAG_FRAME_OVERLAY, null);
+            }
+            if (frame == null || frame.isEmpty() || "none".equals(frame)) return;
+
+            final Drawable frameDrawable = HerProfileDecor.buildAvatarFrameDrawable(
+                    avatarView.getContext(), frame, frameColor);
+            int w = avatarView.getWidth();
+            int h = avatarView.getHeight();
+            if (w > 0 && h > 0) {
+                frameDrawable.setBounds(0, 0, w, h);
+                avatarView.getOverlay().add(frameDrawable);
+                avatarView.setTag(TAG_FRAME_OVERLAY, frameDrawable);
+            } else {
+                avatarView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    int nw = r - l;
+                    int nh = b - t;
+                    Object attached = v.getTag(TAG_FRAME_OVERLAY);
+                    if (nw > 0 && nh > 0 && attached instanceof Drawable) {
+                        ((Drawable) attached).setBounds(0, 0, nw, nh);
+                    }
+                });
+                avatarView.post(() -> {
+                    int lw = avatarView.getWidth();
+                    int lh = avatarView.getHeight();
+                    if (lw > 0 && lh > 0) {
+                        frameDrawable.setBounds(0, 0, lw, lh);
+                        avatarView.getOverlay().add(frameDrawable);
+                        avatarView.setTag(TAG_FRAME_OVERLAY, frameDrawable);
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static View locateProfileHeaderScope(View v) {
+        View cur = v;
+        int maxH = Math.round(v.getResources().getDisplayMetrics().heightPixels * 0.56f);
+        for (int step = 0; cur != null && step < 7; step++) {
+            Object p = cur.getParent();
+            if (!(p instanceof View)) break;
+            View pv = (View) p;
+            if (pv.getId() == android.R.id.content || (pv.getHeight() > maxH && cur.getHeight() > 80)) break;
+            cur = pv;
+        }
+        return cur;
+    }
+
+    private static View findProfileAvatarCandidate(ViewGroup vg, float d, int depth) {
+        if (vg == null || depth > 7) return null;
+        int minPx = Math.round(58 * d);
+        int maxPx = Math.round(136 * d);
+        int tolPx = Math.round(14 * d);
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (ch.getVisibility() != View.VISIBLE) continue;
+            int w = ch.getWidth();
+            int h = ch.getHeight();
+            if (w >= minPx && w <= maxPx && h >= minPx && h <= maxPx && Math.abs(w - h) <= tolPx) {
+                String cls = ch.getClass().getName().toLowerCase(Locale.ROOT);
+                if (ch instanceof ImageView || cls.contains("avatar") || cls.contains("drawee") || cls.contains("image")) {
+                    return ch;
+                }
+            }
+            if (ch instanceof ViewGroup) {
+                View hit = findProfileAvatarCandidate((ViewGroup) ch, d, depth + 1);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
     }
 
     public static CharSequence bindProfileCharSequence(Object protocol, CharSequence raw) {
@@ -949,9 +1265,23 @@ public final class HerTokBadges {
             Object[] info = resolveProfileProtocolInfo(protocol);
             String uid = (String) info[0];
             String handle = (String) info[1];
-            String clean = stripMarkers(raw.toString());
+            String clean = extractVisibleNicknameText(raw).trim();
+            if (clean.isEmpty()) return raw;
             if (!uid.isEmpty()) {
                 observeAccount(uid, handle, clean);
+                if (raw instanceof Spanned) {
+                    SpannableStringBuilder ssb = stripHerTokSpansAndMarkers(raw);
+                    GrantRecord g = HerTokConfig.isBadgesEnabled() ? getValidGrant(uid) : null;
+                    if (g != null && g.mask > 0L) {
+                        int ins = findBadgeInsertPos(ssb);
+                        StringBuilder markers = new StringBuilder();
+                        for (int i = 0; i < BADGE_COUNT; i++) {
+                            if ((g.mask & (1L << i)) != 0L) markers.append((char) (MARK_FIRST + i));
+                        }
+                        insertAtPreservingTrailingSpans(ssb, ins, markers);
+                    }
+                    return ssb;
+                }
                 return decorateNickname(clean, uid, handle);
             }
         } catch (Throwable ignored) {
@@ -1079,9 +1409,8 @@ public final class HerTokBadges {
         }
 
         ensureLoaded();
-        String rawStr = input.toString();
-        String cleanText = stripMarkers(rawStr).trim();
         boolean hasBadges = containsSessionMarker(input);
+        String cleanText = extractVisibleNicknameText(input).trim();
 
         if (!hasBadges && (cleanText.isEmpty() || cleanText.length() > 64)) {
             return input;
@@ -1112,25 +1441,21 @@ public final class HerTokBadges {
         }
 
         if (!hasBadges) {
-            if (uid != null && HerTokConfig.isBadgesEnabled()) {
-                GrantRecord rec = getValidGrant(uid);
-                if (rec != null && rec.mask > 0L) {
-                    String decorated = decorateNickname(cleanText, uid, UID_TO_HANDLE.get(uid));
-                    if (containsSessionMarker(decorated)) {
-                        try {
-                            tv.setTag(TAG_RAW_NICK, cleanText);
-                            tv.setTag(TAG_BOUND_UID, uid);
-                            tv.setTag(TAG_BOUND_IDENTITY, cleanText);
-                            trackView(tv);
-                            return buildBadgedSpannable(tv, decorated, uid);
-                        } catch (Throwable ignored) {
-                            return input;
-                        }
+            GrantRecord rec = (uid != null && HerTokConfig.isBadgesEnabled()) ? getValidGrant(uid) : null;
+            StyleRecord st = uid != null ? LIVE_STYLES.get(uid) : null;
+            if ((rec != null && rec.mask > 0L) || st != null) {
+                try {
+                    if (rec != null && rec.mask > 0L && !HerTokConfig.isBadgesEnabled()) {
+                        rec = null;
                     }
+                    tv.setTag(TAG_RAW_NICK, cleanText);
+                    tv.setTag(TAG_BOUND_UID, uid);
+                    tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+                    trackView(tv);
+                    return buildBadgedSpannable(tv, input, uid);
+                } catch (Throwable ignored) {
+                    return input;
                 }
-            }
-            if (uid != null && LIVE_STYLES.containsKey(uid)) {
-                return applyStyleToPlainNick(tv, input, uid);
             }
             return input;
         }
@@ -1144,7 +1469,7 @@ public final class HerTokBadges {
             trackView(tv);
             return buildBadgedSpannable(tv, input, uid);
         } catch (Throwable ignored) {
-            return stripMarkers(rawStr);
+            return stripHerTokSpansAndMarkers(input);
         }
     }
 
@@ -1189,14 +1514,6 @@ public final class HerTokBadges {
         return NICK_LOW_TO_UID.get(cleanText.toLowerCase(Locale.ROOT));
     }
 
-    private static CharSequence applyStyleToPlainNick(TextView tv, CharSequence source, String uid) {
-        StyleRecord st = LIVE_STYLES.get(uid);
-        if (st == null) return source;
-        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
-        applyFontAndColor(ssb, 0, ssb.length(), st);
-        return ssb;
-    }
-
     private static boolean alreadyHasBadgeSpan(Spanned sp) {
         try {
             ImageSpan[] spans = sp.getSpans(0, sp.length(), ImageSpan.class);
@@ -1211,61 +1528,77 @@ public final class HerTokBadges {
     }
 
     private static SpannableStringBuilder buildBadgedSpannable(TextView tv, CharSequence source, String explicitUid) {
-        String raw = source.toString();
-        String cleanText = stripMarkers(raw).trim();
+        long fallbackMask = extractSessionMarkerMask(source);
+        String cleanText = extractVisibleNicknameText(source).trim();
         String uid = explicitUid;
         if (uid == null || uid.isEmpty()) uid = resolveUidByText(cleanText);
         if (uid == null) {
             Object oldUid = tv.getTag(TAG_BOUND_UID);
             if (oldUid instanceof String) uid = (String) oldUid;
         }
-        if (uid != null) {
+        if (uid != null && !uid.isEmpty()) {
             tv.setTag(TAG_BOUND_UID, uid);
             tv.setTag(TAG_BOUND_IDENTITY, cleanText);
+            if (!cleanText.isEmpty()) {
+                NICK_TO_UID.put(cleanText, uid);
+                NICK_LOW_TO_UID.put(cleanText.toLowerCase(Locale.ROOT), uid);
+            }
         }
-        final String targetUid = uid;
-        final GrantRecord rec = targetUid != null ? getValidGrant(targetUid) : null;
+        final String targetUid = (uid != null && !uid.isEmpty()) ? uid : null;
+        final boolean enabled = HerTokConfig.isBadgesEnabled();
+        final GrantRecord rec = (enabled && targetUid != null) ? getValidGrant(targetUid) : null;
         final StyleRecord st = targetUid != null ? LIVE_STYLES.get(targetUid) : null;
-        String sig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+        long maskToRender = (rec != null && rec.mask > 0L) ? rec.mask : (enabled ? fallbackMask : 0L);
+
+        String sig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : ("m=" + maskToRender))
                 + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
         tv.setTag(TAG_APPLIED_SIG, sig);
 
-        SpannableStringBuilder ssb = new SpannableStringBuilder(source);
-        int nameEnd = raw.length();
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (c >= MARK_FIRST && c <= MARK_LAST) {
-                nameEnd = i;
-                break;
+        // Preserve all native TikTok spans (e.g. LX/0EDc dropdown/verified placeholders '1'/'2')
+        // while stripping stale HerTok glyphs/styles and inserting badges before trailing icon spans.
+        SpannableStringBuilder ssb = stripHerTokSpansAndMarkers(source);
+        int insertPos = findBadgeInsertPos(ssb);
+        if (st != null && insertPos > 0) {
+            applyFontAndColor(ssb, 0, insertPos, st);
+        }
+
+        if (maskToRender > 0L) {
+            StringBuilder markerChars = new StringBuilder();
+            int[] badgeIndices = new int[BADGE_COUNT];
+            int count = 0;
+            for (int i = 0; i < BADGE_COUNT; i++) {
+                if ((maskToRender & (1L << i)) != 0L) {
+                    markerChars.append((char) (MARK_FIRST + i));
+                    badgeIndices[count++] = i;
+                }
             }
-        }
-        if (st != null && nameEnd > 0) {
-            applyFontAndColor(ssb, 0, nameEnd, st);
-        }
+            if (count > 0) {
+                insertAtPreservingTrailingSpans(ssb, insertPos, markerChars);
+                float pxSize = tv.getTextSize();
+                int iconSize = Math.max(20, Math.round(pxSize * 0.90f));
+                float density = tv.getResources().getDisplayMetrics().density;
+                int gapPx = Math.max(2, Math.round(2.0f * density));
+                int align = Build.VERSION.SDK_INT >= 29
+                        ? DynamicDrawableSpan.ALIGN_CENTER
+                        : DynamicDrawableSpan.ALIGN_BOTTOM;
 
-        float pxSize = tv.getTextSize();
-        int iconSize = Math.max(20, Math.round(pxSize * 0.90f));
-        float density = tv.getResources().getDisplayMetrics().density;
-        int gapPx = Math.max(2, Math.round(2.0f * density));
-        int align = Build.VERSION.SDK_INT >= 29 ? DynamicDrawableSpan.ALIGN_CENTER : DynamicDrawableSpan.ALIGN_BOTTOM;
+                for (int k = 0; k < count; k++) {
+                    int idx = badgeIndices[k];
+                    int pos = insertPos + k;
+                    String customHex = rec != null ? rec.colorHex : "";
+                    BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
+                    drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
+                    ImageSpan imgSpan = new ImageSpan(drawable, align);
+                    ssb.setSpan(imgSpan, pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 
-        for (int i = 0; i < ssb.length(); i++) {
-            char c = ssb.charAt(i);
-            if (c >= MARK_FIRST && c <= MARK_LAST) {
-                final int idx = c - MARK_FIRST;
-                String customHex = rec != null ? rec.colorHex : "";
-                BadgeGlyphDrawable drawable = new BadgeGlyphDrawable(idx, customHex, iconSize, gapPx);
-                drawable.setBounds(0, 0, iconSize + gapPx, iconSize);
-                ImageSpan imgSpan = new ImageSpan(drawable, align);
-                ssb.setSpan(imgSpan, i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-
-                if (targetUid != null) {
-                    ssb.setSpan(new BadgeClickSpan(targetUid, cleanText, idx), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    if (targetUid != null) {
+                        ssb.setSpan(new BadgeClickSpan(targetUid, cleanText, idx), pos, pos + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                 }
             }
         }
 
-        if (targetUid != null) {
+        if (targetUid != null && maskToRender > 0L) {
             installBadgeTapInterceptor(tv);
         }
         return ssb;
@@ -1275,14 +1608,14 @@ public final class HerTokBadges {
         if (start >= end || st == null) return;
         if (!st.nickColor.isEmpty()) {
             int col = parseColorSafe(st.nickColor, 0);
-            if (col != 0) ssb.setSpan(new ForegroundColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (col != 0) ssb.setSpan(new HerNickColorSpan(col), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if ("mono".equals(st.nickFont)) {
-            ssb.setSpan(new TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickTypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         } else if ("serif".equals(st.nickFont)) {
-            ssb.setSpan(new TypefaceSpan("serif"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickTypefaceSpan("serif"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         } else if ("bold".equals(st.nickFont) || "soft".equals(st.nickFont)) {
-            ssb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new HerNickStyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
@@ -1308,26 +1641,32 @@ public final class HerTokBadges {
     }
 
     private static void trackView(TextView tv) {
+        if (tv == null) return;
         int cap = HerTokConfig.isWeakPhoneMode() ? 60 : 160;
-        for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
-            TextView existing = TRACKED_VIEWS.get(i).get();
-            if (existing == null) TRACKED_VIEWS.remove(i);
-            else if (existing == tv) return;
+        synchronized (TRACK_LOCK) {
+            for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
+                TextView existing = TRACKED_VIEWS.get(i).get();
+                if (existing == null) {
+                    TRACKED_VIEWS.remove(i);
+                } else if (existing == tv) {
+                    return;
+                }
+            }
+            while (TRACKED_VIEWS.size() >= cap) {
+                TRACKED_VIEWS.remove(0);
+            }
+            TRACKED_VIEWS.add(new WeakReference<>(tv));
         }
-        if (TRACKED_VIEWS.size() > cap) TRACKED_VIEWS.remove(0);
-        TRACKED_VIEWS.add(new WeakReference<>(tv));
     }
 
     private static void applyToTrackedTextView(TextView tv, String explicitUid) {
         if (tv == null) return;
         CharSequence curText = tv.getText();
         Object rawTag = tv.getTag(TAG_RAW_NICK);
-        String clean = "";
-        if (curText != null && curText.length() > 0) {
-            clean = stripMarkers(curText.toString()).trim();
-        } else if (rawTag instanceof String) {
-            clean = stripMarkers((String) rawTag).trim();
-        }
+        CharSequence baseCs = (curText != null && curText.length() > 0)
+                ? curText
+                : (rawTag instanceof CharSequence ? (CharSequence) rawTag : "");
+        String clean = extractVisibleNicknameText(baseCs).trim();
         if (clean.isEmpty()) return;
 
         String uid = explicitUid;
@@ -1343,34 +1682,39 @@ public final class HerTokBadges {
 
         GrantRecord rec = HerTokConfig.isBadgesEnabled() ? getValidGrant(uid) : null;
         StyleRecord st = LIVE_STYLES.get(uid);
-        String targetSig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : "")
+        long expectMask = (rec != null && rec.mask > 0L) ? rec.mask : 0L;
+        String targetSig = (rec != null ? (rec.mask + ":" + rec.colorHex + ":" + rec.label) : ("m=" + expectMask))
                 + "|" + (st != null ? (st.nickFont + ":" + st.nickColor) : "");
         Object prevSig = tv.getTag(TAG_APPLIED_SIG);
         boolean alreadyHasSpan = curText instanceof Spanned && alreadyHasBadgeSpan((Spanned) curText);
-        if (targetSig.equals(prevSig) && ((rec != null && rec.mask > 0L) == alreadyHasSpan)) {
+        if (targetSig.equals(prevSig) && ((expectMask > 0L) == alreadyHasSpan)) {
             return;
         }
 
-        String refreshed = decorateNickname(clean, uid, UID_TO_HANDLE.get(uid));
-        if (containsSessionMarker(refreshed)) {
-            tv.setText(buildBadgedSpannable(tv, refreshed, uid));
-        } else if (st != null) {
-            tv.setTag(TAG_APPLIED_SIG, targetSig);
-            tv.setText(applyStyleToPlainNick(tv, clean, uid));
+        if (expectMask > 0L || st != null) {
+            tv.setText(buildBadgedSpannable(tv, baseCs, uid), TextView.BufferType.SPANNABLE);
         } else if (alreadyHasSpan) {
             tv.setTag(TAG_APPLIED_SIG, "");
-            tv.setText(clean);
+            tv.setText(stripHerTokSpansAndMarkers(baseCs), TextView.BufferType.SPANNABLE);
         }
     }
 
     private static void refreshTrackedViews() {
-        for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
-            TextView tv = TRACKED_VIEWS.get(i).get();
-            if (tv == null || !tv.isAttachedToWindow()) {
-                if (tv == null) TRACKED_VIEWS.remove(i);
-                continue;
+        List<TextView> live = new ArrayList<>();
+        synchronized (TRACK_LOCK) {
+            for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
+                TextView tv = TRACKED_VIEWS.get(i).get();
+                if (tv == null) {
+                    TRACKED_VIEWS.remove(i);
+                    continue;
+                }
+                if (tv.isAttachedToWindow()) {
+                    live.add(tv);
+                }
             }
-            applyToTrackedTextView(tv, null);
+        }
+        for (int i = 0; i < live.size(); i++) {
+            applyToTrackedTextView(live.get(i), null);
         }
     }
 
@@ -1411,13 +1755,16 @@ public final class HerTokBadges {
         BadgeClickSpan[] spans = buffer.getSpans(lineStart, lineEnd, BadgeClickSpan.class);
         if (spans == null || spans.length == 0) return null;
 
-        float hitSlop = Math.max(8f, widget.getResources().getDisplayMetrics().density * 6f);
+        float hitSlop = Math.max(4f, widget.getResources().getDisplayMetrics().density * 3f);
         for (BadgeClickSpan sp : spans) {
             int st = buffer.getSpanStart(sp);
             int en = buffer.getSpanEnd(sp);
             if (st < 0 || en <= st) continue;
-            float left = layout.getPrimaryHorizontal(st) - hitSlop;
-            float right = left + widget.getTextSize() * 1.15f + hitSlop * 2f;
+            float glyphStart = layout.getPrimaryHorizontal(st);
+            float glyphEnd = en <= buffer.length() ? layout.getPrimaryHorizontal(en) : (glyphStart + widget.getTextSize());
+            if (glyphEnd <= glyphStart) glyphEnd = glyphStart + widget.getTextSize();
+            float left = Math.min(glyphStart, glyphEnd) - hitSlop;
+            float right = Math.max(glyphStart, glyphEnd) + hitSlop;
             if (x >= left && x <= right) {
                 return sp;
             }
@@ -1432,53 +1779,109 @@ public final class HerTokBadges {
     }
 
     public static void showHolderDialog(Context ctx, String uid, String displayName, int tappedIdx) {
-        Activity act = (ctx instanceof Activity) ? (Activity) ctx : HerTokProvider.getTopActivity();
+        Activity act = HerMaxSheet.unwrapActivity(ctx);
         if (act == null || act.isFinishing()) return;
-        HerTokTheme theme = HerTokTheme.resolve(act);
-        GrantRecord rec = getValidGrant(uid);
-        StyleRecord style = getStyleForUid(uid);
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final GrantRecord rec = getValidGrant(uid);
+        final StyleRecord style = resolveEffectiveStyle(uid);
         String handle = UID_TO_HANDLE.get(uid);
         if (handle == null && rec != null) handle = rec.handle;
         if ((handle == null || handle.isEmpty()) && style != null) handle = style.handle;
 
-        float d = act.getResources().getDisplayMetrics().density;
-        int pad = Math.round(18 * d);
+        final float d = act.getResources().getDisplayMetrics().density;
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
-        ScrollView scroller = new ScrollView(act);
-        scroller.setBackgroundColor(theme.bgCanvas);
+        float cardRad = theme.isMinimal() ? 12 * d : (theme.isIosGlass() ? 18 * d : 22 * d);
+        LinearLayout hero = new LinearLayout(act);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setPadding(Math.round(14 * d), Math.round(13 * d), Math.round(14 * d), Math.round(13 * d));
+        hero.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, cardRad));
 
-        LinearLayout root = new LinearLayout(act);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
-        scroller.addView(root);
+        TextView eyebrow = new TextView(act);
+        eyebrow.setText("ПРОФИЛЬ ЗНАЧКОВ HERTOK");
+        eyebrow.setTextSize(10f);
+        eyebrow.setLetterSpacing(0.06f);
+        eyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        eyebrow.setTextColor(theme.primaryAccent);
+        hero.addView(eyebrow);
 
-        // Header strip
         TextView nameTv = new TextView(act);
         String title = (displayName != null && !displayName.isEmpty()) ? displayName : ("UID " + uid);
         nameTv.setText(title);
-        nameTv.setTextSize(19f);
+        nameTv.setTextSize(17.5f);
         nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         nameTv.setTextColor(theme.textPrimary);
-        root.addView(nameTv);
+        nameTv.setPadding(0, Math.round(2 * d), 0, 0);
+        hero.addView(nameTv);
 
-        TextView subTv = new TextView(act);
         String sub = (handle != null && !handle.isEmpty() ? "@" + handle + " · " : "") + "ID: " + uid;
-        if (style != null && !style.vibe.isEmpty()) {
-            sub += "\nСтатус в HerTok: " + style.vibe;
-        }
+        TextView subTv = new TextView(act);
         subTv.setText(sub);
-        subTv.setTextSize(12.5f);
+        subTv.setTextSize(12f);
         subTv.setTextColor(theme.textSecondary);
-        root.addView(subTv);
+        hero.addView(subTv);
 
-        View sp1 = new View(act);
-        sp1.setLayoutParams(new LinearLayout.LayoutParams(1, Math.round(12 * d)));
-        root.addView(sp1);
+        if (style != null && (!style.vibe.isEmpty() || !"none".equals(style.frame))) {
+            LinearLayout metaChips = new LinearLayout(act);
+            metaChips.setOrientation(LinearLayout.HORIZONTAL);
+            metaChips.setPadding(0, Math.round(8 * d), 0, 0);
+            if (!style.vibe.isEmpty()) {
+                TextView vibeChip = new TextView(act);
+                vibeChip.setText("Вайб: " + style.vibe);
+                vibeChip.setTextSize(11.5f);
+                vibeChip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                vibeChip.setTextColor(theme.primaryAccent);
+                vibeChip.setPadding(Math.round(10 * d), Math.round(5 * d), Math.round(10 * d), Math.round(5 * d));
+                vibeChip.setBackground(HerMaxShapes.squircleCard(
+                        theme.primaryContainer, theme.isMinimal() ? theme.strokeSubtle : 0,
+                        theme.isMinimal() ? 6 * d : 999f));
+                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                vlp.rightMargin = Math.round(6 * d);
+                metaChips.addView(vibeChip, vlp);
+            }
+            if (!"none".equals(style.frame)) {
+                TextView frChip = new TextView(act);
+                frChip.setText("Рамка: " + HerProfileDecor.shapeTitle(style.frame));
+                frChip.setTextSize(11.5f);
+                frChip.setTextColor(theme.textPrimary);
+                frChip.setPadding(Math.round(10 * d), Math.round(5 * d), Math.round(10 * d), Math.round(5 * d));
+                frChip.setBackground(HerMaxShapes.squircleCard(
+                        theme.surfaceCard, theme.strokeSubtle, theme.isMinimal() ? 6 * d : 999f));
+                metaChips.addView(frChip);
+            }
+            hero.addView(metaChips);
+        }
 
+        if (rec != null && (!rec.label.isEmpty() || !rec.sourceTag.isEmpty())) {
+            String dateStr = rec.timestampSec > 0L
+                    ? new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(rec.timestampSec * 1000L))
+                    : "";
+            String originText = "Выдача: " + (rec.label.isEmpty() ? rec.sourceTag : rec.label);
+            if (!dateStr.isEmpty()) originText += " · " + dateStr;
+            TextView origTv = new TextView(act);
+            origTv.setText(originText);
+            origTv.setTextSize(11.8f);
+            origTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            origTv.setTextColor(theme.badgeTint);
+            origTv.setPadding(0, Math.round(7 * d), 0, 0);
+            hero.addView(origTv);
+        }
+
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.bottomMargin = Math.round(10 * d);
+        sheet.addView(hero, hlp);
+
+        ScrollView scroller = new ScrollView(act);
+        scroller.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        int itemCount = 0;
         if (rec != null && rec.mask > 0L) {
             List<BadgeItem> items = grantToBadgeItems(rec);
-
-            // Put tapped badge first if user tapped a specific icon
             if (tappedIdx >= 0) {
                 Collections.sort(items, (a, b) -> {
                     if (a.index == tappedIdx) return -1;
@@ -1486,63 +1889,43 @@ public final class HerTokBadges {
                     return Integer.compare(a.index, b.index);
                 });
             }
-
-            if (!rec.label.isEmpty() || !rec.sourceTag.isEmpty()) {
-                LinearLayout originBox = new LinearLayout(act);
-                originBox.setOrientation(LinearLayout.VERTICAL);
-                originBox.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
-                GradientDrawable obg = new GradientDrawable();
-                obg.setCornerRadius(14 * d);
-                obg.setColor(theme.primaryContainer);
-                originBox.setBackground(obg);
-
-                TextView origTv = new TextView(act);
-                String dateStr = rec.timestampSec > 0L
-                        ? new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(rec.timestampSec * 1000L))
-                        : "";
-                String originText = "Откуда: " + (rec.label.isEmpty() ? rec.sourceTag : rec.label);
-                if (!dateStr.isEmpty()) originText += " · " + dateStr;
-                origTv.setText(originText);
-                origTv.setTextSize(12.5f);
-                origTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                origTv.setTextColor(theme.badgeTint);
-                originBox.addView(origTv);
-
-                LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                olp.bottomMargin = Math.round(10 * d);
-                root.addView(originBox, olp);
-            }
-
-            for (BadgeItem item : items) {
+            itemCount = items.size();
+            for (int i = 0; i < items.size(); i++) {
+                BadgeItem item = items.get(i);
                 boolean isHighlighted = (item.index == tappedIdx);
+                int pos = items.size() == 1
+                        ? HerMaxShapes.POS_SINGLE
+                        : (i == 0 ? HerMaxShapes.POS_TOP : (i == items.size() - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
+
                 LinearLayout row = new LinearLayout(act);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
-
-                GradientDrawable rbg = new GradientDrawable();
-                rbg.setCornerRadius(16 * d);
-                rbg.setColor(isHighlighted ? theme.primaryContainer : theme.surfaceCard);
-                if (isHighlighted) rbg.setStroke(Math.round(2 * d), theme.primaryAccent);
-                else rbg.setStroke(1, theme.strokeSubtle);
-                row.setBackground(rbg);
+                row.setPadding(Math.round(13 * d), Math.round(11 * d), Math.round(13 * d), Math.round(11 * d));
+                if (theme.isIosGlass() || theme.isMinimal()) {
+                    row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, 56f));
+                } else {
+                    row.setBackground(HerMaxShapes.squircleCard(
+                            isHighlighted ? theme.primaryContainer : theme.surfaceElevated,
+                            isHighlighted ? theme.primaryAccent : theme.strokeSubtle,
+                            18 * d));
+                }
 
                 ImageView ico = new ImageView(act);
-                int icoSz = Math.round(32 * d);
+                int icoSz = Math.round(34 * d);
                 ico.setImageDrawable(new BadgeGlyphDrawable(item.index, item.colorHex, icoSz, 0));
                 row.addView(ico, new LinearLayout.LayoutParams(icoSz, icoSz));
 
                 LinearLayout col = new LinearLayout(act);
                 col.setOrientation(LinearLayout.VERTICAL);
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 clp.leftMargin = Math.round(12 * d);
 
                 TextView tTv = new TextView(act);
                 tTv.setText(item.title + (isHighlighted ? " · выбран" : ""));
                 tTv.setTextSize(14.5f);
                 tTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-                tTv.setTextColor(theme.textPrimary);
+                tTv.setTextColor(isHighlighted ? theme.primaryAccent : theme.textPrimary);
                 col.addView(tTv);
 
                 TextView dTv = new TextView(act);
@@ -1554,110 +1937,368 @@ public final class HerTokBadges {
 
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.bottomMargin = Math.round(8 * d);
-                root.addView(row, rlp);
+                rlp.bottomMargin = (theme.isIosGlass() || theme.isMinimal()) ? 0 : Math.round(7 * d);
+                list.addView(row, rlp);
             }
         } else {
             TextView empty = new TextView(act);
-            empty.setText("Активных значков нет.");
-            empty.setTextColor(theme.textSecondary);
-            root.addView(empty);
-        }
-
-        float maxH = act.getResources().getDisplayMetrics().heightPixels * 0.56f;
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (rec != null && rec.mask > 0L) {
-            slp.height = Math.round(maxH);
-        }
-        HerMaxSheet.showCenterCard(
-                act,
-                theme,
-                "Профиль значков HerTok",
-                scroller,
-                "Ввести код",
-                v -> showRedeemCodeDialog(act, null),
-                "Закрыть",
-                null,
-                null,
-                null);
-    }
-
-    public static void showActiveHoldersDialog(Activity act) {
-        if (act == null || act.isFinishing()) return;
-        HerTokTheme theme = HerTokTheme.resolve(act);
-        float d = act.getResources().getDisplayMetrics().density;
-        int pad = Math.round(16 * d);
-
-        List<GrantRecord> list = getAllActiveGrants();
-        ScrollView scroller = new ScrollView(act);
-        scroller.setBackgroundColor(theme.bgCanvas);
-        LinearLayout root = new LinearLayout(act);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(pad, pad, pad, pad);
-        scroller.addView(root);
-
-        TextView metaTv = new TextView(act);
-        metaTv.setText(getLastSyncSummary() + " · активных: " + list.size());
-        metaTv.setTextSize(12.5f);
-        metaTv.setTextColor(theme.textSecondary);
-        metaTv.setPadding(0, 0, 0, Math.round(10 * d));
-        root.addView(metaTv);
-
-        if (list.isEmpty()) {
-            TextView empty = new TextView(act);
-            empty.setText("Список пока пуст. Проверьте сеть или нажмите «Синхронизировать».");
+            empty.setText("Активных значков пока нет. Активируй промокод или открой каталог всех значков.");
             empty.setTextSize(13.5f);
             empty.setTextColor(theme.textSecondary);
-            root.addView(empty);
-        } else {
-            for (GrantRecord rec : list) {
+            empty.setPadding(Math.round(4 * d), Math.round(8 * d), Math.round(4 * d), Math.round(8 * d));
+            list.addView(empty);
+        }
+
+        scroller.addView(list);
+        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.44f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (itemCount > 4) slp.height = maxH;
+        slp.bottomMargin = Math.round(12 * d);
+        sheet.addView(scroller, slp);
+
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
+        clp.rightMargin = Math.round(6 * d);
+        actions.addView(closeBtn, clp);
+
+        TextView catBtn = HerMaxSheet.makePillBtn(act, theme, "Все (24)", 0, v -> {
+            dlg.dismiss();
+            showBadgeCatalogSheet(act);
+        });
+        LinearLayout.LayoutParams catLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
+        catLp.rightMargin = Math.round(6 * d);
+        actions.addView(catBtn, catLp);
+
+        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, "Ввести код", 1, v -> {
+            dlg.dismiss();
+            showRedeemCodeDialog(act, null);
+        });
+        actions.addView(codeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f));
+        sheet.addView(actions);
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
+    }
+
+    public static void showActiveHoldersDialog(final Activity act) {
+        if (act == null || act.isFinishing()) return;
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final float d = act.getResources().getDisplayMetrics().density;
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+
+        HerMaxSheet.addHeader(sheet, theme, "Владельцы значков HerTok",
+                getLastSyncSummary() + " · активных: " + activeHoldersCount());
+
+        final EditText searchEt = HerMaxSheet.makeMaterialInput(act, theme, "Поиск по @нику, UID или описанию...", "");
+        searchEt.setSingleLine(true);
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchLp.bottomMargin = Math.round(10 * d);
+        sheet.addView(searchEt, searchLp);
+
+        ScrollView scroller = new ScrollView(act);
+        scroller.setVerticalScrollBarEnabled(false);
+        final LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroller.addView(list);
+
+        final Runnable rebuildList = () -> {
+            list.removeAllViews();
+            String q = searchEt.getText() != null ? searchEt.getText().toString().trim().toLowerCase(Locale.ROOT) : "";
+            List<GrantRecord> raw = getAllActiveGrants();
+            List<GrantRecord> filtered = new ArrayList<>();
+            for (GrantRecord r : raw) {
+                if (q.isEmpty() || r.uid.toLowerCase(Locale.ROOT).contains(q)
+                        || r.handle.toLowerCase(Locale.ROOT).contains(q)
+                        || r.label.toLowerCase(Locale.ROOT).contains(q)) {
+                    filtered.add(r);
+                }
+            }
+            if (filtered.isEmpty()) {
+                TextView empty = new TextView(act);
+                empty.setText(raw.isEmpty()
+                        ? "Список пока пуст. Проверь сеть и нажми «Обновить из облака»."
+                        : "Никто не найден по запросу «" + q + "»");
+                empty.setTextSize(13.5f);
+                empty.setTextColor(theme.textSecondary);
+                empty.setPadding(Math.round(4 * d), Math.round(12 * d), Math.round(4 * d), Math.round(12 * d));
+                list.addView(empty);
+                return;
+            }
+            int sz = filtered.size();
+            for (int i = 0; i < sz; i++) {
+                final GrantRecord rec = filtered.get(i);
+                int pos = sz == 1
+                        ? HerMaxShapes.POS_SINGLE
+                        : (i == 0 ? HerMaxShapes.POS_TOP : (i == sz - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
                 LinearLayout row = new LinearLayout(act);
                 row.setOrientation(LinearLayout.VERTICAL);
-                row.setPadding(Math.round(12 * d), Math.round(10 * d), Math.round(12 * d), Math.round(10 * d));
-                GradientDrawable rbg = new GradientDrawable();
-                rbg.setCornerRadius(16 * d);
-                rbg.setColor(theme.surfaceCard);
-                rbg.setStroke(1, theme.strokeSubtle);
-                row.setBackground(rbg);
+                row.setPadding(Math.round(14 * d), Math.round(11 * d), Math.round(14 * d), Math.round(11 * d));
+                if (theme.isIosGlass() || theme.isMinimal()) {
+                    row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, 14f));
+                } else {
+                    row.setBackground(HerMaxShapes.rippleSquircle(
+                            theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, 16 * d));
+                }
 
-                String displayTitle = !rec.handle.isEmpty() ? ("@" + rec.handle) : ("UID " + rec.uid);
+                final String displayTitle = !rec.handle.isEmpty() ? ("@" + rec.handle) : ("UID " + rec.uid);
                 TextView titleTv = new TextView(act);
-                titleTv.setTextSize(14.5f);
+                titleTv.setTextSize(14.8f);
                 titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 titleTv.setTextColor(theme.textPrimary);
                 String decorated = decorateNickname(displayTitle, rec.uid, rec.handle);
                 titleTv.setText(buildBadgedSpannable(titleTv, decorated, rec.uid), TextView.BufferType.SPANNABLE);
                 row.addView(titleTv);
 
-                String detail = "UID: " + rec.uid;
-                if (!rec.label.isEmpty()) detail += " · " + rec.label;
+                StyleRecord st = LIVE_STYLES.get(rec.uid);
+                StringBuilder detail = new StringBuilder("UID: ").append(rec.uid);
+                if (!rec.label.isEmpty()) detail.append(" · ").append(rec.label);
+                if (st != null && !"none".equals(st.frame)) {
+                    detail.append(" · Рамка: ").append(HerProfileDecor.shapeTitle(st.frame));
+                }
                 TextView subTv = new TextView(act);
-                subTv.setText(detail);
-                subTv.setTextSize(12f);
+                subTv.setText(detail.toString());
+                subTv.setTextSize(11.8f);
+                subTv.setSingleLine(true);
+                subTv.setEllipsize(TextUtils.TruncateAt.END);
                 subTv.setTextColor(theme.textSecondary);
+                subTv.setPadding(0, Math.round(2 * d), 0, 0);
                 row.addView(subTv);
 
-                row.setOnClickListener(v -> showHolderDialog(act, rec.uid, displayTitle));
+                HerMotion.touch(row);
+                row.setOnClickListener(v -> {
+                    HerMotion.hapticTick(v);
+                    dlg.dismiss();
+                    showHolderDialog(act, rec.uid, displayTitle);
+                });
 
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rlp.bottomMargin = Math.round(8 * d);
-                root.addView(row, rlp);
+                rlp.bottomMargin = (theme.isIosGlass() || theme.isMinimal()) ? 0 : Math.round(7 * d);
+                list.addView(row, rlp);
             }
-        }
+        };
 
-        HerMaxSheet.showCenterCard(
-                act,
-                theme,
-                "Владельцы значков HerTok",
-                scroller,
-                "Синхронизировать",
-                v -> syncFromCloudAsync(true, (ok, msg, b) -> Toast.makeText(act, msg, Toast.LENGTH_LONG).show()),
-                "Закрыть",
-                null,
-                null,
-                null);
+        searchEt.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { rebuildList.run(); }
+        });
+        rebuildList.run();
+
+        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.48f);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxH);
+        svLp.bottomMargin = Math.round(12 * d);
+        sheet.addView(scroller, svLp);
+
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f);
+        clp.rightMargin = Math.round(8 * d);
+        actions.addView(closeBtn, clp);
+
+        final TextView syncBtn = HerMaxSheet.makePillBtn(act, theme, "Обновить из облака", 1, null);
+        syncBtn.setOnClickListener(v -> {
+            syncBtn.setText("Синхронизация...");
+            syncBtn.setAlpha(0.7f);
+            syncFromCloudAsync(true, (ok, msg, b) -> {
+                if (!dlg.isShowing() || act.isFinishing()) return;
+                syncBtn.setAlpha(1f);
+                syncBtn.setText("Обновить из облака");
+                rebuildList.run();
+                HerMaxSheet.showFloatingBanner(act, ok ? "Значки обновлены" : "Ошибка синка",
+                        msg, ok ? HerMaxShapes.GlyphDrawable.ICON_CHECK : HerMaxShapes.GlyphDrawable.ICON_INFO,
+                        ok ? 100 : -1);
+            });
+        });
+        actions.addView(syncBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        sheet.addView(actions);
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
+    }
+
+    /**
+     * Interactive 3-Style 24-Badge Catalog & Ownership Showcase Bottom Sheet.
+     */
+    public static void showBadgeCatalogSheet(final Activity act) {
+        if (act == null || act.isFinishing()) return;
+        ensureLoaded();
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final float d = act.getResources().getDisplayMetrics().density;
+        final AccountSnapshot me = resolveCurrentAccount();
+        final GrantRecord myGrant = (me.uid != null && !me.uid.isEmpty()) ? getValidGrant(me.uid) : null;
+        final long myMask = myGrant != null ? myGrant.mask : 0L;
+
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+
+        int myOwned = Long.bitCount(myMask & ((1L << BADGE_COUNT) - 1L));
+        HerMaxSheet.addHeader(sheet, theme, "Каталог 24 значков HerTok",
+                "У тебя открыто: " + myOwned + " из " + BADGE_COUNT + " векторных бейджей");
+
+        final int[] filterTab = {0}; // 0=all, 1=owned
+        LinearLayout tabsRow = new LinearLayout(act);
+        tabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabsRow.setPadding(0, 0, 0, Math.round(10 * d));
+        final TextView tabAll = new TextView(act);
+        final TextView tabOwned = new TextView(act);
+
+        ScrollView scroller = new ScrollView(act);
+        scroller.setVerticalScrollBarEnabled(false);
+        final LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroller.addView(list);
+
+        final Runnable styleTabsAndBuild = () -> {
+            float rad = theme.isMinimal() ? 8 * d : 999f;
+            TextView[] tabs = {tabAll, tabOwned};
+            String[] lbls = {"Все значки (" + BADGE_COUNT + ")", "Мои (" + myOwned + ")"};
+            for (int ti = 0; ti < 2; ti++) {
+                boolean active = filterTab[0] == ti;
+                tabs[ti].setText(lbls[ti]);
+                tabs[ti].setTextSize(12.5f);
+                tabs[ti].setGravity(Gravity.CENTER);
+                tabs[ti].setTypeface(Typeface.create("sans-serif-medium", active ? Typeface.BOLD : Typeface.NORMAL));
+                tabs[ti].setTextColor(active ? theme.onPrimaryAccent : theme.textPrimary);
+                tabs[ti].setPadding(Math.round(14 * d), Math.round(8 * d), Math.round(14 * d), Math.round(8 * d));
+                tabs[ti].setBackground(HerMaxShapes.rippleSquircle(
+                        active ? theme.primaryAccent : theme.surfaceElevated,
+                        theme.primaryContainer, active ? 0 : theme.strokeSubtle, rad));
+            }
+
+            list.removeAllViews();
+            List<BadgeItem> all = getAllCatalogBadges();
+            List<BadgeItem> shown = new ArrayList<>();
+            for (BadgeItem b : all) {
+                if (filterTab[0] == 1 && (myMask & b.bit) == 0L) continue;
+                shown.add(b);
+            }
+            if (shown.isEmpty()) {
+                TextView empty = new TextView(act);
+                empty.setText("На этом аккаунте пока нет активированных значков. Активируй промокод в HerTok!");
+                empty.setTextSize(13.5f);
+                empty.setTextColor(theme.textSecondary);
+                empty.setPadding(Math.round(4 * d), Math.round(14 * d), Math.round(4 * d), Math.round(14 * d));
+                list.addView(empty);
+                return;
+            }
+
+            int sz = shown.size();
+            for (int i = 0; i < sz; i++) {
+                final BadgeItem item = shown.get(i);
+                final boolean owned = (myMask & item.bit) != 0L;
+                int pos = sz == 1
+                        ? HerMaxShapes.POS_SINGLE
+                        : (i == 0 ? HerMaxShapes.POS_TOP : (i == sz - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
+
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(Math.round(13 * d), Math.round(11 * d), Math.round(13 * d), Math.round(11 * d));
+                if (theme.isIosGlass() || theme.isMinimal()) {
+                    row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, 58f));
+                } else {
+                    row.setBackground(HerMaxShapes.squircleCard(
+                            owned ? theme.primaryContainer : theme.surfaceElevated,
+                            owned ? theme.primaryAccent : theme.strokeSubtle, 18 * d));
+                }
+
+                ImageView ico = new ImageView(act);
+                int icoSz = Math.round(36 * d);
+                String customHex = (owned && myGrant != null && !myGrant.colorHex.isEmpty()) ? myGrant.colorHex : item.colorHex;
+                ico.setImageDrawable(new BadgeGlyphDrawable(item.index, customHex, icoSz, 0));
+                if (!owned) ico.setAlpha(0.76f);
+                row.addView(ico, new LinearLayout.LayoutParams(icoSz, icoSz));
+
+                LinearLayout col = new LinearLayout(act);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                clp.leftMargin = Math.round(12 * d);
+                clp.rightMargin = Math.round(8 * d);
+
+                TextView tTv = new TextView(act);
+                tTv.setText(item.title);
+                tTv.setTextSize(14.5f);
+                tTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                tTv.setTextColor(theme.textPrimary);
+                col.addView(tTv);
+
+                TextView dTv = new TextView(act);
+                dTv.setText(item.description);
+                dTv.setTextSize(11.8f);
+                dTv.setTextColor(theme.textSecondary);
+                col.addView(dTv);
+                row.addView(col, clp);
+
+                TextView stPill = new TextView(act);
+                stPill.setText(owned ? "Открыт" : "Код");
+                stPill.setTextSize(11f);
+                stPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                stPill.setTextColor(owned ? (theme.isIosGlass() ? 0xFF34C759 : 0xFF16A34A) : theme.textSecondary);
+                int pBg = owned
+                        ? (theme.isDark ? 0x2622C55E : 0x1A16A34A)
+                        : (theme.isDark ? 0x1AFFFFFF : 0x10000000);
+                stPill.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+                stPill.setBackground(HerMaxShapes.squircleCard(pBg, 0, theme.isMinimal() ? 6 * d : 999f));
+                row.addView(stPill);
+
+                row.setOnClickListener(v -> {
+                    HerMotion.hapticTick(v);
+                    if (!owned) {
+                        dlg.dismiss();
+                        showRedeemCodeDialog(act, null);
+                    } else if (me.uid != null && !me.uid.isEmpty()) {
+                        dlg.dismiss();
+                        showHolderDialog(act, me.uid, me.nickname.isEmpty() ? ("@" + me.handle) : me.nickname, item.index);
+                    }
+                });
+
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = (theme.isIosGlass() || theme.isMinimal()) ? 0 : Math.round(7 * d);
+                list.addView(row, rlp);
+            }
+        };
+
+        LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlLp.rightMargin = Math.round(8 * d);
+        tabsRow.addView(tabAll, tlLp);
+        tabsRow.addView(tabOwned, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tabAll.setOnClickListener(v -> { filterTab[0] = 0; styleTabsAndBuild.run(); });
+        tabOwned.setOnClickListener(v -> { filterTab[0] = 1; styleTabsAndBuild.run(); });
+        sheet.addView(tabsRow);
+
+        styleTabsAndBuild.run();
+
+        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.50f);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, maxH);
+        svLp.bottomMargin = Math.round(12 * d);
+        sheet.addView(scroller, svLp);
+
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
+        clp.rightMargin = Math.round(8 * d);
+        actions.addView(closeBtn, clp);
+
+        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, "Активировать код", 1, v -> {
+            dlg.dismiss();
+            showRedeemCodeDialog(act, null);
+        });
+        actions.addView(codeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f));
+        sheet.addView(actions);
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
     }
 
     // ---- ECDSA P-256 Signature Verification ----
@@ -1737,41 +2378,97 @@ public final class HerTokBadges {
         showRedeemCodeDialogPrefilled(act, "", onRedeemed);
     }
 
-    public static void showRedeemCodeDialogPrefilled(Activity act, String prefill, Runnable onRedeemed) {
+    public static void showRedeemCodeDialogPrefilled(final Activity act, String prefill, final Runnable onRedeemed) {
         if (act == null || act.isFinishing()) return;
-        HerTokTheme theme = HerTokTheme.resolve(act);
-        float d = act.getResources().getDisplayMetrics().density;
-        LinearLayout wrap = new LinearLayout(act);
-        wrap.setOrientation(LinearLayout.VERTICAL);
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final float d = act.getResources().getDisplayMetrics().density;
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+        HerMaxSheet.addHeader(sheet, theme, "Активация кода или ссылки",
+                "Вставь код или диплинк (например, значок Саппортера или создателя)");
 
-        TextView msgTv = new TextView(act);
-        msgTv.setText("Вставь выданный с ПК код или ссылку (например на значок Саппортера).");
-        msgTv.setTextSize(13f);
-        msgTv.setTextColor(theme.textSecondary);
-        msgTv.setPadding(0, 0, 0, Math.round(12 * d));
-        wrap.addView(msgTv);
-
-        final EditText inputEt = HerMaxSheet.makeMaterialInput(act, theme, "Код (напр. ABCD_123FHG456) или ссылка", prefill);
+        final EditText inputEt = HerMaxSheet.makeMaterialInput(
+                act, theme, "Код (напр. ABCD_123FHG456) или ссылка", prefill);
         inputEt.setSingleLine(true);
-        wrap.addView(inputEt);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        iLp.bottomMargin = Math.round(8 * d);
+        sheet.addView(inputEt, iLp);
 
-        HerMaxSheet.showCenterCard(
-                act,
-                theme,
-                "Активация кода / ссылки",
-                wrap,
-                "Активировать",
-                v -> {
-                    Toast.makeText(act, "Проверка кода...", Toast.LENGTH_SHORT).show();
-                    redeemCodeOrLinkAsync(inputEt.getText().toString(), (ok, msg, uid) -> {
-                        Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
-                        if (ok && onRedeemed != null) onRedeemed.run();
-                    });
-                },
-                "Отмена",
-                null,
-                null,
-                null);
+        final TextView feedbackTv = new TextView(act);
+        feedbackTv.setTextSize(12.2f);
+        feedbackTv.setVisibility(View.GONE);
+        feedbackTv.setPadding(Math.round(12 * d), Math.round(9 * d), Math.round(12 * d), Math.round(9 * d));
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        fLp.bottomMargin = Math.round(10 * d);
+        sheet.addView(feedbackTv, fLp);
+
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView pasteBtn = HerMaxSheet.makePillBtn(act, theme, "Вставить", 2, v -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                    CharSequence clipText = cm.getPrimaryClip().getItemAt(0).coerceToText(act);
+                    if (clipText != null && clipText.length() > 0) {
+                        inputEt.setText(clipText.toString().trim());
+                        inputEt.setSelection(inputEt.getText().length());
+                        feedbackTv.setVisibility(View.GONE);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
+        pLp.rightMargin = Math.round(8 * d);
+        actions.addView(pasteBtn, pLp);
+
+        final boolean[] busy = {false};
+        final TextView applyBtn = HerMaxSheet.makePillBtn(act, theme, "Активировать", 1, null);
+        applyBtn.setOnClickListener(v -> {
+            if (busy[0]) return;
+            String raw = inputEt.getText() != null ? inputEt.getText().toString() : "";
+            busy[0] = true;
+            applyBtn.setText("Проверяем...");
+            applyBtn.setAlpha(0.7f);
+            feedbackTv.setVisibility(View.VISIBLE);
+            feedbackTv.setText("Проверка подписи ECDSA и облачного слота...");
+            feedbackTv.setTextColor(theme.textSecondary);
+            feedbackTv.setBackground(HerMaxShapes.squircleCard(
+                    theme.surfaceElevated, theme.strokeSubtle, theme.isMinimal() ? 8 * d : 14 * d));
+
+            redeemCodeOrLinkAsync(raw, (ok, msg, uid) -> {
+                if (!dlg.isShowing() || act.isFinishing()) return;
+                busy[0] = false;
+                applyBtn.setAlpha(1f);
+                applyBtn.setText("Активировать");
+                if (ok) {
+                    dlg.dismiss();
+                    HerMaxSheet.showFloatingBanner(act, "Значок активирован", msg,
+                            HerMaxShapes.GlyphDrawable.ICON_BADGE, 100);
+                    if (onRedeemed != null) onRedeemed.run();
+                } else {
+                    feedbackTv.setVisibility(View.VISIBLE);
+                    feedbackTv.setText(msg);
+                    feedbackTv.setTextColor(0xFFEF4444);
+                    feedbackTv.setBackground(HerMaxShapes.squircleCard(
+                            theme.isDark ? 0x26EF4444 : 0x18EF4444, 0x55EF4444,
+                            theme.isMinimal() ? 8 * d : 14 * d));
+                }
+            });
+        });
+        actions.addView(applyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
+        sheet.addView(actions);
+
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Math.round(8 * d);
+        sheet.addView(closeBtn, clp);
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
     }
 
     public static void redeemCodeOrLinkAsync(String rawInput, PushCallback callback) {

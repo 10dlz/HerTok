@@ -18,10 +18,40 @@ import android.graphics.drawable.Drawable;
 /**
  * Процедурный рендерер декоративных рамок вокруг аватарок пользователей HerTok.
  * Поддерживает стили: Кольцо (glint ring), Сквиркл (double-bevel squircle),
- * Кристалл (45-градусная двойная рамка) и Волна (орбитальные градиентные лепестки).
+ * Кристалл (45-градусная двойная рамка), Волна (орбитальные градиентные лепестки),
+ * Неон (мягкое свечение), Призма (многоцветное iOS 26 кольцо) и Корона.
  */
 public final class HerProfileDecor {
     private HerProfileDecor() {}
+
+    public static String shapeTitle(String shapeKey) {
+        if (shapeKey == null) return "Без рамки";
+        switch (shapeKey) {
+            case "ring": return "Кольцо";
+            case "squircle": return "Сквиркл";
+            case "hex": return "Кристалл";
+            case "wave": return "Волна";
+            case "neon": return "Неон";
+            case "prism": return "Призма";
+            case "crown": return "Корона";
+            default: return "Без рамки";
+        }
+    }
+
+    public static String colorTitle(String colorKey) {
+        if (colorKey == null || colorKey.isEmpty() || "theme".equals(colorKey)) return "Как тема";
+        switch (colorKey) {
+            case "mint": return "Мята";
+            case "gold": return "Золото";
+            case "coral": return "Коралл";
+            case "cyan": return "Голубой";
+            case "violet": return "Фиолет";
+            case "rose": return "Неон-роза";
+            case "emerald": return "Изумруд";
+            case "ice": return "Лёд iOS";
+            default: return colorKey;
+        }
+    }
 
     public static int resolveFrameColor(String colorToken, HerTokTheme theme) {
         if (colorToken == null || colorToken.isEmpty() || "theme".equals(colorToken)) {
@@ -33,6 +63,9 @@ public final class HerProfileDecor {
             case "coral": return 0xFFFF6B8B;
             case "cyan": return 0xFF22D3EE;
             case "violet": return 0xFFA78BFA;
+            case "rose": return 0xFFFF2D55;
+            case "emerald": return 0xFF10B981;
+            case "ice": return 0xFF38BDF8;
             default:
                 try {
                     String hex = colorToken.startsWith("#") ? colorToken : ("#" + colorToken);
@@ -127,6 +160,48 @@ public final class HerProfileDecor {
                 RectF track = new RectF(ovalBounds);
                 track.inset(strokeWidth * 0.8f, strokeWidth * 0.8f);
                 canvas.drawOval(track, pen);
+            } else if ("neon".equals(shapeKey)) {
+                pen.setShader(null);
+                pen.setColor((primaryColor & 0x00FFFFFF) | 0x4D000000);
+                pen.setStrokeWidth(strokeWidth * 2.15f);
+                canvas.drawOval(ovalBounds, pen);
+                pen.setShader(new LinearGradient(
+                        ovalBounds.left, ovalBounds.top, ovalBounds.right, ovalBounds.bottom,
+                        primaryColor, secondaryColor, Shader.TileMode.CLAMP));
+                pen.setStrokeWidth(strokeWidth * 0.88f);
+                canvas.drawOval(ovalBounds, pen);
+                pen.setShader(null);
+                pen.setColor(0xD8FFFFFF);
+                pen.setStrokeWidth(Math.max(1.2f, strokeWidth * 0.25f));
+                canvas.drawOval(ovalBounds, pen);
+            } else if ("prism".equals(shapeKey)) {
+                int[] sweepCols = {primaryColor, 0xFF38BDF8, secondaryColor, 0xFFF472B6, primaryColor};
+                pen.setShader(new android.graphics.SweepGradient(cx, cy, sweepCols, null));
+                canvas.drawOval(ovalBounds, pen);
+                pen.setShader(null);
+                pen.setColor(0x80FFFFFF);
+                pen.setStrokeWidth(Math.max(1.1f, strokeWidth * 0.28f));
+                RectF inner = new RectF(ovalBounds);
+                inner.inset(strokeWidth * 0.65f, strokeWidth * 0.65f);
+                canvas.drawArc(inner, -125f, 110f, false, pen);
+            } else if ("crown".equals(shapeKey)) {
+                canvas.drawOval(ovalBounds, pen);
+                pen.setShader(null);
+                pen.setStyle(Paint.Style.FILL);
+                pen.setColor(primaryColor);
+                float cw = side * 0.16f;
+                float cyTop = ovalBounds.top - strokeWidth * 0.15f;
+                android.graphics.Path p = new android.graphics.Path();
+                p.moveTo(cx - cw, cyTop + cw * 0.55f);
+                p.lineTo(cx - cw * 1.1f, cyTop - cw * 0.35f);
+                p.lineTo(cx - cw * 0.38f, cyTop + cw * 0.15f);
+                p.lineTo(cx, cyTop - cw * 0.58f);
+                p.lineTo(cx + cw * 0.38f, cyTop + cw * 0.15f);
+                p.lineTo(cx + cw * 1.1f, cyTop - cw * 0.35f);
+                p.lineTo(cx + cw, cyTop + cw * 0.55f);
+                p.close();
+                canvas.drawPath(p, pen);
+                pen.setStyle(Paint.Style.STROKE);
             }
         }
 

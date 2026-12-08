@@ -306,7 +306,12 @@ public final class HerMotion {
     }
 
     private static boolean isGlassStyle() {
+        String ui = HerTokConfig.getUiStyle();
+        if ("ios_glass".equals(ui)) return true;
         String dm = HerTokConfig.getDesignMode();
-        return "glass".equalsIgnoreCase(dm) || "fluent".equalsIgnoreCase(dm) || HerTokConfig.isTotalGlass();
+        return "glass".equalsIgnoreCase(dm)
+                || "ios_split".equalsIgnoreCase(dm)
+                || "fluent".equalsIgnoreCase(dm)
+                || HerTokConfig.isTotalGlass();
     }
 }

@@ -57,12 +57,16 @@ public final class HerTokProvider extends ContentProvider implements Application
     public void onActivityResumed(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         sCurrentActivity = new WeakReference<>(activity);
+        HerCatPlayground.onActivityResumed(activity);
         String screenName = activity.getClass().getName();
         if (HerTokStudioActivity.class.getName().equals(screenName)) return;
 
         boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
         HerGlassEngine.setLiveScreen(isLive);
 
+        if (screenName.contains("MainActivity") || screenName.contains("SplashActivity")) {
+            HerTokPlayer.applyMuteOnLaunchOnce(activity);
+        }
         HerTokPlayer.applyDisplayRate(activity);
         HerNightFilter.applyToActivity(activity);
         HerTokAccent.applySystemBars(activity);
@@ -86,6 +90,7 @@ public final class HerTokProvider extends ContentProvider implements Application
 
     @Override
     public void onActivityDestroyed(Activity activity) {
+        HerCatPlayground.onActivityDestroyed(activity);
         if (sCurrentActivity.get() == activity) {
             sCurrentActivity.clear();
         }
@@ -101,6 +106,7 @@ public final class HerTokProvider extends ContentProvider implements Application
     @Override
     public void onActivityPaused(Activity activity) {
         if (activity != null) {
+            HerCatPlayground.onActivityPaused(activity);
             String screenName = activity.getClass().getName();
             boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
             HerGlassEngine.onActivityTransition(isLive);

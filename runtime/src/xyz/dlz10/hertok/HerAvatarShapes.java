@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PathMeasure;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.view.View;
@@ -62,7 +63,9 @@ public final class HerAvatarShapes {
     // Normalized unit paths centered at (0, 0) with radius 1.0f
     private static final Map<String, Path> UNIT_CACHE = new ConcurrentHashMap<>();
     private static final ThreadLocal<Path> SCRATCH_PATH = ThreadLocal.withInitial(Path::new);
+    private static final ThreadLocal<Path> SCRATCH_ARC_PATH = ThreadLocal.withInitial(Path::new);
     private static final ThreadLocal<Matrix> SCRATCH_MATRIX = ThreadLocal.withInitial(Matrix::new);
+    private static final ThreadLocal<PathMeasure> SCRATCH_PM = ThreadLocal.withInitial(PathMeasure::new);
 
     private HerAvatarShapes() {}
 
@@ -87,10 +90,83 @@ public final class HerAvatarShapes {
             canvas.drawCircle(cx, cy, radius, paint);
             return;
         }
-        Path p = getScaledPath(shape, cx, cy, radius);
+        Path p = getScaledPath(shape, cx, cy, radius, radius);
         boolean prevAa = paint.isAntiAlias();
+        Paint.Join prevJoin = paint.getStrokeJoin();
         if (!prevAa) paint.setAntiAlias(true);
+        if (paint.getStyle() != Paint.Style.FILL && prevJoin != Paint.Join.ROUND) {
+            paint.setStrokeJoin(Paint.Join.ROUND);
+        }
         canvas.drawPath(p, paint);
+        if (prevJoin != paint.getStrokeJoin()) paint.setStrokeJoin(prevJoin);
+        if (!prevAa) paint.setAntiAlias(false);
+    }
+
+    /**
+     * Replaces circular Story / Live Canvas.drawArc calls (e.g. LX/0OUy, LX/08mU) so the
+     * outer colored outline hugs the selected Material You avatar shape (full ring & partial sweeps).
+     */
+    public static void drawAvatarRingArc(
+            Canvas canvas, RectF oval, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
+        if (canvas == null || oval == null || paint == null) return;
+        String shape = HerTokConfig.getAvatarShape();
+        float w = oval.width();
+        float h = oval.height();
+        if (useCenter
+                || shape == null
+                || shape.isEmpty()
+                || SHAPE_CIRCLE.equals(shape)
+                || w <= 2f
+                || h <= 2f
+                || Math.abs(sweepAngle) <= 0.1f) {
+            canvas.drawArc(oval, startAngle, sweepAngle, useCenter, paint);
+            return;
+        }
+        float cx = oval.centerX();
+        float cy = oval.centerY();
+        float rx = w * 0.5f;
+        float ry = h * 0.5f;
+        Path ring = getScaledPath(shape, cx, cy, rx, ry);
+
+        boolean prevAa = paint.isAntiAlias();
+        Paint.Join prevJoin = paint.getStrokeJoin();
+        if (!prevAa) paint.setAntiAlias(true);
+        if (prevJoin != Paint.Join.ROUND) paint.setStrokeJoin(Paint.Join.ROUND);
+
+        if (Math.abs(sweepAngle) >= 359.0f) {
+            canvas.drawPath(ring, paint);
+        } else {
+            PathMeasure pm = SCRATCH_PM.get();
+            pm.setPath(ring, true);
+            float totalLen = pm.getLength();
+            if (totalLen <= 1f) {
+                canvas.drawPath(ring, paint);
+            } else {
+                float pathStartDeg = SHAPE_HEXAGON.equals(shape)
+                        ? -90f
+                        : (SHAPE_ARCH.equals(shape) ? 180f : 0f);
+                float absSweep = Math.min(360f, Math.abs(sweepAngle));
+                float relStart = sweepAngle >= 0f
+                        ? (startAngle - pathStartDeg)
+                        : (startAngle + sweepAngle - pathStartDeg);
+                float frac = (((relStart % 360f) + 360f) % 360f) / 360f;
+                float startD = frac * totalLen;
+                float segLen = (absSweep / 360f) * totalLen;
+
+                Path seg = SCRATCH_ARC_PATH.get();
+                seg.reset();
+                float endD = startD + segLen;
+                if (endD <= totalLen) {
+                    pm.getSegment(startD, endD, seg, true);
+                } else {
+                    pm.getSegment(startD, totalLen, seg, true);
+                    pm.getSegment(0f, endD - totalLen, seg, true);
+                }
+                canvas.drawPath(seg, paint);
+            }
+        }
+
+        if (prevJoin != paint.getStrokeJoin()) paint.setStrokeJoin(prevJoin);
         if (!prevAa) paint.setAntiAlias(false);
     }
 
@@ -131,11 +207,15 @@ public final class HerAvatarShapes {
     }
 
     private static Path getScaledPath(String shape, float cx, float cy, float radius) {
+        return getScaledPath(shape, cx, cy, radius, radius);
+    }
+
+    private static Path getScaledPath(String shape, float cx, float cy, float rx, float ry) {
         Path scratch = SCRATCH_PATH.get();
         Matrix m = SCRATCH_MATRIX.get();
         scratch.reset();
         m.reset();
-        m.setScale(radius, radius);
+        m.setScale(rx, ry);
         m.postTranslate(cx, cy);
         getUnitPath(shape).transform(m, scratch);
         return scratch;

@@ -4,22 +4,42 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 import com.ss.android.ugc.aweme.base.model.UrlModel;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
 
 /**
  * Comments enhancement engine: strips server watermarks from comment photos,
@@ -29,7 +49,13 @@ import java.util.WeakHashMap;
 public final class HerTokComments {
     private static final String ORIGIN_SEG = "-image-origin";
     private static final String MEDIUM_SEG = "-image-medium";
+    private static final int TAG_ORIG_LONG_CLICK = 0x7A205501;
+    private static final int TAG_BODY_CELL = 0x7A205502;
+    private static final int TAG_BODY_HOOKED = 0x7A205503;
+    private static final int TAG_BODY_ITEM_VIEW = 0x7A205504;
     private static final WeakHashMap<View, WeakReference<Object>> BOUND_CELLS = new WeakHashMap<>();
+    private static final ExecutorService TRANS_EXEC = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private HerTokComments() {}
 
@@ -75,10 +101,11 @@ public final class HerTokComments {
             if (!boundUid.isEmpty()) {
                 HerTokBadges.observeAccount(boundUid, boundHandle, boundNick);
             }
+            View itemView = null;
             Field ivField = findField(cell.getClass(), "itemView");
             Object vObj = ivField != null ? ivField.get(cell) : null;
             if (vObj instanceof View) {
-                View itemView = (View) vObj;
+                itemView = (View) vObj;
                 synchronized (BOUND_CELLS) {
                     BOUND_CELLS.put(itemView, new WeakReference<>(cell));
                 }
@@ -86,14 +113,14 @@ public final class HerTokComments {
                     bindAuthorBadgeInCommentView(cell, (ViewGroup) itemView, boundUid, boundHandle, boundNick);
                 }
             }
-            if (HerTokConfig.isCommentCopy()) {
-                for (String fn : new String[]{"LLJLLL", "LLJLIL", "LLLJL"}) {
-                    Field bodyField = findField(cell.getClass(), fn);
-                    Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
-                    if (bodyObj instanceof TextView) {
-                        ((TextView) bodyObj).setTextIsSelectable(true);
-                        break;
-                    }
+            // Attach long-click menu directly on comment body (LLJLLL) WITHOUT enabling
+            // setTextIsSelectable(true), which breaks "show more", selection handles, and scrolling.
+            for (String fn : new String[]{"LLJLLL", "LLJLIL", "LLLJL"}) {
+                Field bodyField = findField(cell.getClass(), fn);
+                Object bodyObj = bodyField != null ? bodyField.get(cell) : null;
+                if (bodyObj instanceof View) {
+                    attachBodyLongClick((View) bodyObj, itemView, cell);
+                    if ("LLJLLL".equals(fn)) break;
                 }
             }
         } catch (Throwable ignored) {
@@ -145,10 +172,47 @@ public final class HerTokComments {
         return null;
     }
 
+    private static void attachBodyLongClick(View bodyView, View itemView, Object cell) {
+        if (bodyView == null) return;
+        bodyView.setTag(TAG_BODY_CELL, new WeakReference<>(cell));
+        bodyView.setTag(TAG_BODY_ITEM_VIEW, itemView);
+        if (bodyView instanceof TextView) {
+            TextView tv = (TextView) bodyView;
+            if (tv.isTextSelectable()) {
+                tv.setTextIsSelectable(false);
+            }
+        }
+        // Keep comment body touch/expand ("Показать все") and long-press 100% native unless custom menu is explicitly enabled
+        if (HerTokConfig.isCommentCopy()) {
+            bodyView.setLongClickable(true);
+            if (bodyView.getTag(TAG_BODY_HOOKED) == null) {
+                bodyView.setTag(TAG_BODY_HOOKED, Boolean.TRUE);
+                bodyView.setOnLongClickListener(v -> {
+                    Object ivObj = v.getTag(TAG_BODY_ITEM_VIEW);
+                    View anchor = ivObj instanceof View ? (View) ivObj : v;
+                    Object origObj = anchor.getTag(TAG_ORIG_LONG_CLICK);
+                    View.OnLongClickListener orig = origObj instanceof View.OnLongClickListener
+                            ? (View.OnLongClickListener) origObj
+                            : null;
+                    if (!HerTokConfig.isCommentCopy()) {
+                        return orig != null && orig.onLongClick(anchor);
+                    }
+                    Object cRef = v.getTag(TAG_BODY_CELL);
+                    Object boundCell = cRef instanceof WeakReference ? ((WeakReference<?>) cRef).get() : null;
+                    if (boundCell == null) {
+                        return orig != null && orig.onLongClick(anchor);
+                    }
+                    return openCommentMenu(anchor, boundCell, orig);
+                });
+            }
+        }
+    }
+
     public static void attachCommentLongClick(View view, View.OnLongClickListener orig) {
         if (view == null) return;
+        view.setTag(TAG_ORIG_LONG_CLICK, orig);
         view.setOnLongClickListener(v -> {
-            if (!HerTokConfig.isCommentCopy() && !HerTokConfig.isSaveStickers()) {
+            if (!HerTokConfig.isCommentCopy()) {
                 return orig != null && orig.onLongClick(v);
             }
             Object cell;
@@ -181,77 +245,404 @@ public final class HerTokComments {
         return null;
     }
 
-    private static boolean openCommentMenu(View anchor, Object cell, View.OnLongClickListener orig) {
+    private static boolean openCommentMenu(final View anchor, Object cell, final View.OnLongClickListener orig) {
         Object comment = resolveCommentObject(cell);
         if (comment == null) return orig != null && orig.onLongClick(anchor);
 
-        String text = strOrEmpty(invokeNoArg(comment, "getText"));
-        if (text.isEmpty() && anchor instanceof ViewGroup) {
-            text = findFallbackBodyText(cell);
+        String rawText = strOrEmpty(invokeNoArg(comment, "getText"));
+        if (rawText.isEmpty() && anchor instanceof ViewGroup) {
+            rawText = findFallbackBodyText(cell);
         }
-        String authorHandle = extractAuthorHandle(comment);
-        List<String> imageUrls = HerTokConfig.isSaveStickers() ? extractImageUrls(comment) : new ArrayList<>();
-        String stickerUrl = HerTokConfig.isSaveStickers() ? extractStickerUrl(comment) : "";
+        final String text = rawText;
+        final Object user = invokeNoArg(comment, "getUser");
+        final String authorHandle = extractAuthorHandle(comment);
+        final String authorNick = user != null
+                ? HerTokBadges.stripMarkers(strOrEmpty(invokeNoArg(user, "getNickname")))
+                : "";
+        final String avatarUrl = extractUserAvatarHdUrl(user);
+        final long diggCount = extractNumber(invokeNoArg(comment, "getDiggCount"));
+        long rawCreate = extractNumber(invokeNoArg(comment, "getCreateTime"));
+        if (rawCreate > 100000000000L) rawCreate /= 1000L;
+        final long createSec = rawCreate;
 
-        final List<String> labels = new ArrayList<>();
-        final List<String> subtitles = new ArrayList<>();
-        final List<Runnable> actions = new ArrayList<>();
-        Context ctx = anchor.getContext();
+        final List<String> imageUrls = HerTokConfig.isSaveStickers() ? extractImageUrls(comment) : new ArrayList<>();
+        final String stickerUrl = HerTokConfig.isSaveStickers() ? extractStickerUrl(comment) : "";
 
+        if (text.isEmpty() && authorHandle.isEmpty() && imageUrls.isEmpty() && stickerUrl.isEmpty() && avatarUrl.isEmpty()) {
+            return orig != null && orig.onLongClick(anchor);
+        }
+
+        final Context ctx = anchor.getContext();
+        Activity resolvedAct = unwrapActivity(ctx);
+        if (resolvedAct == null) resolvedAct = HerTokProvider.getTopActivity();
+        if (resolvedAct == null || resolvedAct.isFinishing()) {
+            return orig != null && orig.onLongClick(anchor);
+        }
+        final Activity act = resolvedAct;
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final float d = act.getResources().getDisplayMetrics().density;
+
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+
+        // Rich Comment Preview & Inline Translator Header Card
+        float cardRad = theme.isMinimal() ? 12 * d : (theme.isIosGlass() ? 18 * d : 22 * d);
+        LinearLayout headerCard = new LinearLayout(act);
+        headerCard.setOrientation(LinearLayout.VERTICAL);
+        headerCard.setPadding(Math.round(14 * d), Math.round(13 * d), Math.round(14 * d), Math.round(13 * d));
+        headerCard.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, cardRad));
+
+        LinearLayout authorRow = new LinearLayout(act);
+        authorRow.setOrientation(LinearLayout.HORIZONTAL);
+        authorRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        int avSz = Math.round(38 * d);
+        FrameLayout avBox = new FrameLayout(act);
+        float avRad = theme.isMinimal() ? 10 * d : avSz * 0.5f;
+        avBox.setBackground(HerMaxShapes.squircleCard(theme.primaryContainer, theme.strokeSubtle, avRad));
+        ImageView avFallback = new ImageView(act);
+        avFallback.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                HerMaxShapes.GlyphDrawable.ICON_FRIENDS, theme.primaryAccent, !theme.isMinimal()));
+        avBox.addView(avFallback, new FrameLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
+        ImageView avIv = new ImageView(act);
+        avIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avBox.addView(avIv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (!avatarUrl.isEmpty()) {
+            HerMaxSheet.loadRoundedThumbAsync(avIv, avatarUrl, Math.round(110 * d), avRad);
+        }
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(avSz, avSz);
+        avLp.rightMargin = Math.round(11 * d);
+        authorRow.addView(avBox, avLp);
+
+        LinearLayout authorCol = new LinearLayout(act);
+        authorCol.setOrientation(LinearLayout.VERTICAL);
+        TextView nameTv = new TextView(act);
+        String dispName = !authorNick.isEmpty()
+                ? (authorHandle.isEmpty() ? authorNick : (authorNick + " · @" + authorHandle))
+                : (!authorHandle.isEmpty() ? ("@" + authorHandle) : "Инспектор комментария");
+        nameTv.setText(dispName);
+        nameTv.setTextSize(14f);
+        nameTv.setSingleLine(true);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        nameTv.setTextColor(theme.textPrimary);
+        authorCol.addView(nameTv);
+
+        StringBuilder metaLine = new StringBuilder();
+        if (createSec > 1000000000L) {
+            metaLine.append(new SimpleDateFormat("dd.MM.yyyy · HH:mm", Locale.getDefault())
+                    .format(new Date(createSec * 1000L)));
+        }
+        if (diggCount > 0L) {
+            if (metaLine.length() > 0) metaLine.append(" · ");
+            metaLine.append(diggCount).append(" лайков");
+        }
+        if (!imageUrls.isEmpty()) {
+            if (metaLine.length() > 0) metaLine.append(" · ");
+            metaLine.append(imageUrls.size()).append(" фото");
+        }
+        if (!stickerUrl.isEmpty()) {
+            if (metaLine.length() > 0) metaLine.append(" · ");
+            metaLine.append("Стикер");
+        }
+        if (metaLine.length() > 0) {
+            TextView metaTv = new TextView(act);
+            metaTv.setText(metaLine.toString());
+            metaTv.setTextSize(11.5f);
+            metaTv.setTextColor(theme.textSecondary);
+            authorCol.addView(metaTv);
+        }
+        authorRow.addView(authorCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        headerCard.addView(authorRow);
+
+        if (!text.isEmpty()) {
+            TextView bodyTv = new TextView(act);
+            bodyTv.setText(text);
+            bodyTv.setTextSize(13.8f);
+            bodyTv.setLineSpacing(0f, 1.22f);
+            bodyTv.setMaxLines(6);
+            bodyTv.setEllipsize(TextUtils.TruncateAt.END);
+            bodyTv.setTextColor(theme.textPrimary);
+            bodyTv.setPadding(0, Math.round(10 * d), 0, Math.round(8 * d));
+            headerCard.addView(bodyTv);
+
+            // Live inline translator box + trigger pill
+            final LinearLayout transBox = new LinearLayout(act);
+            transBox.setOrientation(LinearLayout.VERTICAL);
+            transBox.setVisibility(View.GONE);
+            transBox.setPadding(Math.round(11 * d), Math.round(9 * d), Math.round(11 * d), Math.round(9 * d));
+            transBox.setBackground(HerMaxShapes.squircleCard(
+                    theme.primaryContainer, theme.isMinimal() ? theme.strokeSubtle : 0,
+                    theme.isMinimal() ? 8 * d : 14 * d));
+
+            final TextView transMetaTv = new TextView(act);
+            transMetaTv.setTextSize(10.5f);
+            transMetaTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            transMetaTv.setTextColor(theme.primaryAccent);
+            transBox.addView(transMetaTv);
+
+            final TextView transBodyTv = new TextView(act);
+            transBodyTv.setTextSize(13.2f);
+            transBodyTv.setLineSpacing(0f, 1.2f);
+            transBodyTv.setTextColor(theme.textPrimary);
+            transBodyTv.setPadding(0, Math.round(3 * d), 0, 0);
+            transBox.addView(transBodyTv);
+
+            LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tblp.bottomMargin = Math.round(8 * d);
+            headerCard.addView(transBox, tblp);
+
+            final boolean mostlyCyr = isMostlyCyrillic(text);
+            final String targetLang = mostlyCyr ? "en" : "ru";
+            final String btnInitial = mostlyCyr ? "Перевести на English" : "Перевести на русский";
+
+            LinearLayout pillBar = new LinearLayout(act);
+            pillBar.setOrientation(LinearLayout.HORIZONTAL);
+            pillBar.setGravity(Gravity.CENTER_VERTICAL);
+
+            final TextView transBtn = new TextView(act);
+            transBtn.setText(btnInitial);
+            transBtn.setTextSize(12f);
+            transBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            transBtn.setTextColor(theme.primaryAccent);
+            transBtn.setPadding(Math.round(12 * d), Math.round(7 * d), Math.round(12 * d), Math.round(7 * d));
+            transBtn.setBackground(HerMaxShapes.rippleSquircle(
+                    theme.surfaceCard, theme.primaryContainer, theme.strokeSubtle,
+                    theme.isMinimal() ? 8 * d : 999f));
+            HerMotion.touch(transBtn);
+
+            final String[] translatedHolder = {""};
+            transBtn.setOnClickListener(v -> {
+                HerMotion.hapticTick(v);
+                if (!translatedHolder[0].isEmpty()) {
+                    copyClip(act, "translation", translatedHolder[0], "Перевод скопирован");
+                    return;
+                }
+                transBtn.setText("Переводим...");
+                transBtn.setAlpha(0.7f);
+                translateTextAsync(text, targetLang, (ok, translated, srcLang) -> {
+                    if (!dlg.isShowing() || act.isFinishing()) return;
+                    transBtn.setAlpha(1f);
+                    if (ok && !translated.isEmpty()) {
+                        translatedHolder[0] = translated;
+                        String srcTag = (srcLang == null || srcLang.isEmpty())
+                                ? "AUTO" : srcLang.toUpperCase(Locale.ROOT);
+                        transMetaTv.setText("ПЕРЕВОД · " + srcTag + " -> " + targetLang.toUpperCase(Locale.ROOT));
+                        transBodyTv.setText(translated);
+                        transBox.setVisibility(View.VISIBLE);
+                        transBtn.setText("Копировать перевод");
+                    } else {
+                        transBtn.setText("Повторить перевод");
+                        HerMaxSheet.showFloatingBanner(act, "Не удалось перевести",
+                                "Проверь подключение к сети", HerMaxShapes.GlyphDrawable.ICON_INFO, -1);
+                    }
+                });
+            });
+            pillBar.addView(transBtn);
+            headerCard.addView(pillBar);
+        }
+
+        LinearLayout.LayoutParams hclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hclp.bottomMargin = Math.round(10 * d);
+        sheet.addView(headerCard, hclp);
+
+        // Grouped 3-style action list
+        ScrollView sv = new ScrollView(act);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout list = new LinearLayout(act);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        List<View> rows = new ArrayList<>();
         if (HerTokConfig.isCommentCopy() && !text.isEmpty()) {
-            final String copyBody = text;
-            labels.add("Копировать текст");
-            subtitles.add(copyBody.length() > 48 ? copyBody.substring(0, 48) + "…" : copyBody);
-            actions.add(() -> copyClip(ctx, "comment", copyBody, "Текст комментария скопирован"));
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_COPY,
+                    theme.categoryBg[0], theme.categoryFg[0],
+                    "Копировать текст комментария",
+                    text.length() > 54 ? (text.substring(0, 54) + "...") : text,
+                    () -> {
+                        dlg.dismiss();
+                        copyClip(act, "comment", text, "Текст комментария скопирован");
+                    }));
         }
         if (HerTokConfig.isCommentCopy() && !authorHandle.isEmpty()) {
             final String h = "@" + authorHandle;
-            labels.add("Копировать автора");
-            subtitles.add(h);
-            actions.add(() -> copyClip(ctx, "handle", h, "Скопировано: " + h));
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_FRIENDS,
+                    theme.categoryBg[1], theme.categoryFg[1],
+                    "Копировать @ник автора",
+                    authorNick.isEmpty() ? h : (h + " · " + authorNick),
+                    () -> {
+                        dlg.dismiss();
+                        copyClip(act, "handle", h, "Скопировано: " + h);
+                    }));
         }
         if (!imageUrls.isEmpty()) {
             final String slug = authorHandle.isEmpty() ? "cmt" : authorHandle;
-            labels.add(imageUrls.size() > 1 ? "Сохранить все фото (" + imageUrls.size() + ")" : "Сохранить фото");
-            subtitles.add("Оригинальное качество без сжатия");
-            actions.add(() -> {
-                for (String u : imageUrls) {
-                    HerTokDownloader.downloadImageAsync(ctx, u, slug, null);
-                }
-            });
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_LAYERS,
+                    theme.categoryBg[2], theme.categoryFg[2],
+                    imageUrls.size() > 1 ? ("Сохранить все фото (" + imageUrls.size() + " шт.)") : "Сохранить фото без знака",
+                    "Оригинальное качество без водяного знака TikTok",
+                    () -> {
+                        dlg.dismiss();
+                        for (String u : imageUrls) {
+                            HerTokDownloader.downloadImageAsync(act, u, slug, null);
+                        }
+                    }));
         }
         if (!stickerUrl.isEmpty()) {
             final String slug = (authorHandle.isEmpty() ? "sticker" : authorHandle) + "_stk";
-            labels.add("Сохранить стикер");
-            subtitles.add("Скачать в галерею");
-            actions.add(() -> HerTokDownloader.downloadImageAsync(ctx, stickerUrl, slug, null));
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_SPARK,
+                    theme.categoryBg[3], theme.categoryFg[3],
+                    "Сохранить стикер",
+                    "Скачать стикер в оригинальном формате в галерею",
+                    () -> {
+                        dlg.dismiss();
+                        HerTokDownloader.downloadImageAsync(act, stickerUrl, slug, null);
+                    }));
         }
-        if (labels.isEmpty()) {
-            return orig != null && orig.onLongClick(anchor);
+        if (!avatarUrl.isEmpty()) {
+            final String slug = (authorHandle.isEmpty() ? "author" : authorHandle) + "_avatar";
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD,
+                    theme.categoryBg[4], theme.categoryFg[4],
+                    "Скачать HD аватар автора",
+                    "Сохранить аватар профиля в высоком разрешении",
+                    () -> {
+                        dlg.dismiss();
+                        HerTokDownloader.downloadImageAsync(act, avatarUrl, slug, null);
+                    }));
         }
         if (orig != null) {
-            labels.add("Стандартное меню TikTok");
-            subtitles.add("Ответить, пожаловаться и др.");
-            actions.add(() -> orig.onLongClick(anchor));
+            rows.add(HerMaxSheet.buildActionRow(
+                    act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_TUNE,
+                    theme.categoryBg[5], theme.categoryFg[5],
+                    "Стандартное меню TikTok",
+                    "Ответить видео, пожаловаться, в избранное и др.",
+                    () -> {
+                        dlg.dismiss();
+                        orig.onLongClick(anchor);
+                    }));
         }
 
-        Activity act = unwrapActivity(ctx);
-        Context dialogCtx = act != null ? act : ctx;
-        try {
-            HerMaxSheet.showOptionSheet(
-                    dialogCtx,
-                    "Комментарий",
-                    authorHandle.isEmpty() ? null : ("@" + authorHandle),
-                    labels.toArray(new String[0]),
-                    subtitles.toArray(new String[0]),
-                    -1,
-                    which -> {
-                        if (which >= 0 && which < actions.size()) actions.get(which).run();
-                    });
-            return true;
-        } catch (Throwable ignored) {
-            return orig != null && orig.onLongClick(anchor);
+        for (int i = 0; i < rows.size(); i++) {
+            View row = rows.get(i);
+            int pos = rows.size() == 1
+                    ? HerMaxShapes.POS_SINGLE
+                    : (i == 0 ? HerMaxShapes.POS_TOP : (i == rows.size() - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
+            if (theme.isIosGlass() || theme.isMinimal()) {
+                row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, theme.isMinimal() ? 44f : 54f));
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = (theme.isIosGlass() || theme.isMinimal()) ? 0 : Math.round(7 * d);
+            list.addView(row, rlp);
         }
+
+        sv.addView(list);
+        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.44f);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (rows.size() > 4) svLp.height = maxH;
+        svLp.bottomMargin = Math.round(10 * d);
+        sheet.addView(sv, svLp);
+
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        sheet.addView(closeBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
+        return true;
+    }
+
+    private interface TranslateCallback {
+        void onResult(boolean ok, String translated, String detectedLang);
+    }
+
+    private static boolean isMostlyCyrillic(String s) {
+        if (s == null || s.isEmpty()) return false;
+        int cyr = 0;
+        int lat = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 0x0400 && c <= 0x04FF)) cyr++;
+            else if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) lat++;
+        }
+        return cyr > 0 && cyr >= lat;
+    }
+
+    private static void translateTextAsync(final String source, final String targetLang, final TranslateCallback cb) {
+        TRANS_EXEC.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String q = URLEncoder.encode(source.length() > 900 ? source.substring(0, 900) : source, "UTF-8");
+                String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl="
+                        + targetLang + "&dt=t&q=" + q;
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(8000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14)");
+                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) {
+                    MAIN.post(() -> cb.onResult(false, "", ""));
+                    return;
+                }
+                byte[] bytes;
+                try (InputStream in = conn.getInputStream();
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream(4096)) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                    bytes = bos.toByteArray();
+                }
+                String json = new String(bytes, StandardCharsets.UTF_8);
+                JSONArray root = new JSONArray(json);
+                JSONArray sentences = root.optJSONArray(0);
+                StringBuilder out = new StringBuilder();
+                if (sentences != null) {
+                    for (int i = 0; i < sentences.length(); i++) {
+                        JSONArray seg = sentences.optJSONArray(i);
+                        if (seg != null) {
+                            String part = seg.optString(0, "");
+                            if (!part.isEmpty()) out.append(part);
+                        }
+                    }
+                }
+                final String detected = root.optString(2, "");
+                final String finalStr = out.toString().trim();
+                MAIN.post(() -> cb.onResult(!finalStr.isEmpty(), finalStr, detected));
+            } catch (Throwable ignored) {
+                MAIN.post(() -> cb.onResult(false, "", ""));
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    private static String extractUserAvatarHdUrl(Object user) {
+        if (user == null) return "";
+        for (String getter : new String[]{"getAvatarLarger", "getAvatar300", "getAvatarMedium", "getAvatarThumb"}) {
+            Object um = invokeNoArg(user, getter);
+            if (um instanceof UrlModel) {
+                String u = HerTokDownloader.firstUrl((UrlModel) um);
+                if (!u.isEmpty()) return u;
+            }
+        }
+        return "";
+    }
+
+    private static long extractNumber(Object v) {
+        if (v instanceof Number) return ((Number) v).longValue();
+        return 0L;
     }
 
     private static String findFallbackBodyText(Object cell) {
@@ -326,7 +717,8 @@ public final class HerTokComments {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText(label, text));
-                Toast.makeText(ctx, toast, Toast.LENGTH_SHORT).show();
+                HerMaxSheet.showFloatingBanner(ctx, toast, text.length() > 48 ? (text.substring(0, 48) + "...") : text,
+                        HerMaxShapes.GlyphDrawable.ICON_CHECK, 100);
             }
         } catch (Throwable ignored) {
         }

@@ -6,15 +6,29 @@ package xyz.dlz10.hertok;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -22,13 +36,30 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Reusable Material You 3 Modal Bottom Sheets and Tonal Dialogs.
- * Ensures full-width window sizing after setContentView on all Android OEMs.
+ * Reusable 3-Style (Material You 3 / iOS 26 Liquid Glass / Minimal) Modal Bottom Sheets,
+ * Tonal Dialogs, Live Floating Progress Banners, and Async Memory-Cached Rounded Thumbnails.
  */
 public final class HerMaxSheet {
+    private static final String TAG_FLOATING_BANNER = "hertok_floating_banner";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService THUMB_EXEC = Executors.newFixedThreadPool(2);
+    private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<String, Bitmap>(16 * 1024) {
+        @Override
+        protected int sizeOf(String key, Bitmap value) {
+            return value == null ? 1 : Math.max(1, value.getByteCount() / 1024);
+        }
+    };
+
     private HerMaxSheet() {}
 
     public static Dialog createDialog(Activity act, boolean bottomSheet) {
@@ -59,10 +90,15 @@ public final class HerMaxSheet {
         container.setOrientation(LinearLayout.VERTICAL);
         float d = act.getResources().getDisplayMetrics().density;
         int padH = Math.round(18 * d);
+        int sheetBg = theme.isIosGlass()
+                ? (theme.isDark ? 0xF01B1E28 : 0xF5FFFFFF)
+                : theme.surfaceCard;
+        float topRad = theme.isMinimal() ? Math.round(16 * d) : (theme.isIosGlass() ? Math.round(28 * d) : Math.round(26 * d));
+        float cardRad = theme.isMinimal() ? Math.round(14 * d) : (theme.isIosGlass() ? Math.round(22 * d) : Math.round(24 * d));
         if (bottomSheet) {
             container.setPadding(padH, Math.round(12 * d), padH, Math.round(22 * d));
             container.setBackground(HerMaxShapes.topRoundedSheet(
-                    theme.surfaceCard, theme.strokeSubtle, Math.round(26 * d)));
+                    sheetBg, theme.strokeSubtle, topRad));
 
             View handle = new View(act);
             GradientDrawable hg = new GradientDrawable();
@@ -76,7 +112,7 @@ public final class HerMaxSheet {
         } else {
             container.setPadding(padH, Math.round(20 * d), padH, Math.round(16 * d));
             container.setBackground(HerMaxShapes.squircleCard(
-                    theme.surfaceCard, theme.strokeSubtle, Math.round(24 * d)));
+                    sheetBg, theme.strokeSubtle, cardRad));
         }
         return container;
     }
@@ -115,15 +151,30 @@ public final class HerMaxSheet {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Math.round(12 * d), Math.round(11 * d), Math.round(12 * d), Math.round(11 * d));
-        row.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, 16 * d));
+        float rowRad = theme.isMinimal() ? 10 * d : 16 * d;
+        row.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, rowRad));
 
-        FrameLayout emblem = new FrameLayout(act);
-        emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(iconBg, theme.strokeSubtle, false));
-        ImageView iv = new ImageView(act);
-        iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, iconFg));
-        emblem.addView(iv, new FrameLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
-        int eSz = Math.round(40 * d);
-        row.addView(emblem, new LinearLayout.LayoutParams(eSz, eSz));
+        if (theme.isMinimal()) {
+            ImageView iv = new ImageView(act);
+            iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, iconFg, false));
+            row.addView(iv, new LinearLayout.LayoutParams(Math.round(20 * d), Math.round(20 * d)));
+        } else if (theme.isIosGlass()) {
+            FrameLayout emblem = new FrameLayout(act);
+            emblem.setBackground(HerMaxShapes.iosTileDrawable(iconBg));
+            ImageView iv = new ImageView(act);
+            iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, 0xFFFFFFFF, true));
+            emblem.addView(iv, new FrameLayout.LayoutParams(Math.round(17 * d), Math.round(17 * d), Gravity.CENTER));
+            int eSz = Math.round(30 * d);
+            row.addView(emblem, new LinearLayout.LayoutParams(eSz, eSz));
+        } else {
+            FrameLayout emblem = new FrameLayout(act);
+            emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(iconBg, 0, true));
+            ImageView iv = new ImageView(act);
+            iv.setImageDrawable(new HerMaxShapes.GlyphDrawable(iconType, iconFg, true));
+            emblem.addView(iv, new FrameLayout.LayoutParams(Math.round(19 * d), Math.round(19 * d), Gravity.CENTER));
+            int eSz = Math.round(40 * d);
+            row.addView(emblem, new LinearLayout.LayoutParams(eSz, eSz));
+        }
 
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -148,8 +199,9 @@ public final class HerMaxSheet {
         row.addView(col, clp);
 
         ImageView chev = new ImageView(act);
-        chev.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CHEVRON, theme.textSecondary));
-        row.addView(chev, new LinearLayout.LayoutParams(Math.round(16 * d), Math.round(16 * d)));
+        int chevSz = Math.round((theme.isIosGlass() ? 13 : 16) * d);
+        chev.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CHEVRON, theme.textSecondary, false));
+        row.addView(chev, new LinearLayout.LayoutParams(chevSz, chevSz));
 
         HerMotion.touch(row);
         row.setOnClickListener(v -> {
@@ -167,13 +219,13 @@ public final class HerMaxSheet {
         btn.setTextSize(13.5f);
         btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         btn.setPadding(Math.round(18 * d), Math.round(12 * d), Math.round(18 * d), Math.round(12 * d));
-        float btnRadius = 999f;
+        float btnRadius = theme.isMinimal() ? 10 * d : 999f;
         if (style == 1) {
             btn.setTextColor(theme.onPrimaryAccent);
             btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryAccent, theme.secondarySoft, 0, btnRadius));
         } else if (style == 2) {
             btn.setTextColor(theme.textPrimary);
-            btn.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, 0, btnRadius));
+            btn.setBackground(HerMaxShapes.rippleSquircle(theme.surfaceElevated, theme.primaryContainer, theme.strokeSubtle, btnRadius));
         } else {
             btn.setTextColor(theme.onPrimaryContainer);
             btn.setBackground(HerMaxShapes.rippleSquircle(theme.primaryContainer, theme.secondarySoft, 0, btnRadius));
@@ -324,19 +376,26 @@ public final class HerMaxSheet {
         for (int i = 0; i < itemTitles.length; i++) {
             final int idx = i;
             boolean sel = (i == activeIdx);
+            int pos = itemTitles.length == 1
+                    ? HerMaxShapes.POS_SINGLE
+                    : (i == 0 ? HerMaxShapes.POS_TOP : (i == itemTitles.length - 1 ? HerMaxShapes.POS_BOT : HerMaxShapes.POS_MID));
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(Math.round(14 * d), Math.round(11 * d), Math.round(14 * d), Math.round(11 * d));
-            row.setBackground(HerMaxShapes.rippleSquircle(
-                    sel ? theme.primaryContainer : theme.surfaceElevated,
-                    theme.primaryContainer, 0, 16 * d));
+            row.setPadding(Math.round(15 * d), Math.round(12 * d), Math.round(15 * d), Math.round(12 * d));
+            if (theme.isIosGlass() || theme.isMinimal()) {
+                row.setBackground(HerMaxShapes.styleGroupItem(theme, pos, d, 15f));
+            } else {
+                row.setBackground(HerMaxShapes.rippleSquircle(
+                        sel ? theme.primaryContainer : theme.surfaceElevated,
+                        theme.primaryContainer, 0, 16 * d));
+            }
 
             LinearLayout col = new LinearLayout(act);
             col.setOrientation(LinearLayout.VERTICAL);
             TextView tTv = new TextView(act);
             tTv.setText(itemTitles[i]);
-            tTv.setTextSize(14f);
+            tTv.setTextSize(14.5f);
             tTv.setTypeface(Typeface.create("sans-serif-medium", sel ? Typeface.BOLD : Typeface.NORMAL));
             tTv.setTextColor(sel ? theme.primaryAccent : theme.textPrimary);
             col.addView(tTv);
@@ -351,12 +410,12 @@ public final class HerMaxSheet {
 
             if (sel) {
                 ImageView chk = new ImageView(act);
-                chk.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CHECK, theme.primaryAccent));
+                chk.setImageDrawable(new HerMaxShapes.GlyphDrawable(HerMaxShapes.GlyphDrawable.ICON_CHECK, theme.primaryAccent, false));
                 row.addView(chk, new LinearLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d)));
             }
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = Math.round(7 * d);
+            rlp.bottomMargin = (theme.isIosGlass() || theme.isMinimal()) ? 0 : Math.round(7 * d);
             HerMotion.touch(row);
             row.setOnClickListener(v -> {
                 HerMotion.hapticTick(v);
@@ -388,9 +447,384 @@ public final class HerMaxSheet {
         et.setHintTextColor(theme.textSecondary);
         et.setTextSize(14.5f);
         et.setPadding(Math.round(14 * d), Math.round(12 * d), Math.round(14 * d), Math.round(12 * d));
-        et.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.primaryAccent, 16 * d));
+        if (theme.isIosGlass()) {
+            int iosFieldBg = theme.isDark ? 0xFF2C2C2E : 0xFFE5E5EA;
+            et.setBackground(HerMaxShapes.squircleCard(iosFieldBg, 0, 12 * d));
+        } else if (theme.isMinimal()) {
+            et.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, 10 * d));
+        } else {
+            et.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.primaryAccent, 16 * d));
+        }
         if (et.getText().length() > 0) et.setSelection(et.getText().length());
         return et;
+    }
+
+    public static Activity unwrapActivity(Context ctx) {
+        Context c = ctx;
+        int guard = 0;
+        while (c instanceof ContextWrapper && guard++ < 14) {
+            if (c instanceof Activity) return (Activity) c;
+            c = ((ContextWrapper) c).getBaseContext();
+        }
+        return c instanceof Activity ? (Activity) c : HerTokProvider.getTopActivity();
+    }
+
+    /**
+     * Clip any ImageView or container to smooth rounded corners via hardware outline provider.
+     */
+    public static void clipRoundedOutline(View view, final float radiusPx) {
+        if (view == null || Build.VERSION.SDK_INT < 21) return;
+        view.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View v, Outline outline) {
+                int w = v.getWidth();
+                int h = v.getHeight();
+                if (w > 0 && h > 0) {
+                    outline.setRoundRect(0, 0, w, h, radiusPx);
+                }
+            }
+        });
+        view.setClipToOutline(true);
+    }
+
+    /**
+     * Async memory-cached thumbnail loader for video covers, slideshows, and user avatars.
+     */
+    public static void loadRoundedThumbAsync(final ImageView target, final String url, final int maxDimPx, final float cornerRadiusPx) {
+        if (target == null) return;
+        clipRoundedOutline(target, cornerRadiusPx);
+        if (url == null || url.isEmpty() || !url.startsWith("http")) {
+            target.setTag(null);
+            target.setImageBitmap(null);
+            return;
+        }
+        final String cacheKey = url + "#" + maxDimPx;
+        target.setTag(cacheKey);
+        Bitmap cached = THUMB_CACHE.get(cacheKey);
+        if (cached != null && !cached.isRecycled()) {
+            target.setImageBitmap(cached);
+            target.setAlpha(1f);
+            return;
+        }
+        target.setImageBitmap(null);
+        THUMB_EXEC.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(9000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "com.zhiliaoapp.musically/480003 (Linux; U; Android 14; en)");
+                conn.setRequestProperty("Referer", "https://www.tiktok.com/");
+                if (conn.getResponseCode() < 200 || conn.getResponseCode() >= 300) return;
+                byte[] raw;
+                try (InputStream in = conn.getInputStream();
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream(32768)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    int total = 0;
+                    while ((n = in.read(buf)) >= 0) {
+                        if (n > 0) {
+                            bos.write(buf, 0, n);
+                            total += n;
+                            if (total > 4 * 1024 * 1024) break;
+                        }
+                    }
+                    raw = bos.toByteArray();
+                }
+                if (raw.length < 64) return;
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+                int sample = 1;
+                int targetDim = Math.max(96, maxDimPx);
+                while ((bounds.outWidth / sample) > targetDim * 2 || (bounds.outHeight / sample) > targetDim * 2) {
+                    sample *= 2;
+                }
+                BitmapFactory.Options opts = new BitmapFactory.Options();
+                opts.inSampleSize = Math.max(1, sample);
+                opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                final Bitmap decoded = BitmapFactory.decodeByteArray(raw, 0, raw.length, opts);
+                if (decoded == null) return;
+                THUMB_CACHE.put(cacheKey, decoded);
+                MAIN.post(() -> {
+                    if (cacheKey.equals(target.getTag())) {
+                        target.setAlpha(0f);
+                        target.setImageBitmap(decoded);
+                        target.animate().alpha(1f).setDuration(160L).start();
+                    }
+                });
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
+    /**
+     * 3-Style Live Floating Status & Progress Pill (iOS 26 Dynamic Capsule / Material You Tonal Pill / Minimal Monolith).
+     * Pass progressPct in 0..99 for active progress, 100 for completed state, or -1 for instant notification without bar.
+     */
+    public static void showFloatingBanner(
+            final Context ctx,
+            final String title,
+            final String subtitle,
+            final int iconType,
+            final int progressPct) {
+        MAIN.post(() -> {
+            Activity act = unwrapActivity(ctx);
+            if (act == null || act.isFinishing() || act.isDestroyed()) {
+                if (ctx != null && (progressPct < 0 || progressPct >= 100)) {
+                    String msg = (subtitle == null || subtitle.isEmpty()) ? title : (title + " · " + subtitle);
+                    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            View content = act.findViewById(android.R.id.content);
+            if (!(content instanceof FrameLayout)) {
+                if (progressPct < 0 || progressPct >= 100) {
+                    Toast.makeText(act, title, Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+            FrameLayout root = (FrameLayout) content;
+            HerTokTheme theme = HerTokTheme.resolve(act);
+            float d = act.getResources().getDisplayMetrics().density;
+
+            FloatingBannerHolder holder = null;
+            View existing = root.findViewWithTag(TAG_FLOATING_BANNER);
+            if (existing != null && existing.getTag(0x7F0B0011) instanceof FloatingBannerHolder) {
+                holder = (FloatingBannerHolder) existing.getTag(0x7F0B0011);
+            }
+            boolean newlyCreated = (holder == null);
+            if (newlyCreated) {
+                holder = buildFloatingBannerView(act, theme, d);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                lp.topMargin = Math.round(48 * d);
+                lp.leftMargin = Math.round(16 * d);
+                lp.rightMargin = Math.round(16 * d);
+                root.addView(holder.container, lp);
+                holder.container.setAlpha(0f);
+                holder.container.setTranslationY(-Math.round(26 * d));
+                holder.container.setScaleX(0.95f);
+                holder.container.setScaleY(0.95f);
+                holder.container.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(260L)
+                        .setInterpolator(new OvershootInterpolator(0.95f))
+                        .start();
+            }
+            holder.bind(theme, title, subtitle, iconType, progressPct, d);
+        });
+    }
+
+    private static FloatingBannerHolder buildFloatingBannerView(Activity act, HerTokTheme theme, float d) {
+        final FloatingBannerHolder h = new FloatingBannerHolder();
+        LinearLayout box = new LinearLayout(act);
+        box.setTag(TAG_FLOATING_BANNER);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (Build.VERSION.SDK_INT >= 21) {
+            box.setElevation(18 * d);
+        }
+
+        LinearLayout topRow = new LinearLayout(act);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout iconWell = new FrameLayout(act);
+        ImageView iconIv = new ImageView(act);
+        iconWell.addView(iconIv, new FrameLayout.LayoutParams(
+                Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
+        int wellSz = Math.round((theme.isMinimal() ? 22 : (theme.isIosGlass() ? 30 : 34)) * d);
+        topRow.addView(iconWell, new LinearLayout.LayoutParams(wellSz, wellSz));
+
+        LinearLayout textCol = new LinearLayout(act);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tclp.leftMargin = Math.round(11 * d);
+        tclp.rightMargin = Math.round(8 * d);
+
+        TextView titleTv = new TextView(act);
+        titleTv.setTextSize(13.5f);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        textCol.addView(titleTv);
+
+        TextView subTv = new TextView(act);
+        subTv.setTextSize(11.5f);
+        subTv.setSingleLine(true);
+        subTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textCol.addView(subTv);
+        topRow.addView(textCol, tclp);
+
+        TextView pctBadge = new TextView(act);
+        pctBadge.setTextSize(11.5f);
+        pctBadge.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        pctBadge.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+        topRow.addView(pctBadge, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        box.addView(topRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        BannerProgressView bar = new BannerProgressView(act);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round((theme.isMinimal() ? 2 : 3.5f) * d));
+        blp.topMargin = Math.round(8 * d);
+        box.addView(bar, blp);
+
+        h.container = box;
+        h.iconWell = iconWell;
+        h.iconIv = iconIv;
+        h.titleTv = titleTv;
+        h.subTv = subTv;
+        h.pctBadge = pctBadge;
+        h.progressBar = bar;
+        box.setTag(0x7F0B0011, h);
+        box.setOnClickListener(v -> h.dismissAnimated(d));
+        return h;
+    }
+
+    private static final class FloatingBannerHolder {
+        LinearLayout container;
+        FrameLayout iconWell;
+        ImageView iconIv;
+        TextView titleTv;
+        TextView subTv;
+        TextView pctBadge;
+        BannerProgressView progressBar;
+        int lastPct = -2;
+        final Runnable hideTask = () -> {
+            if (container != null) {
+                float d = container.getResources().getDisplayMetrics().density;
+                dismissAnimated(d);
+            }
+        };
+
+        void bind(HerTokTheme theme, String title, String sub, int iconType, int pct, float d) {
+            MAIN.removeCallbacks(hideTask);
+            int padH = Math.round(14 * d);
+            int padV = Math.round(11 * d);
+            container.setPadding(padH, padV, padH, padV);
+
+            if (theme.isIosGlass()) {
+                int bg = theme.isDark ? 0xEE1C1C1E : 0xF4FFFFFF;
+                int rim = theme.isDark ? 0x33FFFFFF : 0x22000000;
+                container.setBackground(HerMaxShapes.squircleCard(bg, rim, 22 * d));
+            } else if (theme.isMinimal()) {
+                container.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.strokeSubtle, 12 * d));
+            } else {
+                container.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.primaryContainer, 20 * d));
+            }
+
+            boolean done = (pct >= 100);
+            int accent = done ? (theme.isIosGlass() ? 0xFF34C759 : 0xFF22C55E) : theme.primaryAccent;
+            int effIcon = done ? HerMaxShapes.GlyphDrawable.ICON_CHECK : iconType;
+
+            if (theme.isMinimal()) {
+                iconWell.setBackground(null);
+                iconIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(effIcon, accent, false));
+            } else if (theme.isIosGlass()) {
+                iconWell.setBackground(HerMaxShapes.iosTileDrawable(accent));
+                iconIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(effIcon, 0xFFFFFFFF, true));
+            } else {
+                iconWell.setBackground(new HerMaxShapes.SoftEmblemDrawable(
+                        done ? 0x2622C55E : theme.primaryContainer, 0, true));
+                iconIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(effIcon, accent, true));
+            }
+
+            titleTv.setText(title == null ? "" : title);
+            titleTv.setTextColor(theme.textPrimary);
+
+            if (sub != null && !sub.isEmpty()) {
+                subTv.setText(sub);
+                subTv.setTextColor(theme.textSecondary);
+                subTv.setVisibility(View.VISIBLE);
+            } else {
+                subTv.setVisibility(View.GONE);
+            }
+
+            if (pct >= 0) {
+                pctBadge.setVisibility(View.VISIBLE);
+                pctBadge.setText(done ? "Готово" : (pct + "%"));
+                pctBadge.setTextColor(accent);
+                int badgeBg = (accent & 0x00FFFFFF) | (theme.isDark ? 0x29000000 : 0x1F000000);
+                pctBadge.setBackground(HerMaxShapes.squircleCard(badgeBg, 0, theme.isMinimal() ? 6 * d : 999f));
+                progressBar.setVisibility(View.VISIBLE);
+                progressBar.update(pct / 100f, accent, (theme.textSecondary & 0x00FFFFFF) | 0x26000000);
+            } else {
+                pctBadge.setVisibility(View.GONE);
+                progressBar.setVisibility(View.GONE);
+            }
+
+            if (done && lastPct >= 0 && lastPct < 100) {
+                HerMotion.hapticTick(container);
+            }
+            lastPct = pct;
+
+            long delayMs = (pct >= 0 && pct < 100) ? 10000L : 2600L;
+            MAIN.postDelayed(hideTask, delayMs);
+        }
+
+        void dismissAnimated(float d) {
+            MAIN.removeCallbacks(hideTask);
+            if (container == null || container.getParent() == null) return;
+            final View v = container;
+            v.animate()
+                    .alpha(0f)
+                    .translationY(-Math.round(22 * d))
+                    .scaleX(0.96f)
+                    .scaleY(0.96f)
+                    .setDuration(200L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> {
+                        ViewGroup p = (ViewGroup) v.getParent();
+                        if (p != null) p.removeView(v);
+                    })
+                    .start();
+        }
+    }
+
+    public static final class BannerProgressView extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private float fraction = 0f;
+
+        public BannerProgressView(Context ctx) {
+            super(ctx);
+            trackPaint.setStyle(Paint.Style.FILL);
+            fillPaint.setStyle(Paint.Style.FILL);
+        }
+
+        public void update(float frac, int fillColor, int trackColor) {
+            this.fraction = Math.max(0f, Math.min(1f, frac));
+            this.fillPaint.setColor(fillColor);
+            this.trackPaint.setColor(trackColor);
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h * 0.5f;
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, r, r, trackPaint);
+            float fw = Math.max(fraction > 0f ? h : 0f, w * fraction);
+            if (fw > 0f) {
+                rect.set(0, 0, Math.min(w, fw), h);
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+            }
+        }
     }
 
     public interface OnPickListener {

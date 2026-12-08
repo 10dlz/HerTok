@@ -116,7 +116,7 @@ public final class HerGlassEngine {
     public static boolean isLiveGlassAvailable() {
         return !sInLiveRoom
                 && SystemClock.uptimeMillis() >= sTransitionPauseUntilMs
-                && HerTokConfig.isLiveGlass()
+                && (HerTokConfig.isLiveGlass() || HerTokConfig.isAmbientGlow())
                 && !HerTokConfig.isWeakPhoneMode();
     }
 

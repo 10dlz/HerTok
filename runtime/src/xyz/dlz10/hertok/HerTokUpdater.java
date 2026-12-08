@@ -4,6 +4,7 @@
 package xyz.dlz10.hertok;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -13,12 +14,21 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageInstaller;
 import android.content.res.AssetFileDescriptor;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -45,7 +55,7 @@ import org.json.JSONObject;
  * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "2.4.3";
+    public static final String CURRENT_VERSION = "2.4.6";
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
     private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
     private static final String FALLBACK_SITE = "https://herstore.pages.dev";
@@ -467,6 +477,332 @@ public final class HerTokUpdater {
             ctx.startActivity(i);
         } catch (Throwable ignored) {
         }
+    }
+
+    /**
+     * 3-Style In-App OTA Update Center Bottom Sheet:
+     * Checks HerStore & GitHub Releases, displays structured changelog & SHA-256 verification status,
+     * downloads APK with live byte-level progress bar, and launches PackageInstaller.Session in 1 tap.
+     */
+    public static void showUpdateSheet(final Activity act) {
+        if (act == null || act.isFinishing()) return;
+        final HerTokTheme theme = HerTokTheme.resolve(act);
+        final float d = act.getResources().getDisplayMetrics().density;
+        final Dialog dlg = HerMaxSheet.createDialog(act, true);
+        final LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+
+        HerMaxSheet.addHeader(sheet, theme, "Центр обновлений HerTok",
+                "Проверка HerStore и GitHub Releases с защитой SHA-256");
+
+        // Hero version status card
+        float cardRad = theme.isMinimal() ? 12 * d : (theme.isIosGlass() ? 18 * d : 22 * d);
+        LinearLayout statusCard = new LinearLayout(act);
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(Math.round(15 * d), Math.round(14 * d), Math.round(15 * d), Math.round(14 * d));
+        statusCard.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, cardRad));
+
+        LinearLayout topRow = new LinearLayout(act);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout emblem = new FrameLayout(act);
+        final ImageView emblemIv = new ImageView(act);
+        int iconSz = Math.round(19 * d);
+        if (theme.isMinimal()) {
+            emblemIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_CLOUD, theme.primaryAccent, false));
+            emblem.addView(emblemIv, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
+            topRow.addView(emblem, new LinearLayout.LayoutParams(Math.round(24 * d), Math.round(24 * d)));
+        } else if (theme.isIosGlass()) {
+            emblem.setBackground(HerMaxShapes.iosTileDrawable(theme.primaryAccent));
+            emblemIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_CLOUD, 0xFFFFFFFF, true));
+            emblem.addView(emblemIv, new FrameLayout.LayoutParams(Math.round(18 * d), Math.round(18 * d), Gravity.CENTER));
+            topRow.addView(emblem, new LinearLayout.LayoutParams(Math.round(34 * d), Math.round(34 * d)));
+        } else {
+            emblem.setBackground(new HerMaxShapes.SoftEmblemDrawable(theme.primaryContainer, 0, true));
+            emblemIv.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    HerMaxShapes.GlyphDrawable.ICON_CLOUD, theme.primaryAccent, true));
+            emblem.addView(emblemIv, new FrameLayout.LayoutParams(iconSz, iconSz, Gravity.CENTER));
+            topRow.addView(emblem, new LinearLayout.LayoutParams(Math.round(42 * d), Math.round(42 * d)));
+        }
+
+        LinearLayout verCol = new LinearLayout(act);
+        verCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams vclp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        vclp.leftMargin = Math.round(12 * d);
+
+        final TextView stateTitle = new TextView(act);
+        stateTitle.setText("HerTok v" + CURRENT_VERSION + " · TikTok 48.0.3");
+        stateTitle.setTextSize(15f);
+        stateTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        stateTitle.setTextColor(theme.textPrimary);
+        verCol.addView(stateTitle);
+
+        final TextView stateSub = new TextView(act);
+        stateSub.setText("Проверяем наличие новой сборки на сервере...");
+        stateSub.setTextSize(12.5f);
+        stateSub.setTextColor(theme.textSecondary);
+        stateSub.setPadding(0, Math.round(2 * d), 0, 0);
+        verCol.addView(stateSub);
+        topRow.addView(verCol, vclp);
+
+        final TextView pillTag = new TextView(act);
+        pillTag.setText("OTA");
+        pillTag.setTextSize(11f);
+        pillTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        pillTag.setTextColor(theme.primaryAccent);
+        pillTag.setPadding(Math.round(9 * d), Math.round(4 * d), Math.round(9 * d), Math.round(4 * d));
+        pillTag.setBackground(HerMaxShapes.squircleCard(
+                theme.primaryContainer, 0, theme.isMinimal() ? 6 * d : 999f));
+        topRow.addView(pillTag);
+
+        statusCard.addView(topRow);
+
+        final HerMaxSheet.BannerProgressView progressBar = new HerMaxSheet.BannerProgressView(act);
+        progressBar.update(0.18f, theme.primaryAccent, (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.round((theme.isMinimal() ? 2.5f : 4f) * d));
+        pblp.topMargin = Math.round(12 * d);
+        statusCard.addView(progressBar, pblp);
+
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.bottomMargin = Math.round(12 * d);
+        sheet.addView(statusCard, sclp);
+
+        // Dynamic changelog & integrity container
+        final ScrollView notesScroll = new ScrollView(act);
+        notesScroll.setVerticalScrollBarEnabled(false);
+        notesScroll.setVisibility(View.GONE);
+        final LinearLayout notesBox = new LinearLayout(act);
+        notesBox.setOrientation(LinearLayout.VERTICAL);
+        notesBox.setPadding(Math.round(14 * d), Math.round(12 * d), Math.round(14 * d), Math.round(12 * d));
+        notesBox.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, cardRad));
+        notesScroll.addView(notesBox);
+        LinearLayout.LayoutParams nslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nslp.bottomMargin = Math.round(12 * d);
+        sheet.addView(notesScroll, nslp);
+
+        // Action buttons row
+        final LinearLayout actionsRow = new LinearLayout(act);
+        actionsRow.setOrientation(LinearLayout.VERTICAL);
+        sheet.addView(actionsRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final Runnable[] runCheckHolder = new Runnable[1];
+        runCheckHolder[0] = () -> {
+            actionsRow.removeAllViews();
+            notesScroll.setVisibility(View.GONE);
+            progressBar.setVisibility(View.VISIBLE);
+            progressBar.update(0.22f, theme.primaryAccent, (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
+            stateTitle.setText("HerTok v" + CURRENT_VERSION + " · TikTok 48.0.3");
+            stateSub.setText("Связываемся с HerStore и GitHub Releases...");
+            pillTag.setText("ПОИСК");
+            pillTag.setTextColor(theme.primaryAccent);
+
+            TextView closeOnly = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+            actionsRow.addView(closeOnly, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            checkForUpdatesAsync(res -> {
+                if (!dlg.isShowing() || act.isFinishing()) return;
+                actionsRow.removeAllViews();
+                notesBox.removeAllViews();
+
+                if (!res.ok) {
+                    progressBar.setVisibility(View.GONE);
+                    stateTitle.setText("Сервер обновлений недоступен");
+                    stateSub.setText(res.error.isEmpty() ? "Проверь интернет-соединение и попробуй снова" : res.error);
+                    pillTag.setText("ОФЛАЙН");
+                    pillTag.setTextColor(0xFFEF4444);
+
+                    TextView retryBtn = HerMaxSheet.makePillBtn(act, theme, "Повторить проверку", 1,
+                            v -> runCheckHolder[0].run());
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rlp.bottomMargin = Math.round(8 * d);
+                    actionsRow.addView(retryBtn, rlp);
+
+                    LinearLayout subBtns = new LinearLayout(act);
+                    subBtns.setOrientation(LinearLayout.HORIZONTAL);
+                    TextView webBtn = HerMaxSheet.makePillBtn(act, theme, "Открыть HerStore", 0,
+                            v -> openDownloadUrl(act, FALLBACK_SITE));
+                    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    wlp.rightMargin = Math.round(8 * d);
+                    subBtns.addView(webBtn, wlp);
+                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss()),
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    actionsRow.addView(subBtns);
+                    return;
+                }
+
+                if (!res.hasUpdate) {
+                    int okColor = theme.isIosGlass() ? 0xFF34C759 : 0xFF22C55E;
+                    progressBar.setVisibility(View.VISIBLE);
+                    progressBar.update(1f, okColor, (okColor & 0x00FFFFFF) | 0x22000000);
+                    stateTitle.setText("Установлена последняя версия");
+                    stateSub.setText("HerTok v" + CURRENT_VERSION + " актуален · обновлений не требуется");
+                    pillTag.setText("АКТУАЛЬНО");
+                    pillTag.setTextColor(okColor);
+
+                    LinearLayout subBtns = new LinearLayout(act);
+                    subBtns.setOrientation(LinearLayout.HORIZONTAL);
+                    TextView recheck = HerMaxSheet.makePillBtn(act, theme, "Проверить ещё", 0,
+                            v -> runCheckHolder[0].run());
+                    LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    wlp.rightMargin = Math.round(8 * d);
+                    subBtns.addView(recheck, wlp);
+                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, "Готово", 1, v -> dlg.dismiss()),
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    actionsRow.addView(subBtns);
+                    return;
+                }
+
+                // Update available!
+                progressBar.setVisibility(View.GONE);
+                String meta = (!res.sizeMb.isEmpty() ? res.sizeMb : "APK")
+                        + (!res.publishedAt.isEmpty() ? (" · " + res.publishedAt) : "")
+                        + (!res.sha256.isEmpty() ? " · SHA-256" : "");
+                stateTitle.setText("Доступен HerTok v" + res.latestVersion);
+                stateSub.setText("Текущая v" + CURRENT_VERSION + " -> v" + res.latestVersion + " · " + meta);
+                pillTag.setText("НОВАЯ");
+                pillTag.setTextColor(theme.primaryAccent);
+
+                List<String> bullets = new ArrayList<>(res.changelogItems);
+                if (bullets.isEmpty() && !res.notes.isEmpty()) {
+                    for (String line : res.notes.split("\\r?\\n")) {
+                        String cl = line.trim();
+                        if (cl.startsWith("-") || cl.startsWith("*")) cl = cl.substring(1).trim();
+                        if (!cl.isEmpty()) bullets.add(cl);
+                    }
+                }
+                if (!bullets.isEmpty()) {
+                    TextView nh = new TextView(act);
+                    nh.setText("Что нового в v" + res.latestVersion);
+                    nh.setTextSize(13f);
+                    nh.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                    nh.setTextColor(theme.textPrimary);
+                    nh.setPadding(0, 0, 0, Math.round(6 * d));
+                    notesBox.addView(nh);
+
+                    int cap = Math.min(bullets.size(), 8);
+                    for (int i = 0; i < cap; i++) {
+                        TextView bTv = new TextView(act);
+                        bTv.setText("•  " + bullets.get(i));
+                        bTv.setTextSize(12.5f);
+                        bTv.setLineSpacing(0f, 1.18f);
+                        bTv.setTextColor(theme.textSecondary);
+                        bTv.setPadding(0, Math.round(2 * d), 0, Math.round(3 * d));
+                        notesBox.addView(bTv);
+                    }
+                    if (!res.sha256.isEmpty() && res.sha256.length() >= 14) {
+                        TextView shaTv = new TextView(act);
+                        shaTv.setText("SHA-256: " + res.sha256.substring(0, 16) + "...");
+                        shaTv.setTextSize(11f);
+                        shaTv.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+                        shaTv.setTextColor(theme.primaryAccent);
+                        shaTv.setPadding(0, Math.round(6 * d), 0, 0);
+                        notesBox.addView(shaTv);
+                    }
+                    int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.28f);
+                    if (bullets.size() > 5) {
+                        notesScroll.getLayoutParams().height = maxH;
+                    }
+                    notesScroll.setVisibility(View.VISIBLE);
+                }
+
+                final TextView dlBtn = HerMaxSheet.makePillBtn(
+                        act, theme, "Скачать и установить v" + res.latestVersion, 1, null);
+                LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlLp.bottomMargin = Math.round(8 * d);
+                actionsRow.addView(dlBtn, dlLp);
+
+                LinearLayout secRow = new LinearLayout(act);
+                secRow.setOrientation(LinearLayout.HORIZONTAL);
+                TextView browserBtn = HerMaxSheet.makePillBtn(act, theme, "Через браузер", 0,
+                        v -> openDownloadUrl(act, res.downloadUrl));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                blp.rightMargin = Math.round(8 * d);
+                secRow.addView(browserBtn, blp);
+                secRow.addView(HerMaxSheet.makePillBtn(act, theme, "Позже", 2, v -> dlg.dismiss()),
+                        new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                actionsRow.addView(secRow);
+
+                final boolean[] busy = {false};
+                final Uri[] readyApk = {null};
+                dlBtn.setOnClickListener(v -> {
+                    HerMotion.hapticTick(v);
+                    if (readyApk[0] != null) {
+                        launchApkInstaller(act, readyApk[0], res.downloadUrl);
+                        return;
+                    }
+                    if (busy[0]) return;
+                    busy[0] = true;
+                    dlBtn.setAlpha(0.65f);
+                    dlBtn.setText("Загрузка пакета...");
+                    progressBar.setVisibility(View.VISIBLE);
+                    progressBar.update(0.02f, theme.primaryAccent, (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
+                    HerMaxSheet.showFloatingBanner(act, "Обновление HerTok v" + res.latestVersion,
+                            "Подключение к серверу...", HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, 1);
+
+                    downloadAndVerifyApkAsync(act, res, new DownloadProgressCb() {
+                        @Override
+                        public void onProgress(int pct, String status) {
+                            HerMaxSheet.showFloatingBanner(act, "HerTok v" + res.latestVersion,
+                                    status, HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, Math.max(1, Math.min(99, pct)));
+                            if (dlg.isShowing() && !act.isFinishing()) {
+                                progressBar.update(pct / 100f, theme.primaryAccent,
+                                        (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
+                                stateSub.setText(status);
+                                pillTag.setText(pct + "%");
+                            }
+                        }
+
+                        @Override
+                        public void onDone(boolean ok, String message, Uri apkUri, String computedSha) {
+                            busy[0] = false;
+                            HerMaxSheet.showFloatingBanner(act,
+                                    ok ? ("HerTok v" + res.latestVersion + " готов к установке") : "Ошибка обновления",
+                                    message,
+                                    ok ? HerMaxShapes.GlyphDrawable.ICON_CHECK : HerMaxShapes.GlyphDrawable.ICON_CLOSE,
+                                    ok ? 100 : -1);
+                            if (dlg.isShowing() && !act.isFinishing()) {
+                                dlBtn.setAlpha(1f);
+                                if (ok && apkUri != null) {
+                                    readyApk[0] = apkUri;
+                                    int okCol = theme.isIosGlass() ? 0xFF34C759 : 0xFF22C55E;
+                                    progressBar.update(1f, okCol, (okCol & 0x00FFFFFF) | 0x24000000);
+                                    stateSub.setText(message);
+                                    pillTag.setText("ГОТОВО");
+                                    pillTag.setTextColor(okCol);
+                                    dlBtn.setText("Установить HerTok v" + res.latestVersion);
+                                    launchApkInstaller(act, apkUri, res.downloadUrl);
+                                } else {
+                                    progressBar.setVisibility(View.GONE);
+                                    stateSub.setText(message);
+                                    pillTag.setText("СБОЙ");
+                                    pillTag.setTextColor(0xFFEF4444);
+                                    dlBtn.setText("Повторить скачивание");
+                                }
+                            } else if (ok && apkUri != null) {
+                                launchApkInstaller(act, apkUri, res.downloadUrl);
+                            }
+                        }
+                    });
+                });
+            });
+        };
+
+        runCheckHolder[0].run();
+        HerMotion.rise(sheet);
+        HerMaxSheet.present(dlg, sheet, true);
     }
 
     private static List<String> parseChangelogArray(JSONArray arr) {

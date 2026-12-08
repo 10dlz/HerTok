@@ -24,6 +24,7 @@ import com.ss.android.ugc.aweme.IAccountUserService;
 import com.ss.android.ugc.aweme.base.model.UrlModel;
 import com.ss.android.ugc.aweme.feed.model.Aweme;
 import com.ss.android.ugc.aweme.feed.model.BitRate;
+import com.ss.android.ugc.aweme.feed.model.FeedItemList;
 import com.ss.android.ugc.aweme.feed.model.PhotoModeImageUrlModel;
 import com.ss.android.ugc.aweme.feed.model.Video;
 import com.ss.android.ugc.aweme.feed.model.VideoUrlModel;
@@ -34,8 +35,11 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -47,6 +51,8 @@ public final class HerTokHooks {
     private static final int AWEME_PHOTO_MODE = 150;
     private static final AtomicInteger BLOCKED_ADS_COUNT = new AtomicInteger(0);
     private static final ThreadLocal<Boolean> BYPASS_DL_INTERCEPT = new ThreadLocal<>();
+    private static final Set<FeedItemList> PROFILE_FEED_LISTS =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<FeedItemList, Boolean>()));
 
     private HerTokHooks() {}
 
@@ -54,7 +60,83 @@ public final class HerTokHooks {
         return BLOCKED_ADS_COUNT.get();
     }
 
-    // ---- Feed & Search Filters (Non-Mutating) ----
+    // ---- Feed & Search Filters (Non-Mutating & Profile-Safe) ----
+
+    /** Marks a FeedItemList returned by Profile/Locate APIs (LX/090B) so For-You filters never touch it. */
+    public static FeedItemList markProfileFeedList(FeedItemList feedList) {
+        if (feedList != null) {
+            try {
+                PROFILE_FEED_LISTS.add(feedList);
+                indexItemsOnly(feedList.items);
+            } catch (Throwable ignored) {
+            }
+        }
+        return feedList;
+    }
+
+    /**
+     * Direct backing-list accessor for Profile Aweme Model (LX/0PNY).
+     * Guarantees in-place list mutations (.addAll / publishing placeholders / JustWatched locate merge)
+     * operate on the exact backing List of FeedItemList without losing items.
+     */
+    @SuppressWarnings("rawtypes")
+    public static List getProfileFeedItems(FeedItemList feedList) {
+        if (feedList == null) return null;
+        try {
+            PROFILE_FEED_LISTS.add(feedList);
+            List raw = feedList.items;
+            indexItemsOnly(raw);
+            return raw;
+        } catch (Throwable ignored) {
+            return feedList.items;
+        }
+    }
+
+    private static boolean isProtectedProfileList(FeedItemList feedList) {
+        if (feedList == null) return false;
+        try {
+            if (PROFILE_FEED_LISTS.contains(feedList)) return true;
+            if (feedList.hasLocateItem || feedList.hasMoreUp != 0) return true;
+            if (feedList.dataUserId != null && !feedList.dataUserId.isEmpty()) return true;
+            if (feedList.loadLatestInsertCount > 0 || feedList.placeHolderRemovedCount > 0) return true;
+            if (feedList.maxCursor > 100000000000L || feedList.minCursor > 100000000000L) return true;
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    @SuppressWarnings("rawtypes")
+    private static void indexItemsOnly(List items) {
+        if (items == null || items.isEmpty()) return;
+        try {
+            int n = items.size();
+            for (int i = 0; i < n; i++) {
+                Object entry = items.get(i);
+                if (entry instanceof Aweme) {
+                    HerTokDownloader.indexAweme((Aweme) entry);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static List filterFeedItems(FeedItemList feedList, List items) {
+        if (isProtectedProfileList(feedList)) {
+            indexItemsOnly(items);
+            return items;
+        }
+        return filterFeedItems(items);
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static List filterFeedSetItems(FeedItemList feedList, List items) {
+        if (isProtectedProfileList(feedList)) {
+            indexItemsOnly(items);
+            return items;
+        }
+        return filterFeedAdsOnly(items);
+    }
 
     /**
      * Full preference-aware feed filter for FeedItemList.getItems().
@@ -150,6 +232,15 @@ public final class HerTokHooks {
     }
 
     /** Called after reading FeedItemList.items field directly. Non-mutating ad-only strip. */
+    @SuppressWarnings("rawtypes")
+    public static List rawFeedItems(FeedItemList feedList, List items) {
+        if (isProtectedProfileList(feedList)) {
+            indexItemsOnly(items);
+            return items;
+        }
+        return filterFeedAdsOnly(items);
+    }
+
     public static List rawFeedItems(List items) {
         return filterFeedAdsOnly(items);
     }
@@ -257,16 +348,35 @@ public final class HerTokHooks {
     }
 
     private static boolean isOwnPost(Aweme a) {
-        String me = HerTokConfig.getCurUid();
-        if (me == null || me.isEmpty()) return false;
+        if (a == null) return false;
         try {
+            String aid = a.getAid();
             String authorUid = a.getAuthorUid();
-            if (me.equals(authorUid)) return true;
             User u = a.getAuthor();
-            return u != null && me.equals(u.getUid());
+            // Protect local/optimistic publishing placeholders so newly uploaded videos never disappear
+            if ((aid == null || aid.isEmpty()) && (authorUid == null || authorUid.isEmpty()) && u == null) {
+                return true;
+            }
+            if (Boolean.TRUE.equals(reflectInvoke0(a, "isFakeResponse"))) {
+                return true;
+            }
+            String me = HerTokConfig.getCurUid();
+            if (me != null && !me.isEmpty()) {
+                if (me.equals(authorUid)) return true;
+                if (u != null && me.equals(u.getUid())) return true;
+            }
+            String mySec = HerTokConfig.getCurSecUid();
+            if (mySec != null && !mySec.isEmpty() && u != null && mySec.equals(u.getSecUid())) {
+                return true;
+            }
+            String myHandle = HerTokConfig.getCurHandle();
+            if (myHandle != null && !myHandle.isEmpty() && u != null) {
+                String uh = u.getUniqueId();
+                if (uh != null && myHandle.equalsIgnoreCase(uh)) return true;
+            }
         } catch (Throwable ignored) {
-            return false;
         }
+        return false;
     }
 
     private static boolean isSocialRepost(Aweme a) {
@@ -928,8 +1038,16 @@ public final class HerTokHooks {
         HerTokFeedUI.bindAuthorDate(holder);
     }
 
+    public static void bindAuthorDateItem(Object holder, Object item) {
+        HerTokFeedUI.bindAuthorDate(holder, item);
+    }
+
     public static void bindPostDate(Object holder, Object post) {
         HerTokFeedUI.bindPostDate(holder, post);
+    }
+
+    public static void bindPostDatePair(Object holder, Object argPost, Object vmPost) {
+        HerTokFeedUI.bindPostDatePair(holder, argPost, vmPost);
     }
 
     public static void keepPostTimeVisible(Object holder) {
@@ -1134,6 +1252,11 @@ public final class HerTokHooks {
     public static void drawAvatarCircle(
             Canvas canvas, float cx, float cy, float radius, Paint paint) {
         HerAvatarShapes.drawAvatarCircle(canvas, cx, cy, radius, paint);
+    }
+
+    public static void drawAvatarRingArc(
+            Canvas canvas, android.graphics.RectF oval, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
+        HerAvatarShapes.drawAvatarRingArc(canvas, oval, startAngle, sweepAngle, useCenter, paint);
     }
 
     public static int clipAvatarCanvas(View view, Canvas canvas) {

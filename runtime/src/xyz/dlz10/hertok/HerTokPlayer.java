@@ -5,11 +5,13 @@ package xyz.dlz10.hertok;
 
 import android.app.Activity;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.View;
@@ -17,21 +19,40 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 
 /**
- * Display high-refresh-rate unlock (60/90/120Hz), Ambilight edge glow,
+ * Display high-refresh-rate unlock (60/90/120Hz), real-time Cinema Video Ambilight glow,
  * audio night limiter / fade-in comfort, and PlayerController auto-scroll support.
  */
 public final class HerTokPlayer {
     private static volatile long sLastAutoScrollMs = 0L;
     private static volatile String sLastAudioAid = "";
     private static volatile long sLastAudioCheckMs = 0L;
+    private static volatile long sLastAmbilightUpdateMs = 0L;
+    private static volatile boolean sLaunchMuteApplied = false;
+    private static volatile int sCurTopRgb = 0;
+    private static volatile int sCurBotRgb = 0;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int TAG_AMBIENT_TOP = 0x48544131;
     private static final int TAG_AMBIENT_BOT = 0x48544132;
+    private static WeakReference<Activity> sAmbilightAct = new WeakReference<>(null);
 
     private HerTokPlayer() {}
+
+    public static void applyMuteOnLaunchOnce(Context ctx) {
+        if (sLaunchMuteApplied) return;
+        sLaunchMuteApplied = true;
+        if (ctx == null || !HerTokConfig.isMuteOnLaunch()) return;
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null && am.getStreamVolume(AudioManager.STREAM_MUSIC) > 0) {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     public static void applyDisplayRate(Activity activity) {
         if (activity == null) return;
@@ -120,12 +141,16 @@ public final class HerTokPlayer {
         return null;
     }
 
-    /** Soft letterbox top/bottom glow overlay tinted by active HerTok accent; auto-off in Weak Phone mode. */
+    /**
+     * Cinema Video Ambilight glow: samples live top & bottom edge colors from the active video
+     * backdrop when available (smoothly blended across cuts) and falls back to theme accent.
+     */
     public static void applyAmbilightOverlay(Activity act) {
         if (act == null || act.isFinishing()) return;
         try {
             String cls = act.getClass().getName();
             if (!cls.contains("MainActivity") && !cls.contains("Aweme") && !cls.contains("DetailActivity")) return;
+            sAmbilightAct = new WeakReference<>(act);
             View root = act.findViewById(android.R.id.content);
             if (!(root instanceof FrameLayout)) return;
             FrameLayout fl = (FrameLayout) root;
@@ -137,9 +162,30 @@ public final class HerTokPlayer {
                 return;
             }
             HerTokTheme t = HerTokTheme.resolve(act);
-            int glow = (t.primaryAccent & 0x00FFFFFF) | (0x2E << 24);
-            int glow2 = (t.secondarySoft & 0x00FFFFFF) | (0x24 << 24);
-            int h = Math.max(48, (int) (72 * act.getResources().getDisplayMetrics().density));
+            int targetTop = t.primaryAccent;
+            int targetBot = t.secondarySoft;
+            int topAlpha = 0x2E;
+            int botAlpha = 0x24;
+
+            Bitmap sample = HerGlassEngine.getBackdropBitmap();
+            if (sample != null && !sample.isRecycled() && sample.getWidth() >= 4 && sample.getHeight() >= 4) {
+                int sampledTop = sampleEdgeColor(sample, true);
+                int sampledBot = sampleEdgeColor(sample, false);
+                if (sampledTop != 0) {
+                    targetTop = sCurTopRgb == 0 ? sampledTop : blendRgb(sCurTopRgb, sampledTop, 0.35f);
+                    sCurTopRgb = targetTop;
+                    topAlpha = 0x42;
+                }
+                if (sampledBot != 0) {
+                    targetBot = sCurBotRgb == 0 ? sampledBot : blendRgb(sCurBotRgb, sampledBot, 0.35f);
+                    sCurBotRgb = targetBot;
+                    botAlpha = 0x38;
+                }
+            }
+
+            int glow = (targetTop & 0x00FFFFFF) | (topAlpha << 24);
+            int glow2 = (targetBot & 0x00FFFFFF) | (botAlpha << 24);
+            int h = Math.max(54, (int) (84 * act.getResources().getDisplayMetrics().density));
             if (topV == null) {
                 topV = new View(act);
                 topV.setId(TAG_AMBIENT_TOP);
@@ -160,12 +206,55 @@ public final class HerTokPlayer {
         }
     }
 
-    /** Enforces night audio volume ceiling and smooth per-video fade-in when enabled. */
+    private static int sampleEdgeColor(Bitmap bmp, boolean topEdge) {
+        int w = bmp.getWidth();
+        int h = bmp.getHeight();
+        int yStart = topEdge ? 0 : Math.max(0, h - 3);
+        int yEnd = topEdge ? Math.min(h, 3) : h;
+        long sr = 0L, sg = 0L, sb = 0L;
+        int cnt = 0;
+        for (int y = yStart; y < yEnd; y++) {
+            for (int x = 1; x < w - 1; x += 2) {
+                int px = bmp.getPixel(x, y);
+                sr += Color.red(px);
+                sg += Color.green(px);
+                sb += Color.blue(px);
+                cnt++;
+            }
+        }
+        if (cnt == 0) return 0;
+        int avg = Color.rgb((int) (sr / cnt), (int) (sg / cnt), (int) (sb / cnt));
+        float[] hsv = new float[3];
+        Color.colorToHSV(avg, hsv);
+        hsv[1] = Math.min(0.88f, Math.max(0.28f, hsv[1] * 1.25f));
+        hsv[2] = Math.min(0.95f, Math.max(0.45f, hsv[2] * 1.1f));
+        return Color.HSVToColor(hsv);
+    }
+
+    private static int blendRgb(int c1, int c2, float t) {
+        float inv = 1f - t;
+        int r = Math.round(Color.red(c1) * inv + Color.red(c2) * t);
+        int g = Math.round(Color.green(c1) * inv + Color.green(c2) * t);
+        int b = Math.round(Color.blue(c1) * inv + Color.blue(c2) * t);
+        return Color.rgb(Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)),
+                Math.max(0, Math.min(255, b)));
+    }
+
+    /** Enforces night audio volume ceiling, fade-in comfort, and throttled live Ambilight refresh. */
     public static void onAudioProgress(Object playerController, String aid) {
+        long now = SystemClock.uptimeMillis();
+        if (HerTokConfig.isAmbientGlow() && (now - sLastAmbilightUpdateMs) >= 460L) {
+            sLastAmbilightUpdateMs = now;
+            MAIN.post(() -> {
+                Activity a = sAmbilightAct.get();
+                if (a == null || a.isFinishing()) a = HerTokProvider.getTopActivity();
+                if (a != null) applyAmbilightOverlay(a);
+            });
+        }
         boolean limiter = HerTokConfig.isAudioLimiter();
         boolean fadeIn = HerTokConfig.isAudioFadeIn();
         if (!limiter && !fadeIn) return;
-        long now = android.os.SystemClock.uptimeMillis();
         boolean newVideo = aid != null && !aid.isEmpty() && !aid.equals(sLastAudioAid);
         if (!newVideo && (now - sLastAudioCheckMs) < 900L) return;
         sLastAudioCheckMs = now;
