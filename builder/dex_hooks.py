@@ -2198,15 +2198,6 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
                 and "->bindPostDate" not in body_txt
                 and rc <= 16
             ):
-                if "f4(ILcom/ss/android/ugc/aweme/feed/model/Aweme;)V" in line:
-                    body = _insert_at_first_insn(
-                        body,
-                        [
-                            f"    invoke-static {{p0, p2}}, {HERTOK_HOOKS_DESC}->bindPostDate("
-                            "Ljava/lang/Object;Ljava/lang/Object;)V"
-                        ],
-                    )
-                    hits += 1
                 am = aid_re.search(body_txt)
                 if am:
                     reg = am.group(1)
@@ -2217,7 +2208,7 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
                         if not inserted and if_re.match(b):
                             if "f4(ILcom/ss/android/ugc/aweme/feed/model/Aweme;)V" in line:
                                 patched_body.append(
-                                    f"    invoke-static {{p0, p2, {reg}}}, {HERTOK_HOOKS_DESC}->bindPostDatePair("
+                                    f"    invoke-static {{p0, {reg}, p2}}, {HERTOK_HOOKS_DESC}->bindPostDatePair("
                                     "Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;)V"
                                 )
                             else:
@@ -2234,23 +2225,6 @@ def patch_post_date_smali(text: str) -> tuple[str, int]:
                 out_lines.append(lines[i])
         i += 1
     out_txt = "\n".join(out_lines) + ("\n" if text.endswith("\n") else "")
-    for sig in (
-        "T1(Ljava/lang/Object;)V",
-        "Kr(Lcom/ss/android/ugc/aweme/feed/model/VideoItemParams;)V",
-    ):
-        out_txt, n_bind = _inject_before_return(
-            out_txt,
-            method_sig=sig,
-            hook_fn=lambda _reg, total_regs: (
-                [
-                    f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->bindAuthorDateItem("
-                    "Ljava/lang/Object;Ljava/lang/Object;)V"
-                ]
-                if total_regs <= 16
-                else None
-            ),
-        )
-        hits += n_bind
     return out_txt, hits
 
 

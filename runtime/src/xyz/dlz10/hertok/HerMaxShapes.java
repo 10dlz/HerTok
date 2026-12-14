@@ -181,26 +181,8 @@ public final class HerMaxShapes {
                     sepP.setColor(dividerColor);
                 }
                 canvas.drawPath(path, fillP);
-                float half = strokePx * 0.5f;
-                canvas.drawLine(b.left + half, b.top + (hasTop ? tl : 0), b.left + half, b.bottom - (hasBot ? bl : 0), rimP);
-                canvas.drawLine(b.right - half, b.top + (hasTop ? tr : 0), b.right - half, b.bottom - (hasBot ? br : 0), rimP);
-                if (hasTop) {
-                    canvas.save();
-                    canvas.clipRect(b.left, b.top, b.right, b.top + Math.max(tl, 4f) + 2f);
-                    rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-                    canvas.drawRoundRect(rf, tl, tl, rimP);
-                    canvas.restore();
-                }
-                if (hasBot) {
-                    canvas.save();
-                    canvas.clipRect(b.left, b.bottom - Math.max(bl, 4f) - 2f, b.right, b.bottom);
-                    rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-                    canvas.drawRoundRect(rf, bl, bl, rimP);
-                    canvas.restore();
-                } else {
-                    float y = b.bottom - sepPx * 0.5f;
-                    canvas.drawRect(b.left + divInsetPx, y - sepPx * 0.5f, b.right, y + sepPx * 0.5f, sepP);
-                }
+                drawGroupBorderAndDivider(canvas, b, strokePx, divInsetPx, sepPx,
+                        hasTop, hasBot, tl, tr, br, bl, rimP, sepP, false);
             }
 
             @Override public void setAlpha(int alpha) { fillP.setAlpha(alpha); }
@@ -214,6 +196,7 @@ public final class HerMaxShapes {
             boolean hasTop, boolean hasBot,
             float tl, float tr, float br, float bl, float divInsetPx) {
         final float strokePx = Math.max(1f, 0.85f * density);
+        final float sepPx = Math.max(1f, 0.7f * density);
         final float[] radii = new float[]{tl, tl, tr, tr, br, br, bl, bl};
         return new Drawable() {
             private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -236,40 +219,87 @@ public final class HerMaxShapes {
                     fillP.setColor(bgColor);
                     lineP.setStyle(Paint.Style.STROKE);
                     lineP.setStrokeWidth(strokePx);
+                    lineP.setStrokeCap(Paint.Cap.ROUND);
                     lineP.setColor(strokeColor);
                     sepP.setColor(dividerColor);
                 }
                 canvas.drawPath(path, fillP);
-                float half = strokePx * 0.5f;
-                if (hasTop && hasBot) {
-                    rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-                    canvas.drawRoundRect(rf, tl, tl, lineP);
-                    return;
-                }
-                canvas.drawLine(b.left + half, b.top + (hasTop ? tl : 0), b.left + half, b.bottom - (hasBot ? bl : 0), lineP);
-                canvas.drawLine(b.right - half, b.top + (hasTop ? tr : 0), b.right - half, b.bottom - (hasBot ? br : 0), lineP);
-                if (hasTop) {
-                    canvas.save();
-                    canvas.clipRect(b.left, b.top, b.right, b.top + Math.max(tl, 4f) + 2f);
-                    rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-                    canvas.drawRoundRect(rf, tl, tl, lineP);
-                    canvas.restore();
-                }
-                if (hasBot) {
-                    canvas.save();
-                    canvas.clipRect(b.left, b.bottom - Math.max(bl, 4f) - 2f, b.right, b.bottom);
-                    rf.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
-                    canvas.drawRoundRect(rf, bl, bl, lineP);
-                    canvas.restore();
-                } else {
-                    canvas.drawRect(b.left + divInsetPx, b.bottom - strokePx, b.right, b.bottom, sepP);
-                }
+                drawGroupBorderAndDivider(canvas, b, strokePx, divInsetPx, sepPx,
+                        hasTop, hasBot, tl, tr, br, bl, lineP, sepP, true);
             }
 
             @Override public void setAlpha(int alpha) { fillP.setAlpha(alpha); }
             @Override public void setColorFilter(ColorFilter cf) { fillP.setColorFilter(cf); }
             @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
         };
+    }
+
+    private static void drawGroupBorderAndDivider(
+            Canvas canvas, Rect b, float strokePx, float divInsetPx, float sepPx,
+            boolean hasTop, boolean hasBot, float tl, float tr, float br, float bl,
+            Paint strokeP, Paint sepP, boolean drawFullRoundStrokeForSingle) {
+        float half = strokePx * 0.5f;
+        float l = b.left + half;
+        float t = b.top + half;
+        float r = b.right - half;
+        float bt = b.bottom - half;
+
+        if (hasTop && hasBot) {
+            RectF rf = new RectF(l, t, r, bt);
+            float[] rad = new float[]{tl, tl, tr, tr, br, br, bl, bl};
+            Path strokePath = new Path();
+            strokePath.addRoundRect(rf, rad, Path.Direction.CW);
+            canvas.drawPath(strokePath, strokeP);
+            return;
+        }
+
+        if (hasTop) {
+            float rL = Math.max(0f, tl);
+            float rR = Math.max(0f, tr);
+            Path arch = new Path();
+            arch.moveTo(l, b.bottom);
+            if (rL > 0.5f) {
+                arch.lineTo(l, t + rL);
+                arch.arcTo(new RectF(l, t, l + 2f * rL, t + 2f * rL), 180f, 90f, false);
+            } else {
+                arch.lineTo(l, t);
+            }
+            if (rR > 0.5f) {
+                arch.lineTo(r - rR, t);
+                arch.arcTo(new RectF(r - 2f * rR, t, r, t + 2f * rR), 270f, 90f, false);
+            } else {
+                arch.lineTo(r, t);
+            }
+            arch.lineTo(r, b.bottom);
+            canvas.drawPath(arch, strokeP);
+        } else if (hasBot) {
+            float rL = Math.max(0f, bl);
+            float rR = Math.max(0f, br);
+            Path uShape = new Path();
+            uShape.moveTo(l, b.top);
+            if (rL > 0.5f) {
+                uShape.lineTo(l, bt - rL);
+                uShape.arcTo(new RectF(l, bt - 2f * rL, l + 2f * rL, bt), 180f, -90f, false);
+            } else {
+                uShape.lineTo(l, bt);
+            }
+            if (rR > 0.5f) {
+                uShape.lineTo(r - rR, bt);
+                uShape.arcTo(new RectF(r - 2f * rR, bt - 2f * rR, r, bt), 90f, -90f, false);
+            } else {
+                uShape.lineTo(r, bt);
+            }
+            uShape.lineTo(r, b.top);
+            canvas.drawPath(uShape, strokeP);
+        } else {
+            canvas.drawLine(l, b.top, l, b.bottom, strokeP);
+            canvas.drawLine(r, b.top, r, b.bottom, strokeP);
+        }
+
+        if (!hasBot) {
+            float divY = b.bottom - sepPx;
+            canvas.drawRect(b.left + divInsetPx, Math.max(b.top, divY), b.right - Math.max(half, 1f), b.bottom, sepP);
+        }
     }
 
     public static Drawable iosGlassCorners(

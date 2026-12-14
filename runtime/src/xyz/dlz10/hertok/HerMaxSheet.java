@@ -76,11 +76,35 @@ public final class HerMaxSheet {
     }
 
     public static void present(Dialog dlg, View content, boolean bottomSheet) {
+        if (bottomSheet && content != null && android.os.Build.VERSION.SDK_INT >= 20) {
+            final int origL = content.getPaddingLeft();
+            final int origT = content.getPaddingTop();
+            final int origR = content.getPaddingRight();
+            final int origB = content.getPaddingBottom();
+            content.setOnApplyWindowInsetsListener((v, insets) -> {
+                int navB = insets.getSystemWindowInsetBottom();
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        navB = Math.max(navB, insets.getInsets(android.view.WindowInsets.Type.navigationBars()
+                                | android.view.WindowInsets.Type.ime()).bottom);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                v.setPadding(origL, origT, origR, origB + Math.max(0, navB));
+                return insets;
+            });
+        }
         dlg.setContentView(content);
         Window w = dlg.getWindow();
         if (w != null) {
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             w.setGravity(bottomSheet ? Gravity.BOTTOM : Gravity.CENTER);
+            if (bottomSheet && android.os.Build.VERSION.SDK_INT >= 21) {
+                try {
+                    w.setNavigationBarColor(Color.TRANSPARENT);
+                } catch (Throwable ignored) {
+                }
+            }
         }
         dlg.show();
     }

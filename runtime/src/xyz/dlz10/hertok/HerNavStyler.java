@@ -60,6 +60,8 @@ public final class HerNavStyler {
     private static final int TAG_DOCK_ORIG_BOTTOM = 0x7F108843;
     private static final int TAG_DOCK_ORIG_HEIGHT = 0x7F108844;
     private static final int TAG_DOCK_PREDRAW = 0x7F108845;
+    private static final int TAG_DOCK_ORIG_PAD_BOTTOM = 0x7F108846;
+    private static final int TAG_DOCK_INSET_HOOK = 0x7F108847;
     private static volatile int sCv1DividerId = -1;
     private static volatile int sActiveDockTopFromBottomPx = 0;
     private static volatile boolean sActiveDockVisible = false;
@@ -351,6 +353,10 @@ public final class HerNavStyler {
             bar.setOnTouchListener(null);
             bar.setTag(TAG_DOCK_HOOKED, null);
             ViewGroup.LayoutParams lp = bar.getLayoutParams();
+            Object origPad = bar.getTag(TAG_DOCK_ORIG_PAD_BOTTOM);
+            if (origPad instanceof Integer) {
+                bar.setPadding(bar.getPaddingLeft(), bar.getPaddingTop(), bar.getPaddingRight(), (Integer) origPad);
+            }
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
                 Object origB = bar.getTag(TAG_DOCK_ORIG_BOTTOM);
@@ -397,8 +403,14 @@ public final class HerNavStyler {
             ((ViewGroup) bar.getParent()).setClipToPadding(false);
         }
 
-        // Preserve original margins & height once, then float cleanly above gesture bar
+        // Preserve original margins, padding & height once, then float cleanly above gesture/3-button nav bar
         int sidePx = "md3".equals(mode) ? Math.round(12 * d) : ("minimal".equals(mode) ? Math.round(10 * d) : Math.round(16 * d));
+        if (bar.getTag(TAG_DOCK_ORIG_PAD_BOTTOM) == null) {
+            bar.setTag(TAG_DOCK_ORIG_PAD_BOTTOM, bar.getPaddingBottom());
+        }
+        int origPadBottom = (bar.getTag(TAG_DOCK_ORIG_PAD_BOTTOM) instanceof Integer)
+                ? (Integer) bar.getTag(TAG_DOCK_ORIG_PAD_BOTTOM) : 0;
+        int navInsetBot = readNavBarBottomInset(bar);
         int origBottom = 0;
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
@@ -413,7 +425,15 @@ public final class HerNavStyler {
                 origBottom = (Integer) bar.getTag(TAG_DOCK_ORIG_BOTTOM);
             }
         }
-        int botPx = Math.max(Math.round(6 * d), origBottom);
+        int sysBottom = Math.max(origPadBottom, navInsetBot);
+        int botPx;
+        if (origBottom > 0 && origBottom >= sysBottom) {
+            botPx = Math.max(Math.round(6 * d), origBottom);
+        } else if (sysBottom > 0) {
+            botPx = sysBottom + Math.round(6 * d);
+        } else {
+            botPx = Math.round(8 * d);
+        }
         if (lp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
             boolean changed = false;
@@ -424,6 +444,24 @@ public final class HerNavStyler {
             if (changed) bar.setLayoutParams(mlp);
         }
         bar.setPadding(0, 0, 0, 0);
+        if (Build.VERSION.SDK_INT >= 20 && bar.getTag(TAG_DOCK_INSET_HOOK) == null) {
+            bar.setTag(TAG_DOCK_INSET_HOOK, Boolean.TRUE);
+            final java.lang.ref.WeakReference<Activity> actRef = new java.lang.ref.WeakReference<>(activity);
+            bar.setOnApplyWindowInsetsListener((v, insets) -> {
+                if (HerTokConfig.isNavCapsule() && v.getTag(TAG_DOCK_HOOKED) != null) {
+                    Activity a = actRef.get();
+                    if (a != null && !a.isFinishing() && v instanceof ViewGroup) {
+                        final ViewGroup fBar = (ViewGroup) v;
+                        v.post(() -> {
+                            if (!a.isFinishing() && fBar.isAttachedToWindow() && HerTokConfig.isNavCapsule()) {
+                                installOrUpdateDock(a, fBar);
+                            }
+                        });
+                    }
+                }
+                return insets;
+            });
+        }
 
         List<TabSlot> slots = collectTabSlots(bar);
         if (slots.isEmpty()) return;
@@ -537,6 +575,20 @@ public final class HerNavStyler {
         mlp.rightMargin = sidePx;
         mlp.bottomMargin = botPx;
         return mlp;
+    }
+
+    private static int readNavBarBottomInset(View view) {
+        if (view == null || Build.VERSION.SDK_INT < 23) return 0;
+        try {
+            android.view.WindowInsets wi = view.getRootWindowInsets();
+            if (wi == null) return 0;
+            if (Build.VERSION.SDK_INT >= 30) {
+                return Math.max(0, wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom);
+            }
+            return Math.max(0, wi.getSystemWindowInsetBottom());
+        } catch (Throwable ignored) {
+            return 0;
+        }
     }
 
     public static String normalizeMode(String raw) {

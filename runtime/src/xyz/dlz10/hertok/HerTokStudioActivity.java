@@ -163,12 +163,14 @@ public final class HerTokStudioActivity extends Activity {
             root.setOrientation(LinearLayout.VERTICAL);
             root.setBackgroundColor(theme.bgCanvas);
 
-            // Clean M3 Expressive Top App Bar (NO monospace slop, NO heavy border)
+            // Clean M3 Expressive Top App Bar (compact utility strip on embedded Home so [TikTok|HerTok] doesn't double-stack)
             topBar = new LinearLayout(ctx);
             topBar.setOrientation(LinearLayout.HORIZONTAL);
             topBar.setGravity(Gravity.CENTER_VERTICAL);
-            int topInset = embedded ? Math.round(6 * d) : Math.round(12 * d);
-            topBar.setPadding(Math.round(14 * d), topInset, Math.round(16 * d), Math.round(8 * d));
+            final int topBarPadH = Math.round(16 * d);
+            final int topBarPadTBase = embedded ? Math.round(6 * d) : Math.round(12 * d);
+            final int topBarPadB = embedded ? Math.round(4 * d) : Math.round(8 * d);
+            topBar.setPadding(Math.round(14 * d), topBarPadTBase, topBarPadH, topBarPadB);
 
             backIcon = new ImageView(ctx);
             backIcon.setPadding(Math.round(10 * d), Math.round(10 * d), Math.round(10 * d), Math.round(10 * d));
@@ -227,11 +229,37 @@ public final class HerTokStudioActivity extends Activity {
             scroll.setClipToPadding(false);
             body = new LinearLayout(ctx);
             body.setOrientation(LinearLayout.VERTICAL);
-            body.setPadding(Math.round(16 * d), Math.round(4 * d), Math.round(16 * d), Math.round(36 * d));
+            final int bodyPadH = Math.round(16 * d);
+            final int bodyPadT = Math.round(4 * d);
+            final int bodyPadBBase = Math.round(32 * d);
+            body.setPadding(bodyPadH, bodyPadT, bodyPadH, bodyPadBBase);
             scroll.addView(body, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             root.addView(scroll, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+            if (Build.VERSION.SDK_INT >= 20) {
+                root.setOnApplyWindowInsetsListener((v, insets) -> {
+                    int topSys = insets.getSystemWindowInsetTop();
+                    int botSys = insets.getSystemWindowInsetBottom();
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        try {
+                            android.graphics.Insets sb = insets.getInsets(android.view.WindowInsets.Type.statusBars());
+                            android.graphics.Insets nb = insets.getInsets(
+                                    android.view.WindowInsets.Type.navigationBars() | android.view.WindowInsets.Type.ime());
+                            if (!embedded) topSys = Math.max(topSys, sb.top);
+                            botSys = Math.max(botSys, nb.bottom);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    if (!embedded) {
+                        topBar.setPadding(Math.round(14 * d), topBarPadTBase + Math.max(0, topSys),
+                                topBarPadH, topBarPadB);
+                    }
+                    body.setPadding(bodyPadH, bodyPadT, bodyPadH, bodyPadBBase + Math.max(0, botSys));
+                    return insets;
+                });
+            }
 
             buildSearchIndex();
             renderPage(PAGE_HOME, 0f);
@@ -282,10 +310,12 @@ public final class HerTokStudioActivity extends Activity {
             themeQuickBtn.setBackground(HerMaxShapes.rippleRounded(
                     qBg, theme.ripple, theme.strokeSubtle, qStroke, qRad));
 
-            float homeTitleSp = theme.isMinimal() ? 22f : 27f;
+            float homeTitleSp = embedded
+                    ? 15f
+                    : (theme.isMinimal() ? 22f : 27f);
             float subTitleSp = theme.isIosGlass() ? 19f : (theme.isMinimal() ? 19.5f : 21.5f);
             titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, page == PAGE_HOME ? homeTitleSp : subTitleSp);
-            titleTv.setTextColor(theme.textPrimary);
+            titleTv.setTextColor((embedded && page == PAGE_HOME) ? theme.textSecondary : theme.textPrimary);
             subtitleTv.setTextColor(theme.textSecondary);
             updateHeaderForPage(page);
 
@@ -331,7 +361,10 @@ public final class HerTokStudioActivity extends Activity {
                 case PAGE_SYSTEM: t = "Регион и система"; s = "Страна, скрытие кнопок и бэкап"; break;
                 case PAGE_HISTORY: t = "История просмотров"; s = "Недавние ролики и скачивание"; break;
                 case PAGE_HOME:
-                default: t = "HerTok"; s = ""; break;
+                default:
+                    t = embedded ? ("Студия · v" + HerTokUpdater.CURRENT_VERSION) : "HerTok";
+                    s = "";
+                    break;
             }
             titleTv.setText(t);
             subtitleTv.setText(s);

@@ -391,7 +391,7 @@ public final class HerTokConfig {
     private static volatile String sTonalContrast = "standard";
     private static volatile String sPresetSlotsJson = "{}";
     private static volatile String sUiStyle = "material_you";
-    private static volatile boolean sTouchZones = true;
+    private static volatile boolean sTouchZones = false;
     private static volatile int sDtapSeekSec = 10;
     private static volatile boolean sEdgeSafeZone = true;
     private static volatile boolean sAudioLimiter = false;
@@ -627,7 +627,7 @@ public final class HerTokConfig {
         if (sPresetSlotsJson.isEmpty()) sPresetSlotsJson = "{}";
         sUiStyle = normalizeUiStyle(p.getString(KEY_UI_STYLE, ""));
 
-        sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, true);
+        sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, false);
         sDtapSeekSec = Math.max(3, Math.min(30, p.getInt(KEY_DTAP_SEEK_SEC, 10)));
         sEdgeSafeZone = p.getBoolean(KEY_EDGE_SAFE_ZONE, true);
         sAudioLimiter = p.getBoolean(KEY_AUDIO_LIMITER, false);
@@ -687,9 +687,7 @@ public final class HerTokConfig {
                     .apply();
         }
         if (!p.getBoolean("ui_v242_touch_zones_migrated", false)) {
-            sTouchZones = true;
             p.edit()
-                    .putBoolean(KEY_TOUCH_ZONES, true)
                     .putBoolean("ui_v242_touch_zones_migrated", true)
                     .apply();
         }
@@ -733,6 +731,13 @@ public final class HerTokConfig {
                     .putBoolean(KEY_CATS_UNLOCKED, true)
                     .putString(KEY_UI_STYLE, sUiStyle)
                     .putBoolean("ui_v246_clean_defaults", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v247_clean_ux", false)) {
+            sTouchZones = false;
+            p.edit()
+                    .putBoolean(KEY_TOUCH_ZONES, false)
+                    .putBoolean("ui_v247_clean_ux", true)
                     .apply();
         }
 

@@ -338,10 +338,13 @@ public final class HerSeekBar {
     private static int computeSnugSeekBottomMargin(View seekContainer, int origBot, int dockTop, float dp) {
         int h = seekContainer != null ? seekContainer.getHeight() : 0;
         int halfPad = h >= Math.round(18f * dp) ? Math.min(Math.round(10f * dp), (h / 2) - Math.round(4f * dp)) : 0;
-        return Math.max(Math.round(30f * dp), dockTop - Math.max(0, halfPad) + Math.round(2f * dp));
+        return Math.max(origBot, dockTop - Math.max(0, halfPad) + Math.round(4f * dp));
     }
 
     private static void applySeekBarPosition(Activity act, View seekContainer, int dockTop, boolean reset, float dp) {
+        if (sIdLkq > 0 && hasAncestorId(seekContainer, sIdLkq)) {
+            return;
+        }
         ViewGroup.LayoutParams lp = seekContainer.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
@@ -432,7 +435,7 @@ public final class HerSeekBar {
         }
 
         float maxValidNatBot = dockTopScreenY + Math.round(115f * dp);
-        float maxLiftPx = Math.round(74f * dp);
+        float maxLiftPx = Math.round(54f * dp);
 
         int siblingLkjTopFinalY = 0;
         if (dockTopScreenY > 0 && sIdLkj > 0) {
@@ -472,7 +475,7 @@ public final class HerSeekBar {
                 ensureClearanceLayoutHook(ch);
             } else if ((sIdTopWidgetContainer > 0 && id == sIdTopWidgetContainer)
                     || (sIdLkj > 0 && id == sIdLkj)
-                    || (sIdF4n > 0 && id == sIdF4n && !(vg.getId() > 0 && vg.getId() == sIdLkj))) {
+                    || (sIdF4n > 0 && id == sIdF4n && !hasAncestorId(ch, sIdLkj) && !hasAncestorId(ch, sIdTopWidgetContainer))) {
                 float targetTy = 0f;
                 if (dockTopScreenY > 0 && ch.isShown() && ch.getHeight() > 0) {
                     int[] loc = new int[2];

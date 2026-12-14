@@ -56,6 +56,8 @@ public final class HerTokFeedUI {
     private static final int TAG_DATE_SLOT_HOOKED = 0x48544453;
     private static final int TAG_FALLBACK_GENERATION = 0x48544647;
     private static final int TAG_HER_OWNS_SLOT = 0x48544F53;
+    private static final int TAG_DATE_SYNCING = 0x48544459;
+    private static final int TAG_AUTHOR_BIND_SEQ = 0x48544142;
     private static final long MIN_VALID_EPOCH_SEC = 1_380_000_000L;
 
     private static volatile int sIdsResolvedForHash = 0;
@@ -176,11 +178,11 @@ public final class HerTokFeedUI {
         bindPostDatePair(holder, post, null);
     }
 
-    public static void bindPostDatePair(Object holder, Object argPost, Object vmPost) {
+    public static void bindPostDatePair(Object holder, Object primaryPost, Object fallbackPost) {
         if (holder == null) return;
         try {
-            Object post = extractAweme(argPost, null);
-            if (post == null) post = extractAweme(vmPost, null);
+            Object post = extractAweme(primaryPost, null);
+            if (post == null) post = extractAweme(fallbackPost, null);
             if (post == null) post = extractAweme(null, holder);
             PostMeta meta = post != null ? buildAndCacheMeta(post) : null;
             if (post instanceof Aweme && meta != null) {
@@ -207,15 +209,29 @@ public final class HerTokFeedUI {
         Long latestSeq = HOLDER_BIND_SEQ.get(holder);
         if (latestSeq != null && latestSeq != seq) return;
         if (holderView == null) return;
+        if (!fromAuthorAssem && !holderView.isAttachedToWindow()) return;
         ensureFeedIds(holderView.getContext());
 
         View scope = locateFeedCellRoot(holderView);
+        if (scope == null) scope = holderView;
         if (meta == null) {
             // Only the author assem or a null-aid clear should clear stale recycled dates
             if (fromAuthorAssem) {
+                scope.setTag(TAG_AUTHOR_BIND_SEQ, null);
                 clearScopeDate(scope, holderView, directSlot);
             }
             return;
+        }
+        if (fromAuthorAssem) {
+            scope.setTag(TAG_AUTHOR_BIND_SEQ, seq);
+        } else {
+            Object aSeqObj = scope.getTag(TAG_AUTHOR_BIND_SEQ);
+            Object curTag = scope.getTag(TAG_DATE_BINDER);
+            if (aSeqObj instanceof Long && (Long) aSeqObj > seq
+                    && curTag instanceof PostMeta
+                    && !meta.aid.equals(((PostMeta) curTag).aid)) {
+                return;
+            }
         }
 
         scope.setTag(TAG_DATE_BINDER, meta);
@@ -403,7 +419,12 @@ public final class HerTokFeedUI {
         }
         CharSequence cur = nativeSlot.getText();
         if (cur == null || !wantText.equals(cur.toString())) {
-            nativeSlot.setText(wantText);
+            nativeSlot.setTag(TAG_DATE_SYNCING, Boolean.TRUE);
+            try {
+                nativeSlot.setText(wantText);
+            } finally {
+                nativeSlot.setTag(TAG_DATE_SYNCING, null);
+            }
         }
         nativeSlot.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12.5f);
         nativeSlot.setSingleLine(true);
@@ -434,6 +455,35 @@ public final class HerTokFeedUI {
     private static void ensureDateSlotGuard(TextView nativeSlot) {
         if (nativeSlot == null || nativeSlot.getTag(TAG_DATE_SLOT_HOOKED) != null) return;
         nativeSlot.setTag(TAG_DATE_SLOT_HOOKED, Boolean.TRUE);
+        nativeSlot.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                if (Boolean.TRUE.equals(nativeSlot.getTag(TAG_DATE_SYNCING))) return;
+                if (!HerTokConfig.isShowDates() || !nativeSlot.isAttachedToWindow()) return;
+                Object tag = nativeSlot.getTag(TAG_DATE_BINDER);
+                if (!(tag instanceof PostMeta)) return;
+                if (isCommentSheetVisible(nativeSlot.getRootView())) return;
+                PostMeta bound = (PostMeta) tag;
+                String curTxt = s == null ? "" : s.toString();
+                if (!curTxt.endsWith(bound.shortLabel)) {
+                    nativeSlot.post(() -> {
+                        if (!nativeSlot.isAttachedToWindow()) return;
+                        Object curTag = nativeSlot.getTag(TAG_DATE_BINDER);
+                        if (curTag instanceof PostMeta && ((PostMeta) curTag).aid.equals(bound.aid)
+                                && HerTokConfig.isShowDates() && !isCommentSheetVisible(nativeSlot.getRootView())) {
+                            View cellRoot = locateFeedCellRoot(nativeSlot);
+                            View dotView = sIdAuthorDot > 0 ? findDownward(cellRoot, nativeSlot, sIdAuthorDot) : null;
+                            boolean dotVis = dotView != null && dotView.getVisibility() == View.VISIBLE;
+                            PostMeta cm = (PostMeta) curTag;
+                            applyDateSlotStyle(nativeSlot, cm.displayLabel(dotVis));
+                            nativeSlot.setOnClickListener(click -> showPostDetailsDialog(click.getContext(), cm));
+                        }
+                    });
+                }
+            }
+        });
         nativeSlot.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (!HerTokConfig.isShowDates() || !(v instanceof TextView)) return;
             Object tag = v.getTag(TAG_DATE_BINDER);
@@ -479,19 +529,36 @@ public final class HerTokFeedUI {
     private static View locateFeedCellRoot(View v) {
         if (v == null) return null;
         View cur = v;
+        View firstWithPostTime = (sIdPostTime > 0 && v.findViewById(sIdPostTime) != null) ? v : null;
         int minW = Math.round(v.getResources().getDisplayMetrics().widthPixels * 0.70f);
         int minH = Math.round(v.getResources().getDisplayMetrics().heightPixels * 0.30f);
-        for (int step = 0; cur != null && step < 10; step++) {
+        boolean hitBoundary = false;
+        for (int step = 0; cur != null && step < 12; step++) {
+            String curName = cur.getClass().getName();
+            if (curName.contains("InteractAreaRootLayout")) {
+                hitBoundary = true;
+                break;
+            }
             Object parentObj = cur.getParent();
             if (!(parentObj instanceof View)) break;
             View parent = (View) parentObj;
-            if (isPagerOrListBoundary(parent)) break;
+            if (isPagerOrListBoundary(parent)) {
+                hitBoundary = true;
+                break;
+            }
             cur = parent;
+            if (firstWithPostTime == null && sIdPostTime > 0 && cur.findViewById(sIdPostTime) != null
+                    && cur.getId() != android.R.id.content) {
+                firstWithPostTime = cur;
+            }
             if (cur.findViewById(sIdPostTime) != null && cur.getWidth() >= minW && cur.getHeight() >= minH) {
+                hitBoundary = true;
                 break;
             }
         }
-        return cur != null ? cur : v;
+        if (hitBoundary && cur != null && cur.getId() != android.R.id.content) return cur;
+        if (firstWithPostTime != null) return firstWithPostTime;
+        return (cur != null && cur.getId() != android.R.id.content) ? cur : v;
     }
 
     private static void hideFallbackPill(View root) {
@@ -661,6 +728,10 @@ public final class HerTokFeedUI {
         long sec = normalizeEpochSec(safeNum(callZero(post, "getCreateTime")));
         if (sec >= MIN_VALID_EPOCH_SEC && sec <= maxValid) {
             return sec;
+        }
+        long fieldSec = normalizeEpochSec(safeNum(readField(post, "createTime")));
+        if (fieldSec >= MIN_VALID_EPOCH_SEC && fieldSec <= maxValid) {
+            return fieldSec;
         }
         Object fwd = callZero(post, "getForwardItem");
         if (fwd != null) {
@@ -898,16 +969,18 @@ public final class HerTokFeedUI {
 
     private static Object readField(Object obj, String name) {
         if (obj == null) return null;
-        try {
-            Field f = obj.getClass().getDeclaredField(name);
-            f.setAccessible(true);
-            return f.get(obj);
-        } catch (Throwable ignored) {
+        for (Class<?> cls = obj.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
             try {
-                return obj.getClass().getField(name).get(obj);
-            } catch (Throwable ignored2) {
-                return null;
+                Field f = cls.getDeclaredField(name);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (Throwable ignored) {
             }
+        }
+        try {
+            return obj.getClass().getField(name).get(obj);
+        } catch (Throwable ignored2) {
+            return null;
         }
     }
 

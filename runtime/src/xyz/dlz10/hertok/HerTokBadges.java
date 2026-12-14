@@ -1492,7 +1492,7 @@ public final class HerTokBadges {
     }
 
     private static boolean isCandidateIdentityText(String clean) {
-        if (clean == null || clean.isEmpty() || clean.length() > 64) return false;
+        if (clean == null || clean.length() < 2 || clean.length() > 64) return false;
         boolean hasLetter = false;
         for (int i = 0; i < clean.length(); i++) {
             char c = clean.charAt(i);

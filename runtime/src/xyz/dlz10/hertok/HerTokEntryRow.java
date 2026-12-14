@@ -367,13 +367,18 @@ public final class HerTokEntryRow {
             Window w = act.getWindow();
             if (w == null) return;
             w.setStatusBarColor(t.bgCanvas);
+            if (Build.VERSION.SDK_INT >= 21) {
+                w.setNavigationBarColor(t.bgCanvas);
+            }
             if (Build.VERSION.SDK_INT >= 23) {
                 View decor = w.getDecorView();
                 int flags = decor.getSystemUiVisibility();
                 if (t.isLight) {
                     flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 } else {
                     flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                    if (Build.VERSION.SDK_INT >= 26) flags &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 }
                 decor.setSystemUiVisibility(flags);
             }
