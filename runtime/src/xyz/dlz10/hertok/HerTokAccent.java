@@ -47,6 +47,7 @@ public final class HerTokAccent {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int TAG_LAST_ACCENT = 0x48544143;
     private static final int TAG_LOTTIE_HOOKED = 0x48544C54;
+    private static final int TAG_DIGG_PREDRAW_HOOKED = 0x48544450;
     private static volatile long sLastSweepMs = 0L;
     private static volatile Field sTuxIconCslField;
     private static volatile Field sTuxIconColorField;
@@ -86,14 +87,82 @@ public final class HerTokAccent {
     }
 
     public static Drawable tintLikedHeartDrawable(Drawable drawable) {
-        if (drawable == null || !HerTokConfig.isAccentEnabled()) return drawable;
+        if (drawable == null) return null;
+        if (drawable instanceof AccentHeartDrawable) return drawable;
         try {
-            int target = resolveAccentColor();
-            Drawable d = drawable.mutate();
-            d.setColorFilter(new PorterDuffColorFilter(target, PorterDuff.Mode.SRC_IN));
-            return d;
+            return new AccentHeartDrawable(drawable.mutate());
         } catch (Throwable ignored) {
+            try {
+                if (HerTokConfig.isAccentEnabled()) {
+                    Drawable d = drawable.mutate();
+                    d.setColorFilter(new PorterDuffColorFilter(resolveAccentColor(), PorterDuff.Mode.SRC_IN));
+                    return d;
+                }
+            } catch (Throwable ignored2) {
+            }
             return drawable;
+        }
+    }
+
+    /**
+     * Wraps only the selected-state heart drawable so TikTok's
+     * StateListDrawable resets in X.08uT.LJI cannot strip its accent filter
+     * and the unselected state stays pure white with zero sticky ImageView filter.
+     */
+    private static final class AccentHeartDrawable extends DrawableWrapper {
+        private int lastColor = 0;
+        private PorterDuffColorFilter filter;
+
+        AccentHeartDrawable(Drawable dr) {
+            super(dr);
+            syncFilter();
+        }
+
+        private void syncFilter() {
+            Drawable inner = getDrawable();
+            if (inner == null) return;
+            if (!HerTokConfig.isAccentEnabled()) {
+                if (filter != null) {
+                    filter = null;
+                    lastColor = 0;
+                    inner.clearColorFilter();
+                }
+                return;
+            }
+            int c = resolveAccentColor();
+            if (filter == null || lastColor != c) {
+                lastColor = c;
+                filter = new PorterDuffColorFilter(c, PorterDuff.Mode.SRC_IN);
+            }
+            inner.setColorFilter(filter);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            if (!HerTokConfig.isAccentEnabled()) {
+                super.setColorFilter(colorFilter);
+            }
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void setColorFilter(int color, PorterDuff.Mode mode) {
+            if (!HerTokConfig.isAccentEnabled()) {
+                super.setColorFilter(color, mode);
+            }
+        }
+
+        @Override
+        public void clearColorFilter() {
+            if (!HerTokConfig.isAccentEnabled()) {
+                super.clearColorFilter();
+            }
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas) {
+            syncFilter();
+            super.draw(canvas);
         }
     }
 
@@ -221,9 +290,9 @@ public final class HerTokAccent {
             }
             if ("X.08uT".equals(iv.getClass().getName())) {
                 syncDiggHeartAccent(iv, iv.isSelected());
-            } else {
-                tintLottieView(iv);
+                return;
             }
+            tintLottieView(iv);
             Drawable d = iv.getDrawable();
             if (d != null) {
                 tintPinkDrawable(d, target, iv);
@@ -301,30 +370,73 @@ public final class HerTokAccent {
 
     public static void syncDiggHeartAweme(Object viewObj, Object awemeObj) {
         if (!(viewObj instanceof ImageView)) return;
-        boolean liked = ((ImageView) viewObj).isSelected();
-        if (!liked && awemeObj != null) {
+        ImageView iv = (ImageView) viewObj;
+        boolean liked = iv.isSelected();
+        if (awemeObj != null) {
+            boolean resolved = false;
             try {
                 Method m = awemeObj.getClass().getMethod("getUserDigg");
                 Object res = m.invoke(awemeObj);
                 if (res instanceof Number) {
                     liked = ((Number) res).intValue() == 1;
+                    resolved = true;
                 }
             } catch (Throwable ignored) {
             }
+            if (!resolved) {
+                try {
+                    Method m = awemeObj.getClass().getMethod("isLike");
+                    Object res = m.invoke(awemeObj);
+                    if (res instanceof Boolean) {
+                        liked = (Boolean) res;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
         }
-        syncDiggHeartAccent(viewObj, liked);
+        syncDiggHeartAccent(iv, liked);
     }
 
     public static void syncDiggHeartAccent(Object viewObj, boolean liked) {
         if (!(viewObj instanceof ImageView)) return;
-        ImageView iv = (ImageView) viewObj;
+        final ImageView iv = (ImageView) viewObj;
+        ensureDiggPreDrawGuard(iv);
         tintLottieView(iv);
-        if (!HerTokConfig.isAccentEnabled()) return;
-        if (liked) {
-            iv.setColorFilter(new PorterDuffColorFilter(resolveAccentColor(), PorterDuff.Mode.SRC_IN));
-        } else {
-            iv.clearColorFilter();
+        Drawable d = iv.getDrawable();
+        if (!liked || !HerTokConfig.isAccentEnabled() || (d instanceof StateListDrawable) || isJsonLottieActive(iv)) {
+            if (iv.getColorFilter() != null) {
+                iv.clearColorFilter();
+            }
+            return;
         }
+        iv.setColorFilter(new PorterDuffColorFilter(resolveAccentColor(), PorterDuff.Mode.SRC_IN));
+    }
+
+    private static boolean isJsonLottieActive(ImageView iv) {
+        try {
+            if (sLottieAnimNameField != null && sLottieBaseCls != null && sLottieBaseCls.isInstance(iv)) {
+                Object raw = sLottieAnimNameField.get(iv);
+                if (raw instanceof String && ((String) raw).endsWith(".json")) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static void ensureDiggPreDrawGuard(final ImageView iv) {
+        if (iv == null || iv.getTag(TAG_DIGG_PREDRAW_HOOKED) != null) return;
+        iv.setTag(TAG_DIGG_PREDRAW_HOOKED, Boolean.TRUE);
+        iv.getViewTreeObserver().addOnPreDrawListener(() -> {
+            if (iv.getColorFilter() != null) {
+                Drawable dr = iv.getDrawable();
+                if (!HerTokConfig.isAccentEnabled() || (dr instanceof StateListDrawable) || isJsonLottieActive(iv)) {
+                    iv.clearColorFilter();
+                }
+            }
+            return true;
+        });
     }
 
     public static void tintLottieView(Object viewObj) {
