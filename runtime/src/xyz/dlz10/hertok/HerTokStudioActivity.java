@@ -45,6 +45,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import xyz.dlz10.hertok.plugins.HerPluginEditorActivity;
+import xyz.dlz10.hertok.plugins.HerPluginManager;
+import xyz.dlz10.hertok.plugins.HerPluginsHubView;
 
 /**
  * HerTok Settings Hub supporting three distinct UI styles:
@@ -62,6 +65,8 @@ public final class HerTokStudioActivity extends Activity {
     private static final int PAGE_PRIVACY = 7;
     private static final int PAGE_SYSTEM = 8;
     private static final int PAGE_HISTORY = 9;
+    private static final int PAGE_PLUGINS = 10;
+    private static final int REQ_PICK_PLUGIN_FILE = 4803;
 
     private StudioHost host;
 
@@ -88,9 +93,33 @@ public final class HerTokStudioActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         HerTokConfig.ensureInit();
+        HerPluginManager.boot(this);
         host = new StudioHost(this, false, this::finish);
         setContentView(host.root);
         applyWindowBars();
+        try {
+            Uri data = getIntent() != null ? getIntent().getData() : null;
+            if (data != null && ("plugin".equalsIgnoreCase(data.getHost()) || "plugins".equalsIgnoreCase(data.getHost()))) {
+                host.renderPage(PAGE_PLUGINS, 0f);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_PLUGIN_FILE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                byte[] bytes = HerPluginManager.readUriBytes(this, uri, 18L * 1024L * 1024L);
+                String msg = HerPluginManager.installAutoBytes(this, bytes, uri.getLastPathSegment());
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                if (host != null) host.refreshThemeAndPage(true);
+            } catch (Throwable t) {
+                Toast.makeText(this, "Ошибка импорта: " + t.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
     }
 
     private void applyWindowBars() {
@@ -332,6 +361,7 @@ public final class HerTokStudioActivity extends Activity {
                     case PAGE_PRIVACY: buildPrivacyPage(); break;
                     case PAGE_SYSTEM: buildSystemPage(); break;
                     case PAGE_HISTORY: buildHistoryPage(); break;
+                    case PAGE_PLUGINS: buildPluginsPage(); break;
                     case PAGE_HOME:
                     default: buildHomePage(); break;
                 }
@@ -358,8 +388,9 @@ public final class HerTokStudioActivity extends Activity {
                 case PAGE_FEED: t = "Лента и загрузки"; s = "Без водяного знака и фильтры"; break;
                 case PAGE_PLAYER: t = "Плеер и звук"; s = "120 Гц, скорость и тихий старт"; break;
                 case PAGE_PRIVACY: t = "Приватность и чаты"; s = "Невидимка, звонки и комментарии"; break;
-                case PAGE_SYSTEM: t = "Регион и система"; s = "Страна, скрытие кнопок и бэкап"; break;
+                case PAGE_SYSTEM: t = "Регион и система"; s = "Страна, безопасный вход, сброс и бэкап"; break;
                 case PAGE_HISTORY: t = "История просмотров"; s = "Недавние ролики и скачивание"; break;
+                case PAGE_PLUGINS: t = "Плагины HerTok"; s = "Модули .htp, скрипты .htjs и каталог"; break;
                 case PAGE_HOME:
                 default:
                     t = embedded ? ("Студия · v" + HerTokUpdater.CURRENT_VERSION) : "HerTok";
@@ -437,12 +468,29 @@ public final class HerTokStudioActivity extends Activity {
                 addSectionHeader(dynamicHost, "Быстрое управление");
                 addQuickControlDeck(dynamicHost);
 
-                // 3. Appearance & Navigation
+                // 3.5. Clean-Room Plugin Platform Hub (Flagship v3.0.0)
+                addSectionHeader(dynamicHost, "Плагины и модули");
+                int pActive = HerPluginManager.activeCount();
+                int pTotal = HerPluginManager.listAll().size();
+                addNavRow(dynamicHost, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_CODE,
+                        theme.catBg(0), theme.catFg(0),
+                        "Центр плагинов (HerPlugins)",
+                        "Встроенные модули, установка .htp / .htjs и каталог",
+                        pActive + " / " + pTotal,
+                        () -> renderPage(PAGE_PLUGINS, 1f));
+                addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_EDIT,
+                        theme.catBg(4), theme.catFg(4),
+                        "Создать свой скрипт (.htjs)",
+                        "Редактор плагинов прямо на телефоне без ПК",
+                        "Редактор",
+                        () -> HerPluginEditorActivity.launch(ctx, null));
+
+                // 4. Appearance & Navigation
                 addSectionHeader(dynamicHost, "Внешний вид");
                 addNavRow(dynamicHost, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_PALETTE,
                         theme.catBg(1), theme.catFg(1),
-                        "Оформление и цвета",
-                        "Палитры, спектр цветов и форма аватарок",
+                        "Оформление, 8 иконок и .htui",
+                        "Иконка приложения, свои стили .htui, палитры и аватары",
                         polarityLabel(HerTokConfig.getThemeMode()),
                         () -> renderPage(PAGE_THEME, 1f));
                 addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_DOCK,
@@ -525,12 +573,18 @@ public final class HerTokStudioActivity extends Activity {
                         "Скрыть или сдвинуть лишние кнопки в ленте",
                         null,
                         this::launchUiEditor);
-                addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_GLOBE,
+                addNavRow(dynamicHost, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_GLOBE,
                         theme.catBg(3), theme.catFg(3),
                         "Регион и система",
-                        "Выбор страны, вход, резервные копии и обновления",
+                        "Выбор страны, безопасный вход, бэкап и обновления",
                         HerTokConfig.isRegionEnabled() ? HerTokConfig.getRegionIso().toUpperCase(Locale.ROOT) : "Выкл",
                         () -> renderPage(PAGE_SYSTEM, 1f));
+                addNavRow(dynamicHost, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_REFRESH,
+                        theme.catBg(6), theme.catFg(6),
+                        "Как оригинальный TikTok",
+                        "Сбросить оформление, фильтры и плагины в 1 нажатие (бэкап сохранится)",
+                        "Default",
+                        this::confirmResetToStockTikTok);
 
                 if (HerTokConfig.isPendingRestart()) {
                     addSpacer(dynamicHost, 12);
@@ -912,7 +966,15 @@ public final class HerTokStudioActivity extends Activity {
             palCard.addView(previewRow);
             body.addView(palCard);
 
-            // 5. Avatar Shapes Picker
+            // 5. Approved 8 App Icon Varieties Picker
+            addSectionHeader(body, "Иконка приложения");
+            body.addView(HerPluginsHubView.buildAppIconVarietiesCard(ctx, theme, () -> refreshThemeAndPage(true)));
+
+            // 5.2 Custom .htui Style Packs
+            addSectionHeader(body, "Пакеты стилей (.htui)");
+            body.addView(HerPluginsHubView.buildStylePacksCard(ctx, theme, makePluginsHostActions()));
+
+            // 5.5 Avatar Shapes Picker
             addSectionHeader(body, "Форма аватарок");
             body.addView(buildAvatarShapePickerCard(() -> {
                 previewHolder.removeAllViews();
@@ -2461,11 +2523,21 @@ public final class HerTokStudioActivity extends Activity {
             addToggleRow(body, HerMaxShapes.POS_MID, "Скрыть просмотр историй",
                     "Смотри сторис незаметно для автора",
                     HerTokConfig.isGhostStory(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_GHOST_STORY, v));
-            addToggleRow(body, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_LOCK,
+            addToggleRow(body, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_LOCK,
                     theme.catBg(0), theme.catFg(0),
                     "Антиудаление сообщений",
-                    "Сохраняет сообщения в чате, даже если собеседник их отозвал",
+                    "Сохраняет сообщения в чате серым со значком корзинки",
                     HerTokConfig.isKeepRecalled(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_KEEP_RECALLED, v));
+            int recCnt = HerTokGhost.recalledArchiveCount();
+            addActionRow(body, HerMaxShapes.POS_BOT, HerMaxShapes.GlyphDrawable.ICON_TRASH,
+                    theme.catBg(5), theme.catFg(5),
+                    "Архив удалённых сообщений",
+                    "Спасённые тексты ЛС с быстрым копированием",
+                    recCnt > 0 ? (recCnt + " шт.") : "Пусто",
+                    () -> {
+                        Activity a = activity != null ? activity : HerMaxSheet.unwrapActivity(ctx);
+                        if (a != null) HerPluginsHubView.showDeletedMessagesArchiveSheet(a, theme);
+                    });
 
             addSectionHeader(body, "Комментарии");
             addToggleRow(body, HerMaxShapes.POS_TOP, HerMaxShapes.GlyphDrawable.ICON_INBOX,
@@ -2560,8 +2632,17 @@ public final class HerTokStudioActivity extends Activity {
                     "Убирает навязчивые всплывающие окна о push-уведомлениях",
                     HerTokConfig.isBlockPushNag(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_BLOCK_PUSH_NAG, v));
             addToggleRow(body, HerMaxShapes.POS_MID, "Вход через Google в браузере",
-                    "Исправляет вход через Google-аккаунт",
+                    "Отключает OneTap/Passkey и исправляет вход через Google",
                     HerTokConfig.isGoogleAuthFallback(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_GOOGLE_AUTH_FALLBACK, v));
+            addToggleRow(body, HerMaxShapes.POS_MID, "Безопасный вход (авто-пауза региона)",
+                    "Временно отключает подмену SIM на экранах входа в аккаунт",
+                    HerTokConfig.isSafeLoginMode(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_SAFE_LOGIN_MODE, v));
+            addActionRow(body, HerMaxShapes.POS_MID, HerMaxShapes.GlyphDrawable.ICON_REFRESH,
+                    theme.catBg(5), theme.catFg(5),
+                    "Сбросить всё к оригинальному TikTok",
+                    "Выключает док, акценты, фильтры и плагины (сохраняя бэкап в слот #1)",
+                    "Default",
+                    this::confirmResetToStockTikTok);
             addToggleRow(body, HerMaxShapes.POS_MID, "Тактильный отклик",
                     "Мягкая вибрация при переключении вкладок и тумблеров",
                     HerTokConfig.isHapticsEnabled(), v -> HerTokConfig.setBoolean(HerTokConfig.KEY_HAPTIC_ENGINE, v));
@@ -2586,6 +2667,67 @@ public final class HerTokStudioActivity extends Activity {
                             HerTokUpdater.showUpdateSheet(activity);
                         }
                     });
+        }
+
+        // =====================================================================
+        // PAGE 10: CLEAN-ROOM PLUGINS HUB (HerPlugins Platform)
+        // =====================================================================
+
+        private HerPluginsHubView.HostActions makePluginsHostActions() {
+            return new HerPluginsHubView.HostActions() {
+                @Override
+                public void pickPluginFile() {
+                    Activity a = activity != null ? activity : HerMaxSheet.unwrapActivity(ctx);
+                    if (a instanceof HerTokStudioActivity) {
+                        try {
+                            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            pick.addCategory(Intent.CATEGORY_OPENABLE);
+                            pick.setType("*/*");
+                            a.startActivityForResult(pick, REQ_PICK_PLUGIN_FILE);
+                        } catch (Throwable t) {
+                            Toast.makeText(ctx, "Не удалось открыть выбор файла: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                        }
+                    } else {
+                        // Opened from embedded TikTok Settings tab: launch full Studio directly on Plugins tab
+                        Intent i = new Intent(ctx, HerTokStudioActivity.class);
+                        i.setData(Uri.parse("hertok://plugins"));
+                        if (!(ctx instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        ctx.startActivity(i);
+                        Toast.makeText(ctx, "Открыта полная студия для выбора файла", Toast.LENGTH_SHORT).show();
+                    }
+                }
+
+                @Override
+                public void refreshStudio() {
+                    refreshThemeAndPage(true);
+                }
+            };
+        }
+
+        private void buildPluginsPage() {
+            Activity a = activity != null ? activity : HerMaxSheet.unwrapActivity(ctx);
+            HerPluginsHubView.buildPluginsPage(ctx, a, theme, body, makePluginsHostActions());
+        }
+
+        private void confirmResetToStockTikTok() {
+            Activity a = activity != null ? activity : HerMaxSheet.unwrapActivity(ctx);
+            if (a == null || a.isFinishing()) {
+                HerTokConfig.resetToStockTikTok();
+                Toast.makeText(ctx, "Настройки сброшены к оригинальному TikTok", Toast.LENGTH_LONG).show();
+                refreshThemeAndPage(true);
+                return;
+            }
+            HerMaxSheet.showMessageDialog(
+                    a, theme,
+                    "Сбросить к оригинальному TikTok?",
+                    "Кастомный док, цвета, фильтры ленты и плагины будут выключены — TikTok станет как оригинал.\n\nТекущие настройки автоматически сохранятся в Пресет #1, чтобы ты мог вернуть их в любой момент.",
+                    "Сбросить",
+                    () -> {
+                        HerTokConfig.resetToStockTikTok();
+                        Toast.makeText(ctx, "Сброшено к оригиналу (бэкап в Пресет #1)", Toast.LENGTH_LONG).show();
+                        refreshThemeAndPage(true);
+                    },
+                    "Отмена", null);
         }
 
         // =====================================================================

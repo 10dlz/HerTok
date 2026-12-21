@@ -57,6 +57,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import xyz.dlz10.hertok.plugins.HerPluginManager;
+import xyz.dlz10.hertok.plugins.builtin.HerBuiltinModules;
 import java.util.Map;
 import java.util.Set;
 import org.json.JSONArray;
@@ -408,6 +410,19 @@ public final class HerFeedGestures {
                     }
                     HerTokDownloader.downloadMediaUrlsAsync(act, media.audioUrls, true, media.author + "_audio", null);
                 }));
+
+        List<HerPluginManager.QuickActionEntry> pluginActs = HerPluginManager.getQuickActions();
+        for (int i = 0; i < pluginActs.size() && i < 6; i++) {
+            final HerPluginManager.QuickActionEntry pa = pluginActs.get(i);
+            rows.add(HerMaxSheet.buildActionRow(act, theme,
+                    HerMaxShapes.GlyphDrawable.ICON_CODE, theme.primaryContainer, theme.onPrimaryContainer,
+                    pa.title,
+                    (pa.subtitle != null && !pa.subtitle.isEmpty()) ? pa.subtitle : ("Плагин: " + pa.moduleId),
+                    () -> {
+                        dlg.dismiss();
+                        if (pa.action != null) pa.action.run();
+                    }));
+        }
 
         if (media != null && !media.photoUrls.isEmpty()) {
             rows.add(HerMaxSheet.buildActionRow(act, theme,
@@ -2344,6 +2359,8 @@ public final class HerFeedGestures {
     private static final class WindowCallbackProxy implements Window.Callback {
         private final Activity act;
         private final Window.Callback base;
+        private float lastTouchY = -1f;
+        private long lastTouchMs = 0L;
 
         WindowCallbackProxy(Activity act, Window.Callback base) {
             this.act = act;
@@ -2352,6 +2369,28 @@ public final class HerFeedGestures {
 
         @Override
         public boolean dispatchTouchEvent(MotionEvent event) {
+            if (event != null) {
+                int actMask = event.getActionMasked();
+                if (actMask == MotionEvent.ACTION_DOWN) {
+                    lastTouchY = event.getRawY();
+                    lastTouchMs = event.getEventTime();
+                } else if (actMask == MotionEvent.ACTION_MOVE && lastTouchY >= 0f) {
+                    float dy = event.getRawY() - lastTouchY;
+                    long dt = Math.max(1L, event.getEventTime() - lastTouchMs);
+                    lastTouchY = event.getRawY();
+                    lastTouchMs = event.getEventTime();
+                    if (Math.abs(dy) > 2.5f) {
+                        float d = act.getResources().getDisplayMetrics().density;
+                        HerGlassEngine.onFeedScrollPulse(dy, d);
+                        if (HerBuiltinModules.isMotionBlurEnabled() && Math.abs(dy) / dt > 0.65f) {
+                            View content = act.findViewById(android.R.id.content);
+                            HerBuiltinModules.pulseFeedMotionBlur(content, Math.min(1f, Math.abs(dy) / (45f * d)));
+                        }
+                    }
+                } else if (actMask == MotionEvent.ACTION_UP || actMask == MotionEvent.ACTION_CANCEL) {
+                    lastTouchY = -1f;
+                }
+            }
             if (handleEdgeTouch(act, event)) return true;
             return base.dispatchTouchEvent(event);
         }

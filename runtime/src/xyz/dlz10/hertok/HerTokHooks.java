@@ -40,7 +40,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import xyz.dlz10.hertok.plugins.HerPluginBus;
 
 /**
  * Static bytecode hook entrypoints across Feed, Search, Download, Watermarks,
@@ -106,18 +109,45 @@ public final class HerTokHooks {
     }
 
     @SuppressWarnings("rawtypes")
+    private static final ExecutorService PROFILE_INDEX_POOL = Executors.newSingleThreadExecutor();
+    private static volatile List<HerTokDownloader.CapturedMedia> sLastProfileMedia = Collections.emptyList();
+    private static volatile String sLastDispatchedUid = "";
+
+    public static List<HerTokDownloader.CapturedMedia> snapshotLastProfileMedia() {
+        return sLastProfileMedia;
+    }
+
     private static void indexItemsOnly(List items) {
         if (items == null || items.isEmpty()) return;
+        final List<Aweme> copy = new ArrayList<>();
         try {
-            int n = items.size();
+            int n = Math.min(items.size(), 80);
             for (int i = 0; i < n; i++) {
                 Object entry = items.get(i);
                 if (entry instanceof Aweme) {
-                    HerTokDownloader.indexAweme((Aweme) entry);
+                    copy.add((Aweme) entry);
                 }
             }
         } catch (Throwable ignored) {
         }
+        if (copy.isEmpty()) return;
+        PROFILE_INDEX_POOL.execute(() -> {
+            List<HerTokDownloader.CapturedMedia> snap = new ArrayList<>(copy.size());
+            for (int i = 0; i < copy.size(); i++) {
+                try {
+                    Aweme a = copy.get(i);
+                    HerTokDownloader.indexAweme(a);
+                    HerTokDownloader.CapturedMedia cm = HerTokDownloader.buildMediaSnapshot(a);
+                    if (cm != null && cm.videoUrls != null && !cm.videoUrls.isEmpty()) {
+                        snap.add(cm);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            if (!snap.isEmpty()) {
+                sLastProfileMedia = Collections.unmodifiableList(snap);
+            }
+        });
     }
 
     @SuppressWarnings("rawtypes")
@@ -146,6 +176,10 @@ public final class HerTokHooks {
     @SuppressWarnings("unchecked")
     public static List filterFeedItems(List items) {
         if (items == null || items.isEmpty()) return items;
+        if (HerPluginBus.hasActivePlugins()) {
+            items = HerPluginBus.dispatchFeedPage(items);
+            if (items == null || items.isEmpty()) return items;
+        }
         boolean adBlock = HerTokConfig.isAdBlockEnabled();
         boolean hideLive = HerTokConfig.isHideLive();
         boolean hidePhotos = HerTokConfig.isHidePhotos();
@@ -608,14 +642,25 @@ public final class HerTokHooks {
         }
     }
 
+    private static boolean shouldSpoofRegionNow() {
+        if (!HerTokConfig.isFrozenRegionEnabled()) return false;
+        if (HerTokConfig.isSafeLoginMode() && HerTokProvider.isOnAuthScreen()) return false;
+        return true;
+    }
+
     public static String getSimCountryIso(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionIso();
-        try {
-            String v = tm != null ? tm.getSimCountryIso() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionIso();
+        } else {
+            try {
+                String v = tm != null ? tm.getSimCountryIso() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("sim_country", out) : out;
     }
 
     public static String getSimCountryIso(TelephonyManager tm, int slotIndex) {
@@ -623,13 +668,18 @@ public final class HerTokHooks {
     }
 
     public static String getNetworkCountryIso(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionIso();
-        try {
-            String v = tm != null ? tm.getNetworkCountryIso() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionIso();
+        } else {
+            try {
+                String v = tm != null ? tm.getNetworkCountryIso() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("network_country", out) : out;
     }
 
     public static String getNetworkCountryIso(TelephonyManager tm, int slotIndex) {
@@ -637,43 +687,63 @@ public final class HerTokHooks {
     }
 
     public static String getSimOperator(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionOperator();
-        try {
-            String v = tm != null ? tm.getSimOperator() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionOperator();
+        } else {
+            try {
+                String v = tm != null ? tm.getSimOperator() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("sim_operator", out) : out;
     }
 
     public static String getNetworkOperator(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionOperator();
-        try {
-            String v = tm != null ? tm.getNetworkOperator() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionOperator();
+        } else {
+            try {
+                String v = tm != null ? tm.getNetworkOperator() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("network_operator", out) : out;
     }
 
     public static String getSimOperatorName(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionCarrier();
-        try {
-            String v = tm != null ? tm.getSimOperatorName() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionCarrier();
+        } else {
+            try {
+                String v = tm != null ? tm.getSimOperatorName() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("sim_operator_name", out) : out;
     }
 
     public static String getNetworkOperatorName(TelephonyManager tm) {
-        if (HerTokConfig.isFrozenRegionEnabled()) return HerTokConfig.getFrozenRegionCarrier();
-        try {
-            String v = tm != null ? tm.getNetworkOperatorName() : "";
-            return v != null ? v : "";
-        } catch (Throwable ignored) {
-            return "";
+        String out;
+        if (shouldSpoofRegionNow()) {
+            out = HerTokConfig.getFrozenRegionCarrier();
+        } else {
+            try {
+                String v = tm != null ? tm.getNetworkOperatorName() : "";
+                out = v != null ? v : "";
+            } catch (Throwable ignored) {
+                out = "";
+            }
         }
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchRegion("network_operator_name", out) : out;
     }
 
     public static int getSimState(TelephonyManager tm) {
@@ -859,8 +929,13 @@ public final class HerTokHooks {
 
     public static String onCurUserIdReturned(String uid) {
         try {
-            if (uid != null && !uid.isEmpty()) {
-                HerTokConfig.updateCurrentUser(uid, null, null, null, null);
+            String norm = uid != null ? uid : "";
+            if (!norm.isEmpty()) {
+                HerTokConfig.updateCurrentUser(norm, null, null, null, null);
+            }
+            if (!norm.equals(sLastDispatchedUid)) {
+                sLastDispatchedUid = norm;
+                HerPluginBus.dispatchAccountChanged(norm);
             }
         } catch (Throwable ignored) {
         }
@@ -1146,6 +1221,11 @@ public final class HerTokHooks {
         HerTokGhost.recordRecallSuppressed(messageBody);
     }
 
+    public static void recordRecallSuppressed(
+            Object updater, String serverMsgId, String recallUid, Object messageBody) {
+        HerTokGhost.recordRecallSuppressed(updater, serverMsgId, recallUid, messageBody);
+    }
+
     public static Object observeStreak(String convId, Object streakData) {
         return HerTokStreaks.observeStreak(convId, streakData);
     }
@@ -1157,7 +1237,8 @@ public final class HerTokHooks {
     }
 
     public static int remapAccentColor(int argb) {
-        return HerTokAccent.remapColor(argb);
+        int out = HerTokAccent.remapColor(argb);
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchColor(out) : out;
     }
 
     public static ColorStateList remapColorStateList(ColorStateList csl) {
@@ -1203,7 +1284,11 @@ public final class HerTokHooks {
     // ---- Stage 5 Live Cloud Badges ----
 
     public static String onNicknameRead(User user, String raw) {
-        return HerTokBadges.decorateUserNickname(user, raw);
+        String base = raw;
+        if (HerPluginBus.hasActivePlugins() && user != null) {
+            base = HerPluginBus.dispatchUserName(user.getUid(), base);
+        }
+        return HerTokBadges.decorateUserNickname(user, base);
     }
 
     public static String onNicknameFieldRead(User user, String raw) {
@@ -1219,7 +1304,9 @@ public final class HerTokHooks {
     }
 
     public static CharSequence processBadgeText(Object view, CharSequence text) {
-        return HerTokBadges.processText(view, text);
+        CharSequence out = HerTokGhost.decorateRecalledText(view, text);
+        out = HerTokBadges.processText(view, out);
+        return HerPluginBus.hasActivePlugins() ? HerPluginBus.dispatchText(out) : out;
     }
 
     public static void setText(android.widget.TextView tv, CharSequence text) {

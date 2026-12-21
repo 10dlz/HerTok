@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 HerMax (@dlz10.xyz) — HerTok.
+ * Copyright (c) 2026 HerMax (@dlz10.xyz) - HerTok. All Rights Reserved.
  */
 package xyz.dlz10.hertok;
 
@@ -12,22 +12,28 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import java.lang.ref.WeakReference;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import xyz.dlz10.hertok.plugins.HerPluginBus;
+import xyz.dlz10.hertok.plugins.HerPluginManager;
 
 /**
- * Автоматическая инициализация модулей HerTok при старте процесса и синхронизация
- * UI/жестов/огоньков/темы при переключении экранов приложения.
+ * Process-startup initializer for HerTok v3.0.0:
+ * boots HerTokConfig, HerPluginManager (clean-room plugins), badges, streaks,
+ * auth-screen safe login guard, and Activity lifecycle dispatch.
  */
 public final class HerTokProvider extends ContentProvider implements Application.ActivityLifecycleCallbacks {
     private static final String SETTINGS_ACT = "com.ss.android.ugc.aweme.setting.ui.SettingContainerActivity";
     private static final AtomicBoolean INITIALIZED = new AtomicBoolean(false);
     private static volatile WeakReference<Activity> sCurrentActivity = new WeakReference<>(null);
+    private static volatile boolean sOnAuthScreen = false;
 
     @Override
     public boolean onCreate() {
         Context ctx = getContext();
         if (ctx != null && INITIALIZED.compareAndSet(false, true)) {
             HerTokConfig.init(ctx);
+            HerPluginManager.boot(ctx);
             HerTokBadges.initAndStartAutoSync(ctx);
             HerTokStreaks.syncScheduleAlarm(ctx);
             Context app = ctx.getApplicationContext();
@@ -43,13 +49,30 @@ public final class HerTokProvider extends ContentProvider implements Application
         return (act != null && !act.isFinishing() && !act.isDestroyed()) ? act : null;
     }
 
+    /** True while an account login / signup / verification Activity is in the foreground. */
+    public static boolean isOnAuthScreen() {
+        return sOnAuthScreen;
+    }
+
+    private static boolean isAuthActivityName(String clsName) {
+        if (clsName == null) return false;
+        String low = clsName.toLowerCase(Locale.ROOT);
+        return low.contains("login") || low.contains("signup") || low.contains("authorize")
+                || low.contains("account.login") || low.contains("passkey")
+                || low.contains("onetap") || low.contains("bindphone")
+                || low.contains("twostep") || low.contains("emailverify");
+    }
+
     @Override
     public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
         if (activity != null) {
             HerTokConfig.init(activity);
-            if (HerGlassEngine.isLiveActivityName(activity.getClass().getName())) {
+            String cls = activity.getClass().getName();
+            if (isAuthActivityName(cls)) sOnAuthScreen = true;
+            if (HerGlassEngine.isLiveActivityName(cls)) {
                 HerGlassEngine.setLiveScreen(true);
             }
+            HerPluginBus.dispatchActivityCreated(activity, cls);
         }
     }
 
@@ -57,9 +80,16 @@ public final class HerTokProvider extends ContentProvider implements Application
     public void onActivityResumed(Activity activity) {
         if (activity == null || activity.isFinishing()) return;
         sCurrentActivity = new WeakReference<>(activity);
-        HerCatPlayground.onActivityResumed(activity);
         String screenName = activity.getClass().getName();
-        if (HerTokStudioActivity.class.getName().equals(screenName)) return;
+        sOnAuthScreen = isAuthActivityName(screenName);
+
+        HerPluginBus.dispatchActivityResumed(activity, screenName);
+        HerCatPlayground.onActivityResumed(activity);
+
+        if (HerTokStudioActivity.class.getName().equals(screenName)
+                || screenName.startsWith("xyz.dlz10.hertok.plugins.")) {
+            return;
+        }
 
         boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
         HerGlassEngine.setLiveScreen(isLive);
@@ -71,7 +101,7 @@ public final class HerTokProvider extends ContentProvider implements Application
         HerNightFilter.applyToActivity(activity);
         HerTokAccent.applySystemBars(activity);
         HerTokBadges.syncIfDue();
-        if (!isLive) {
+        if (!isLive && !sOnAuthScreen) {
             HerTokAccent.applyActivityAccentDebounced(activity);
             HerGlassEngine.applyTotalGlass(activity);
         }
@@ -99,15 +129,18 @@ public final class HerTokProvider extends ContentProvider implements Application
     @Override
     public void onActivityStarted(Activity activity) {
         if (activity != null) {
-            HerGlassEngine.setLiveScreen(HerGlassEngine.isLiveActivityName(activity.getClass().getName()));
+            String cls = activity.getClass().getName();
+            if (isAuthActivityName(cls)) sOnAuthScreen = true;
+            HerGlassEngine.setLiveScreen(HerGlassEngine.isLiveActivityName(cls));
         }
     }
 
     @Override
     public void onActivityPaused(Activity activity) {
         if (activity != null) {
-            HerCatPlayground.onActivityPaused(activity);
             String screenName = activity.getClass().getName();
+            HerPluginBus.dispatchActivityPaused(activity, screenName);
+            HerCatPlayground.onActivityPaused(activity);
             boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
             HerGlassEngine.onActivityTransition(isLive);
             HerNavStyler.onActivityPaused(activity);
@@ -116,6 +149,7 @@ public final class HerTokProvider extends ContentProvider implements Application
             }
         }
     }
+
     @Override public void onActivityStopped(Activity activity) {}
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
 

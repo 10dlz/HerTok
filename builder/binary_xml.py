@@ -43,9 +43,11 @@ ANDROID_ATTR_IDS: dict[str, int] = {
     "initOrder": 0x0101001A,
     "launchMode": 0x0101001D,
     "configChanges": 0x0101001F,
+    "mimeType": 0x01010026,
     "scheme": 0x01010027,
     "host": 0x01010028,
     "pathPrefix": 0x0101002B,
+    "pathPattern": 0x0101002C,
     "height": 0x01010155,
     "width": 0x01010159,
     "drawable": 0x01010199,
@@ -505,6 +507,8 @@ def patch_manifest(
     hertok_provider_cls = f"{runtime_pkg}.HerTokProvider"
     studio_activity_cls = f"{runtime_pkg}.HerTokStudioActivity"
     streak_alarm_cls = f"{runtime_pkg}.HerStreakAlarmReceiver"
+    plugin_import_cls = f"{runtime_pkg}.plugins.HerPluginImportActivity"
+    plugin_editor_cls = f"{runtime_pkg}.plugins.HerPluginEditorActivity"
 
     # Remove any prior HerTok component definitions so edits are idempotent
     app.children = [
@@ -512,7 +516,11 @@ def patch_manifest(
         for c in app.children
         if not (
             (c.name == "provider" and c.get_attr("name") and c.get_attr("name").data_value == hertok_provider_cls)
-            or (c.name == "activity" and c.get_attr("name") and c.get_attr("name").data_value == studio_activity_cls)
+            or (
+                c.name == "activity"
+                and c.get_attr("name")
+                and c.get_attr("name").data_value in (studio_activity_cls, plugin_import_cls, plugin_editor_cls)
+            )
             or (c.name == "receiver" and c.get_attr("name") and c.get_attr("name").data_value == streak_alarm_cls)
         )
     ]
@@ -576,6 +584,8 @@ def patch_manifest(
         ("hertok", "redeem", None),
         ("hertok", "preset", None),
         ("hertok", "studio", None),
+        ("hertok", "plugin", None),
+        ("hertok", "plugins", None),
         ("https", "herstore.pages.dev", "/hertok"),
         ("https", "hermax-dihz.vercel.app", "/hertok"),
     ):
@@ -588,6 +598,16 @@ def patch_manifest(
 
     activity.children.append(deep_filter)
     app.children.append(activity)
+
+    # 5b. Inject HerPluginEditorActivity (on-device .htjs script editor, non-exported, zero intent-filters)
+    ed_act = XmlElement(ns=None, name="activity")
+    ed_act.set_attr("theme", 0x0103022E, data_type=TYPE_REFERENCE)
+    ed_act.set_attr("label", f"{app_label} Script Editor")
+    ed_act.set_attr("name", plugin_editor_cls)
+    ed_act.set_attr("exported", False)
+    ed_act.set_attr("configChanges", 0x0DA0, data_type=TYPE_INT_HEX)
+    ed_act.set_attr("windowSoftInputMode", 0x12, data_type=TYPE_INT_HEX)
+    app.children.append(ed_act)
 
     # 6. Inject HerStreakAlarmReceiver for scheduled Auto-Streak delivery & boot re-arm
     receiver = XmlElement(ns=None, name="receiver")

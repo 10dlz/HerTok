@@ -100,7 +100,7 @@ public final class HerSeekBar {
         Activity checkAct = HerTokProvider.getTopActivity();
         if (HerNavStyler.isFriendsTabActive(checkAct) && !sFriendsHasVideo) return;
         long now = SystemClock.uptimeMillis();
-        if (now - sLastEnsureMs < 320L) return;
+        if (now - sLastEnsureMs < 900L) return;
         sLastEnsureMs = now;
         try {
             Class<?> pcCls = playerController.getClass();

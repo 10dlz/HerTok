@@ -246,8 +246,11 @@ public final class HerTokAccent {
     }
 
     private static void tintTreeRecursive(ViewGroup vg, int target, int depth) {
-        if (vg == null || depth > 26 || vg.getVisibility() == View.GONE) return;
-        if (vg.getClass().getName().startsWith("xyz.dlz10.hertok.")) return;
+        if (vg == null || depth > 10 || vg.getVisibility() == View.GONE) return;
+        String cls = vg.getClass().getName();
+        if (cls.startsWith("xyz.dlz10.hertok.")) return;
+        // Skip dense profile/feed RecyclerView grids so opening profiles is instant
+        if (depth >= 4 && cls.contains("RecyclerView")) return;
         for (int i = 0; i < vg.getChildCount(); i++) {
             View ch = vg.getChildAt(i);
             if (ch == null || ch.getVisibility() == View.GONE) continue;

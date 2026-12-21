@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
 import java.util.Locale;
+import xyz.dlz10.hertok.plugins.HerStylePackManager;
 
 /**
  * Dynamic Material You 3 color tokens supporting curated Expressive palettes,
@@ -220,13 +221,20 @@ public final class HerTokTheme {
         int seekClr = HerTokConfig.getCustomSeekRgb();
         String contrast = HerTokConfig.getTonalContrast();
         String uiStyle = HerTokConfig.getUiStyle();
+        HerStylePackManager.StylePack stylePack = HerStylePackManager.getActive(ctx);
+        if (stylePack != null) {
+            if ("glass".equals(stylePack.base)) uiStyle = "ios_glass";
+            else if ("minimal".equals(stylePack.base)) uiStyle = "minimal";
+            else uiStyle = "material_you";
+        }
         boolean totalGlass = HerTokConfig.isTotalGlass();
         int glassAlpha = totalGlass ? HerTokConfig.getGlassAlpha() : 0;
         int sysSeed = "system".equals(preset) ? resolveSystemSeedColor(ctx, dark) : 0;
+        String packId = stylePack != null ? stylePack.id : "";
 
         String cacheKey = preset + "|" + mode + "|" + dark + "|" + customAccent + "|" + customSurf
                 + "|" + customTxt + "|" + seekClr + "|" + contrast + "|" + totalGlass + "|" + glassAlpha
-                + "|" + sysSeed + "|" + uiStyle;
+                + "|" + sysSeed + "|" + uiStyle + "|" + packId;
         HerTokTheme cached = sCachedTheme;
         if (cached != null && cacheKey.equals(sCacheKey)) {
             return cached;
@@ -240,7 +248,7 @@ public final class HerTokTheme {
         } else if (iosDefaultSeed) {
             base = fromAccentSeed("pixel", "iOS Blue", dark ? 0xFF0A84FF : 0xFF007AFF, dark);
         } else if ("system".equals(preset)) {
-            base = fromAccentSeed("system", "System You", sysSeed, dark);
+            base = fromSystemMonet(ctx, sysSeed, dark);
         } else if ("coral".equals(preset)) {
             base = fromAccentSeed("coral", "Коралл", 0xFFFF6F61, dark);
         } else if ("mint".equals(preset)) {
@@ -747,6 +755,51 @@ public final class HerTokTheme {
 
     public static int getSystemAccentPreview(Context ctx) {
         return resolveSystemSeedColor(ctx, true);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static int readAndroidColor(Context ctx, String resName, int fallback) {
+        if (ctx == null || Build.VERSION.SDK_INT < 31) return fallback;
+        try {
+            int id = ctx.getResources().getIdentifier(resName, "color", "android");
+            if (id != 0) {
+                int c = ctx.getColor(id);
+                if ((c & 0x00FFFFFF) != 0) return c | 0xFF000000;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    /** True Android 12+ Material You (Monet) palette pulling neutral + accent1 + accent2 directly from system wallpaper. */
+    private static HerTokTheme fromSystemMonet(Context ctx, int seedColor, boolean dark) {
+        HerTokTheme base = fromAccentSeed("system", "System You", seedColor, dark);
+        if (ctx == null || Build.VERSION.SDK_INT < 31) return base;
+        int acc = readAndroidColor(ctx, dark ? "system_accent1_200" : "system_accent1_600", base.primaryAccent);
+        int bg = readAndroidColor(ctx, dark ? "system_neutral1_900" : "system_neutral1_10", base.bgCanvas);
+        int card = readAndroidColor(ctx, dark ? "system_neutral1_800" : "system_neutral1_50", base.surfaceCard);
+        int elev = readAndroidColor(ctx, dark ? "system_neutral2_800" : "system_neutral2_100", base.surfaceElevated);
+        int cont = readAndroidColor(ctx, dark ? "system_accent1_700" : "system_accent1_100", base.primaryContainer);
+        if (dark) {
+            bg = blend(bg, 0xFF0C0D10, 0.35f);
+            card = blend(card, bg, 0.45f);
+            elev = blend(elev, card, 0.35f);
+        }
+        int onAcc = luminance(acc) > 0.54f ? 0xFF141612 : 0xFFFFFFFF;
+        return new HerTokTheme(
+                "system", "Material You (Обои)",
+                bg, card, elev,
+                cont, acc, onAcc, base.secondarySoft,
+                base.textPrimary, base.textSecondary,
+                acc, cont,
+                (card & 0x00FFFFFF) | 0xE6000000, cont, base.strokeSubtle,
+                (bg & 0x00FFFFFF) | 0x76000000, (acc & 0x00FFFFFF) | 0x5A000000,
+                base.glassRimTop, base.glassRimBottom,
+                acc, dark,
+                dark ? acc : cont, dark ? onAcc : 0xFF191B1E,
+                dark ? blend(onAcc, acc, 0.25f) : 0xFF474A50,
+                dark ? onAcc : acc, dark ? acc : 0xFFFFFFFF,
+                base.dividerColor, base.categoryBg, base.categoryFg);
     }
 
     @SuppressWarnings("deprecation")

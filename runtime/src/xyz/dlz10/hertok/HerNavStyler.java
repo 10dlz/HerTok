@@ -42,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import xyz.dlz10.hertok.plugins.HerStylePackManager;
 
 /**
  * Authentic iPhone iOS 26 Liquid Glass floating bottom dock (plus iOS 26 Split,
@@ -1469,14 +1470,19 @@ public final class HerNavStyler {
             boolean isMd3 = "md3".equals(mode);
             boolean isMinimal = "minimal".equals(mode);
             boolean isCompact = "compact".equals(mode);
+            boolean isLiquidGlass = !isMd3 && !isMinimal;
             boolean showLabels = !isCompact && !isMinimal && HerTokConfig.isDockLabels();
-            float customRad = Math.min(mainPillRect.height() * 0.5f, HerTokConfig.getGlassRadiusDp() * d);
+            HerStylePackManager.StylePack stylePack = HerStylePackManager.getActive(getContext());
+            float customRad = Math.min(mainPillRect.height() * 0.5f,
+                    (stylePack != null && stylePack.cornerDockDp >= 0 ? stylePack.cornerDockDp : HerTokConfig.getGlassRadiusDp()) * d);
             float pillRad = isMinimal
                     ? Math.min(mainPillRect.height() * 0.5f, 16 * d)
-                    : (isMd3 ? Math.min(mainPillRect.height() * 0.5f, 26 * d)
+                    : (isMd3 ? Math.min(mainPillRect.height() * 0.5f, 24 * d)
                             : Math.max(customRad, mainPillRect.height() * 0.48f));
+            float scrollFluid = isLiquidGlass ? HerGlassEngine.getScrollFluidEnergy() : 0f;
+            float scrollDir = isLiquidGlass ? HerGlassEngine.getScrollDirection() : 0f;
 
-            // Step spring physics for droplet indicator
+            // Step indicator physics: calm static interpolation for Material You, fluid spring for iOS 26 Liquid Glass
             int activeIdx = -1;
             for (int i = 0; i < pillSlots.size(); i++) {
                 if (pillSlots.get(i).kind == activeKind) {
@@ -1495,22 +1501,34 @@ public final class HerNavStyler {
             float dt = lastFrameMs == 0L ? 0.016f : clamp((now - lastFrameMs) / 1000f, 0.004f, 0.032f);
             lastFrameMs = now;
 
-            boolean animating = false;
+            boolean animating = scrollFluid > 0.015f;
             if (dropletTargetX >= 0f) {
                 float disp = dropletTargetX - dropletX;
-                float stiffness = dragging ? 420f : 260f;
-                float damping = dragging ? 34f : 23f;
-                float acc = disp * stiffness - dropletVel * damping;
-                dropletVel += acc * dt;
-                dropletX += dropletVel * dt;
-                if (Math.abs(disp) > 0.35f || Math.abs(dropletVel) > 2.0f) {
-                    animating = true;
-                } else {
-                    dropletX = dropletTargetX;
+                if (isMd3 || isMinimal) {
+                    // Material You & Minimal: crisp, static-feeling non-bouncy M3 transition
                     dropletVel = 0f;
+                    if (Math.abs(disp) > 0.6f) {
+                        dropletX += disp * Math.min(1f, dt * 22f);
+                        animating = true;
+                    } else {
+                        dropletX = dropletTargetX;
+                    }
+                } else {
+                    // iOS 26 Liquid Glass: supple liquid droplet spring
+                    float stiffness = dragging ? 440f : 280f;
+                    float damping = dragging ? 32f : 21f;
+                    float acc = disp * stiffness - dropletVel * damping;
+                    dropletVel += acc * dt;
+                    dropletX += dropletVel * dt;
+                    if (Math.abs(disp) > 0.35f || Math.abs(dropletVel) > 2.0f) {
+                        animating = true;
+                    } else {
+                        dropletX = dropletTargetX;
+                        dropletVel = 0f;
+                    }
                 }
             }
-            float targetLift = fingerDown ? 1f : 0f;
+            float targetLift = (fingerDown && isLiquidGlass) ? 1f : 0f;
             if (Math.abs(dragLift - targetLift) > 0.01f) {
                 dragLift += (targetLift - dragLift) * Math.min(1f, dt * 16f);
                 animating = true;
@@ -1518,13 +1536,21 @@ public final class HerNavStyler {
                 dragLift = targetLift;
             }
 
-            // 1. Draw Main Pill Surface (iPhone Liquid Glass, Material You 3 tonal bar, or Minimal flat bar)
+            // 1. Draw Main Pill Surface (iPhone Liquid Glass with fluid scroll ripple, static Material You 3 bar, or Minimal)
             if (isMinimal) {
                 drawMinimalBarSurface(canvas, mainPillRect, pillRad, lightBg);
             } else if (isMd3) {
                 drawMd3BarSurface(canvas, mainPillRect, pillRad, lightBg);
             } else {
-                drawAppleLiquidGlassSurface(canvas, mainPillRect, pillRad, lightBg);
+                canvas.save();
+                if (scrollFluid > 0.01f) {
+                    float squashY = 1f - 0.032f * scrollFluid;
+                    float stretchX = 1f + 0.016f * scrollFluid;
+                    canvas.scale(stretchX, squashY, mainPillRect.centerX(), mainPillRect.centerY());
+                    canvas.translate(0f, scrollDir * scrollFluid * 2.2f * d);
+                }
+                drawAppleLiquidGlassSurface(canvas, mainPillRect, pillRad, lightBg, scrollFluid, scrollDir);
+                canvas.restore();
             }
 
             // 2. Draw Detached Circular Liquid Glass "+" Satellite (iOS 26 Split mode)
@@ -1534,7 +1560,7 @@ public final class HerNavStyler {
                 float pcy = splitPlusRect.centerY();
                 canvas.scale(createPressScale, createPressScale, pcx, pcy);
                 float pr = splitPlusRect.height() * 0.5f;
-                drawAppleLiquidGlassSurface(canvas, splitPlusRect, pr, lightBg);
+                drawAppleLiquidGlassSurface(canvas, splitPlusRect, pr, lightBg, scrollFluid, scrollDir);
                 int plusColor = lightBg ? 0xFF11141C : 0xFFFFFFFF;
                 float plusBox = 20f * d;
                 HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
@@ -1543,15 +1569,14 @@ public final class HerNavStyler {
                 canvas.restore();
             }
 
-            // 3. Draw Active Indicator (iPhone Liquid Glass Droplet, MD3 Tonal Pill, or Minimal Underline Bar)
+            // 3. Draw Active Indicator (iPhone Liquid Glass Droplet, static MD3 Tonal Pill, or Minimal Underline Bar)
             HerTokTheme th = HerTokTheme.resolve(getContext());
             if (dropletX >= 0f && !pillSlots.isEmpty()) {
                 float sw = pillSlotWidth(pillSlots.size());
-                float speedStretch = clamp(Math.abs(dropletVel) * 0.00018f, 0f, 0.14f);
-                float liftBoost = dragLift * 0.06f;
+                float speedStretch = isLiquidGlass ? clamp(Math.abs(dropletVel) * 0.00022f + scrollFluid * 0.07f, 0f, 0.18f) : 0f;
+                float liftBoost = isLiquidGlass ? (dragLift * 0.07f + scrollFluid * 0.04f) : 0f;
 
                 if (isMinimal) {
-                    // Clean Minimal: zero bulky active box — razor-sharp accent indicator pill below active icon
                     float barW = Math.min(20f * d, sw * 0.36f);
                     float barH = 2.6f * d;
                     float bx = clamp(dropletX - barW * 0.5f,
@@ -1562,9 +1587,9 @@ public final class HerNavStyler {
                     dropletFillPaint.setColor(th.primaryAccent);
                     canvas.drawRoundRect(dropletRect, barH * 0.5f, barH * 0.5f, dropletFillPaint);
                 } else if (isMd3) {
-                    // Genuine Material You 3 Expressive: secondaryContainer capsule around icon area only
-                    float dw = Math.min(sw - 6 * d, 62f * d);
-                    float dh = showLabels ? 30f * d : Math.min(mainPillRect.height() - 12 * d, 36f * d);
+                    // Authentic static Pixel Material You 3: clean secondaryContainer pill behind active icon
+                    float dw = Math.min(sw - 6 * d, 64f * d);
+                    float dh = showLabels ? 32f * d : Math.min(mainPillRect.height() - 12 * d, 38f * d);
                     float dcy = showLabels
                             ? (mainPillRect.top + 8f * d + dh * 0.5f)
                             : mainPillRect.centerY();
@@ -1574,13 +1599,16 @@ public final class HerNavStyler {
                     dropletFillPaint.setColor(th.secondaryContainer);
                     canvas.drawRoundRect(dropletRect, dh * 0.5f, dh * 0.5f, dropletFillPaint);
                 } else {
-                    // Genuine iOS 26 Liquid Glass Droplet lens
+                    // Authentic iOS 26 Liquid Glass Optical Droplet lens with live magnified video refraction
                     float dw = Math.min(sw - 2 * d, sw * (0.90f + speedStretch + liftBoost));
-                    float dh = mainPillRect.height() - (7.0f - dragLift * 2.0f) * d;
-                    float dcy = mainPillRect.centerY();
+                    float dh = mainPillRect.height() - (6.8f - dragLift * 2.2f - scrollFluid * 1.4f) * d;
+                    float dcy = mainPillRect.centerY() + scrollDir * scrollFluid * 1.4f * d;
                     float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 3.5f * d, mainPillRect.right - 3.5f * d - dw);
                     dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
-                    drawAppleDroplet(canvas, dropletRect, dh * 0.5f, lightBg, dragLift);
+                    if (!previewMode && !lightBg) {
+                        HerGlassEngine.drawMagnifiedBackdrop(canvas, mainPillRect, dropletRect, dh * 0.5f, Math.max(dragLift, 0.55f + scrollFluid * 0.45f));
+                    }
+                    drawAppleDroplet(canvas, dropletRect, dh * 0.5f, lightBg, Math.max(dragLift, scrollFluid * 0.65f));
                 }
             }
 
@@ -1656,16 +1684,17 @@ public final class HerNavStyler {
             }
         }
 
-        private void drawAppleLiquidGlassSurface(Canvas canvas, RectF rect, float radius, boolean lightBg) {
+        private void drawAppleLiquidGlassSurface(
+                Canvas canvas, RectF rect, float radius, boolean lightBg, float scrollFluid, float scrollDir) {
             float alphaFrac = clamp(HerTokConfig.getGlassAlpha() / 100f, 0.22f, 0.95f);
 
             // Multi-layer soft ambient depth shadow
-            shadowPaint.setColor(lightBg ? 0x16000000 : 0x4A000000);
-            tempRect.set(rect.left + 1.5f * d, rect.top + 3.5f * d, rect.right - 1.5f * d, rect.bottom + 5.0f * d);
+            shadowPaint.setColor(lightBg ? 0x16000000 : 0x52000000);
+            tempRect.set(rect.left + 1.5f * d, rect.top + 3.5f * d, rect.right - 1.5f * d, rect.bottom + 5.2f * d);
             canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
 
-            // Live blurred video backdrop refraction from HerGlassEngine (clipped inside glass boundary)
-            Bitmap live = (!previewMode && HerTokConfig.isLiveGlass() && !lightBg)
+            // Live blurred video backdrop refraction from HerGlassEngine (always active in Liquid Glass mode unless Weak Phone)
+            Bitmap live = (!previewMode && !HerTokConfig.isWeakPhoneMode() && !lightBg)
                     ? HerGlassEngine.getBackdropBitmap() : null;
             if (live != null && !live.isRecycled()) {
                 int save = canvas.save();
@@ -1674,20 +1703,37 @@ public final class HerNavStyler {
                 canvas.clipPath(clipPath);
                 int bw = live.getWidth();
                 int bh = live.getHeight();
-                videoSrcRect.set(0, Math.max(0, (int) (bh * 0.78f)), bw, bh);
-                bmpPaint.setAlpha(Math.round(195 * (1.15f - alphaFrac * 0.4f)));
-                canvas.drawBitmap(live, videoSrcRect, rect, bmpPaint);
+                int topPx = Math.max(0, Math.min(bh - 2, (int) (bh * (0.72f + scrollDir * scrollFluid * 0.08f))));
+                videoSrcRect.set(0, topPx, bw, bh);
+                // Slight edge magnification simulates liquid glass curvature along capsule boundary
+                float insetBend = (2.5f + scrollFluid * 4.0f) * d;
+                tempRect.set(rect.left - insetBend, rect.top - insetBend * 0.5f,
+                        rect.right + insetBend, rect.bottom + insetBend * 0.5f);
+                bmpPaint.setAlpha(Math.round(215 * (1.12f - alphaFrac * 0.35f)));
+                canvas.drawBitmap(live, videoSrcRect, tempRect, bmpPaint);
                 canvas.restoreToCount(save);
             }
 
             // Frosted optical Apple iOS 26 Liquid Glass body tint
-            int baseRgb = lightBg ? 0x00F5F7FC : 0x0013161E;
+            int baseRgb = lightBg ? 0x00F5F7FC : 0x00121620;
             int baseAlpha = lightBg
-                    ? Math.round(clamp(alphaFrac + 0.16f, 0.62f, 0.93f) * 255)
-                    : Math.round(clamp(alphaFrac * 0.80f, 0.32f, 0.80f) * 255);
+                    ? Math.round(clamp(alphaFrac + 0.16f, 0.62f, 0.92f) * 255)
+                    : Math.round(clamp(alphaFrac * 0.72f, 0.28f, 0.74f) * 255);
             bgPaint.setShader(null);
             bgPaint.setColor((baseAlpha << 24) | baseRgb);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
+
+            // Dynamic fluid scroll sheen wave across the capsule when user swipes the feed
+            if (scrollFluid > 0.02f) {
+                int waveAlpha = Math.min(68, Math.round(scrollFluid * (lightBg ? 48f : 62f)));
+                glossPaint.setShader(new LinearGradient(
+                        rect.left, scrollDir > 0 ? rect.top : rect.bottom,
+                        rect.right, scrollDir > 0 ? rect.bottom : rect.top,
+                        new int[]{0x00FFFFFF, (waveAlpha << 24) | 0x00E8F4FF, 0x00FFFFFF},
+                        new float[]{0.08f, 0.50f, 0.92f},
+                        Shader.TileMode.CLAMP));
+                canvas.drawRoundRect(rect, radius, radius, glossPaint);
+            }
 
             // Diagonal Fresnel liquid sheen + chromatic glass specular rim (cached shaders, zero GC)
             if (cachedSheenShader == null || cachedRimShader == null

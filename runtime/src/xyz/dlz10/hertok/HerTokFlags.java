@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import xyz.dlz10.hertok.plugins.HerPluginBus;
 
 /**
  * TikTok 48.0.3 A/B SettingsManager, Experiment Reader, and PlayerSettingService override table.
@@ -66,7 +67,10 @@ public final class HerTokFlags {
             "im_camera_in_group_chat",
             "im_typing_indicator_bubble_group_chat",
             "im_group_max_members",
-            "im_group_chat_config"
+            "im_group_chat_config",
+            "account_login_signup_unification_experiment_new",
+            "account_login_signup_unification_experiment_did",
+            "google_one_tap_login_opt"
     ));
 
     private static final String GROUP_CHAT_CONFIG_JSON =
@@ -81,7 +85,21 @@ public final class HerTokFlags {
     private HerTokFlags() {}
 
     public static Object resolveOverride(String key) {
-        if (key == null || !OVERRIDE_KEYS.contains(key)) return null;
+        if (key == null) return null;
+        if (HerPluginBus.hasActivePlugins()) {
+            Object pluginVal = HerPluginBus.dispatchFlag(key);
+            if (pluginVal != null) return pluginVal;
+        }
+        if (!OVERRIDE_KEYS.contains(key)) return null;
+
+        // 0. Hardened Google Login: disable OneTap/Passkey unification path that breaks on re-signed APK
+        if (HerTokConfig.isGoogleAuthFallback()) {
+            if ("account_login_signup_unification_experiment_new".equals(key)
+                    || "account_login_signup_unification_experiment_did".equals(key)
+                    || "google_one_tap_login_opt".equals(key)) {
+                return 0;
+            }
+        }
 
         // 1. Splash, Search & Commerce ad suppression
         if (HerTokConfig.isAdBlockEnabled()) {
@@ -193,9 +211,12 @@ public final class HerTokFlags {
     public static boolean isGlassVideoCaptureActive() {
         if (HerTokConfig.isWeakPhoneMode()) return false;
         if (HerTokConfig.isAmbientGlow()) return true;
+        if (HerTokConfig.isLiquidGlassActive()) return true;
         if (!HerTokConfig.isLiveGlass()) return false;
         String mode = HerTokConfig.getDesignMode();
-        return "glass".equalsIgnoreCase(mode) || "fluent".equalsIgnoreCase(mode) || HerTokConfig.isNavGlass();
+        return "glass".equalsIgnoreCase(mode) || "ios_glass".equalsIgnoreCase(mode)
+                || "ios_split".equalsIgnoreCase(mode) || "fluent".equalsIgnoreCase(mode)
+                || HerTokConfig.isNavGlass();
     }
 
     public static Boolean getBooleanOverride(String key) {

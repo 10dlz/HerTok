@@ -1171,13 +1171,16 @@ public final class HerTokBadges {
     private static void applyProfileAvatarDecorNear(TextView anchorTv, String uid) {
         if (anchorTv == null || uid == null || uid.isEmpty()) return;
         try {
+            StyleRecord st = resolveEffectiveStyle(uid);
+            String frame = st != null ? st.frame : "none";
+            if (frame == null || frame.isEmpty() || "none".equals(frame)) {
+                return;
+            }
             View headerRoot = locateProfileHeaderScope(anchorTv);
             if (!(headerRoot instanceof ViewGroup)) return;
             View avatarView = findProfileAvatarCandidate((ViewGroup) headerRoot, anchorTv.getResources().getDisplayMetrics().density, 0);
             if (avatarView == null) return;
 
-            StyleRecord st = resolveEffectiveStyle(uid);
-            String frame = st != null ? st.frame : "none";
             String frameColor = st != null ? st.frameColor : "theme";
             String wantSig = frame + "|" + frameColor;
             Object curSig = avatarView.getTag(TAG_FRAME_SIG);

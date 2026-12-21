@@ -1683,22 +1683,30 @@ def patch_ghost_read_smali(text: str) -> tuple[str, int]:
 
 
 def patch_ghost_recall_smali(text: str) -> tuple[str, int]:
+    """Intercept RecallMessageUpdater (LX/0owE;->LIZJ) after server_message_id & recall_uid decode.
+
+    Passing (this, serverMsgId, recallUid, messageBody) lets HerTokGhost look up the real original
+    message text from TikTok's IM DAO before suppressing the recall with LX/0otl(null).
+    """
     return _inject_early_return_guard(
         text,
         sig_suffixes=(
-            "LIZ(Lcom/bytedance/im/core/proto/MessageBody;)LX/0owP;",
-            "LIZIZ(Lcom/bytedance/im/core/proto/MessageBody;Lcom/bytedance/im/core/proto/status_message/StatusMessage;I)LX/0owP;",
+            "LIZJ(Ljava/lang/String;Ljava/lang/String;Lcom/bytedance/im/core/proto/MessageBody;I)LX/0owP;",
         ),
         check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldKeepRecalled()Z",
         return_insns=[
-            f"    invoke-static {{p1}}, {HERTOK_HOOKS_DESC}->recordRecallSuppressed(Ljava/lang/Object;)V",
+            (
+                f"    invoke-static/range {{p0 .. p3}}, {HERTOK_HOOKS_DESC}->recordRecallSuppressed("
+                "Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)V"
+            ),
+            "    const/4 v1, 0x0",
             "    new-instance v0, LX/0otl;",
-            "    invoke-direct {v0}, LX/0otl;-><init>()V",
+            "    invoke-direct {v0, v1}, LX/0otl;-><init>(Ljava/lang/Integer;)V",
             "    return-object v0",
         ],
         label_prefix="ht_recall_allow",
         marker="->shouldKeepRecalled(",
-        max_regs=15,
+        max_regs=24,
     )
 
 

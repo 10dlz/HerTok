@@ -1,0 +1,27 @@
+{
+  "htui": 1,
+  "id": "hertok.style.aero_glass",
+  "name": "Aero Frost",
+  "author": "HerTok Studio",
+  "description": "Мягкое iOS 26 стекло с усиленным краевым преломлением и плавным откликом.",
+  "base": "glass",
+  "corners": {
+    "card": 22,
+    "inner": 8,
+    "sheet": 28,
+    "dock": -1
+  },
+  "gap": 2,
+  "optics": {
+    "blur": 2.1,
+    "tint": 0.30,
+    "refraction": 1.25,
+    "rim": 0.72
+  },
+  "motion": {
+    "duration": 260,
+    "bounce": 1.1,
+    "press": 1.02
+  },
+  "neutral": false
+}

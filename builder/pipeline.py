@@ -218,6 +218,16 @@ def build_hertok_apk(
                     compress_type=zipfile.ZIP_DEFLATED,
                 )
             )
+    icons_assets_dir = paths.root_dir / "assets" / "hertok_icons"
+    if icons_assets_dir.is_dir():
+        for icon_asset in sorted(icons_assets_dir.glob("*.png")):
+            additions.append(
+                ApkEntrySpec(
+                    name=f"assets/hertok_icons/{icon_asset.name}",
+                    data=icon_asset.read_bytes(),
+                    compress_type=zipfile.ZIP_DEFLATED,
+                )
+            )
 
     work_dir = Path(tempfile.mkdtemp(prefix="hertok_apk_"))
     try:

@@ -341,7 +341,7 @@ public final class HerTokConfig {
     private static volatile String sStreakLastRunYmd = "";
 
     private static volatile boolean sNewProfile = true;
-    private static volatile boolean sProfileBanner = true;
+    private static volatile boolean sProfileBanner = false;
     private static volatile boolean sVoiceComments = true;
     private static volatile boolean sCommentPhotos = true;
     private static volatile boolean sCommentRepost = true;
@@ -352,8 +352,12 @@ public final class HerTokConfig {
 
     private static volatile boolean sNavCapsule = true;
     private static volatile boolean sNavGlass = true;
-    private static volatile boolean sLiveGlass = false;
+    private static volatile boolean sLiveGlass = true;
     private static volatile boolean sTotalGlass = false;
+    private static volatile String sAppIconVariant = "classic";
+    private static volatile String sActiveStylePack = "";
+    private static volatile String sPluginCatalogUrl = "";
+    private static volatile boolean sSafeLoginMode = true;
     private static volatile int sGlassAlpha = 68;
     private static volatile int sGlassRadius = 22;
     private static volatile int sDockHeight = 56;
@@ -565,7 +569,7 @@ public final class HerTokConfig {
         sStreakLastRunYmd = nonNull(p.getString(KEY_STREAK_LAST_RUN_YMD, ""));
 
         sNewProfile = p.getBoolean(KEY_NEW_PROFILE, true);
-        sProfileBanner = p.getBoolean(KEY_PROFILE_BANNER, true);
+        sProfileBanner = p.getBoolean(KEY_PROFILE_BANNER, false);
         sVoiceComments = p.getBoolean(KEY_VOICE_COMMENTS, true);
         sCommentPhotos = p.getBoolean(KEY_COMMENT_PHOTOS, true);
         sCommentRepost = p.getBoolean(KEY_COMMENT_REPOST, true);
@@ -576,8 +580,13 @@ public final class HerTokConfig {
 
         sNavCapsule = p.getBoolean(KEY_NAV_CAPSULE, true);
         sNavGlass = p.getBoolean(KEY_NAV_GLASS, true);
-        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, false);
+        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, true);
         sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, false);
+        sAppIconVariant = nonNull(p.getString(KEY_APP_ICON_VARIANT, "classic"));
+        if (sAppIconVariant.isEmpty()) sAppIconVariant = "classic";
+        sActiveStylePack = nonNull(p.getString(KEY_ACTIVE_STYLE_PACK, ""));
+        sPluginCatalogUrl = nonNull(p.getString(KEY_PLUGIN_CATALOG_URL, ""));
+        sSafeLoginMode = p.getBoolean(KEY_SAFE_LOGIN_MODE, true);
         sGlassAlpha = Math.max(20, Math.min(95, p.getInt(KEY_GLASS_ALPHA, 68)));
         sGlassRadius = Math.max(8, Math.min(34, p.getInt(KEY_GLASS_RADIUS, 22)));
         sDockHeight = Math.max(44, Math.min(68, p.getInt(KEY_DOCK_HEIGHT, 56)));
@@ -892,6 +901,7 @@ public final class HerTokConfig {
         else if (KEY_HAPTIC_ENGINE.equals(key)) sHapticEngine = value;
         else if (KEY_WEAK_PHONE.equals(key)) sWeakPhone = value;
         else if (KEY_GOOGLE_AUTH_FALLBACK.equals(key)) sGoogleAuthFallback = value;
+        else if (KEY_SAFE_LOGIN_MODE.equals(key)) sSafeLoginMode = value;
         else if (KEY_REGION_ENABLED.equals(key)) sRegionEnabled = value;
         else if (KEY_BADGES_ENABLED.equals(key)) sBadgesEnabled = value;
         else if (KEY_TOUCH_ZONES.equals(key)) sTouchZones = value;
@@ -976,6 +986,9 @@ public final class HerTokConfig {
         else if (KEY_TONAL_CONTRAST.equals(key)) sTonalContrast = safe.isEmpty() ? "standard" : safe;
         else if (KEY_PRESET_SLOTS.equals(key)) sPresetSlotsJson = safe.isEmpty() ? "{}" : safe;
         else if (KEY_UI_STYLE.equals(key)) sUiStyle = normalizeUiStyle(safe);
+        else if (KEY_APP_ICON_VARIANT.equals(key)) sAppIconVariant = safe.isEmpty() ? "classic" : safe;
+        else if (KEY_ACTIVE_STYLE_PACK.equals(key)) sActiveStylePack = safe;
+        else if (KEY_PLUGIN_CATALOG_URL.equals(key)) sPluginCatalogUrl = safe;
         else if (KEY_DL_NAME_TEMPLATE.equals(key)) sDlNameTemplate = safe.isEmpty() ? "author_id" : safe;
         else if (KEY_DOCK_ORDER.equals(key)) sDockOrder = safe.isEmpty() ? "home,friends,create,inbox,profile" : safe;
         else if (KEY_HIDDEN_VIEWS.equals(key)) sHiddenViewsJson = safe.isEmpty() ? "[]" : safe;
@@ -1145,28 +1158,37 @@ public final class HerTokConfig {
         String style = normalizeUiStyle(rawStyle);
         String dockMode;
         boolean glass;
+        boolean liveGlass;
         if ("ios_glass".equals(style)) {
             dockMode = "ios_split";
             glass = true;
+            liveGlass = true;
         } else if ("minimal".equals(style)) {
             dockMode = "minimal";
             glass = false;
+            liveGlass = false;
         } else {
             dockMode = "md3";
             glass = false;
+            liveGlass = false;
         }
         sUiStyle = style;
         sDesignMode = dockMode;
         sNavGlass = glass;
+        sLiveGlass = liveGlass;
         sNavCapsule = true;
+        sActiveStylePack = "";
         if (sPrefs != null) {
             sPrefs.edit()
                     .putString(KEY_UI_STYLE, style)
                     .putString(KEY_DESIGN_MODE, dockMode)
                     .putBoolean(KEY_NAV_GLASS, glass)
+                    .putBoolean(KEY_LIVE_GLASS, liveGlass)
                     .putBoolean(KEY_NAV_CAPSULE, true)
+                    .putString(KEY_ACTIVE_STYLE_PACK, "")
                     .apply();
         }
+        HerNavStyler.refreshActive();
         notifyListeners();
     }
 
@@ -1281,6 +1303,10 @@ public final class HerTokConfig {
     public static String getAvatarShape() { ensureInit(); return sAvatarShape; }
     public static int getDockIconSizeDp() { ensureInit(); return sDockIconSize; }
     public static final String KEY_UNLOCK_CALLS_GROUPS = "unlock_calls_groups";
+    public static final String KEY_APP_ICON_VARIANT = "ui_app_icon_variant";
+    public static final String KEY_ACTIVE_STYLE_PACK = "ui_active_style_pack";
+    public static final String KEY_PLUGIN_CATALOG_URL = "plugins_catalog_url";
+    public static final String KEY_SAFE_LOGIN_MODE = "auth_safe_login_mode";
 
     public static boolean isUnlockCallsAndGroups() {
         ensureInit();
@@ -1691,5 +1717,121 @@ public final class HerTokConfig {
             ed.apply();
             notifyListeners();
         }
+    }
+
+    // ---- HerTok v3.0.0 Plugin, Icon, Safe Login & Stock Reset helpers ----
+
+    public static String getCurrentUid() {
+        return getCurUid();
+    }
+
+    public static boolean isLiquidGlassActive() {
+        ensureInit();
+        return "ios_glass".equalsIgnoreCase(sUiStyle)
+                || "ios_glass".equalsIgnoreCase(sDesignMode)
+                || "ios_split".equalsIgnoreCase(sDesignMode)
+                || "glass".equalsIgnoreCase(sDesignMode);
+    }
+
+    public static String getAppIconVariant() {
+        ensureInit();
+        return sAppIconVariant;
+    }
+
+    public static void setAppIconVariant(String id) {
+        setString(KEY_APP_ICON_VARIANT, (id == null || id.isEmpty()) ? "classic" : id);
+    }
+
+    public static String getActiveStylePackId() {
+        ensureInit();
+        return sActiveStylePack;
+    }
+
+    public static void setActiveStylePackId(String id) {
+        setString(KEY_ACTIVE_STYLE_PACK, id == null ? "" : id);
+    }
+
+    public static String getPluginCatalogUrl() {
+        ensureInit();
+        return sPluginCatalogUrl;
+    }
+
+    public static void setPluginCatalogUrl(String url) {
+        setString(KEY_PLUGIN_CATALOG_URL, url == null ? "" : url.trim());
+    }
+
+    public static boolean isSafeLoginMode() {
+        ensureInit();
+        return sSafeLoginMode;
+    }
+
+    public static void setUiStyle(String style) {
+        String norm = "glass".equalsIgnoreCase(style) ? "ios_glass"
+                : ("material".equalsIgnoreCase(style) ? "material_you" : style);
+        setString(KEY_UI_STYLE, norm);
+    }
+
+    public static void setDesignMode(String mode) {
+        String norm = "glass".equalsIgnoreCase(mode) ? "ios_glass"
+                : ("material".equalsIgnoreCase(mode) ? "md3" : mode);
+        setString(KEY_DESIGN_MODE, norm);
+    }
+
+    public static void setGlassAlpha(int pct) {
+        setInt(KEY_GLASS_ALPHA, Math.max(20, Math.min(95, pct)));
+    }
+
+    public static void setGlassRadiusDp(int dp) {
+        setInt(KEY_GLASS_RADIUS, Math.max(8, Math.min(34, dp)));
+    }
+
+    /**
+     * Resets visual customization, dock, accents, filters, and active plugins back to
+     * stock TikTok defaults while automatically backing up the user's setup into Preset Slot #1.
+     */
+    public static void resetToStockTikTok() {
+        ensureInit();
+        try {
+            savePresetSlot(1, "Бэкап до сброса");
+        } catch (Throwable ignored) {
+        }
+        setBoolean(KEY_NAV_CAPSULE, false);
+        setBoolean(KEY_NAV_GLASS, false);
+        setBoolean(KEY_LIVE_GLASS, false);
+        setBoolean(KEY_TOTAL_GLASS, false);
+        setBoolean(KEY_ACCENT_ENABLED, false);
+        setBoolean(KEY_SYS_BARS, false);
+        setBoolean(KEY_AD_BLOCK, false);
+        setBoolean(KEY_HIDE_LIVE, false);
+        setBoolean(KEY_HIDE_PHOTOS, false);
+        setBoolean(KEY_HIDE_STORIES, false);
+        setBoolean(KEY_HIDE_REPOSTS, false);
+        setBoolean(KEY_ZEN_FEED, false);
+        setBoolean(KEY_SHOW_DATES, false);
+        setBoolean(KEY_HIDE_DIGG, false);
+        setBoolean(KEY_HIDE_COMMENT_BTN, false);
+        setBoolean(KEY_HIDE_FAV_BTN, false);
+        setBoolean(KEY_HIDE_SHARE_BTN, false);
+        setBoolean(KEY_FLOATING_TOOL, false);
+        setBoolean(KEY_WAVY_SEEK, false);
+        setBoolean(KEY_ALWAYS_SEEKBAR, false);
+        setBoolean(KEY_AMBIENT_GLOW, false);
+        setBoolean(KEY_BURN_EYE, false);
+        setBoolean(KEY_CATS_ENABLED, false);
+        setBoolean(KEY_PROFILE_BANNER, false);
+        setBoolean(KEY_GHOST_READ, false);
+        setBoolean(KEY_GHOST_TYPING, false);
+        setBoolean(KEY_GHOST_PROFILE, false);
+        setBoolean(KEY_GHOST_STORY, false);
+        setBoolean(KEY_KEEP_RECALLED, false);
+        setString(KEY_AVATAR_SHAPE, "circle");
+        setString(KEY_PROF_FRAME, "none");
+        setString(KEY_ACTIVE_STYLE_PACK, "");
+        setString(KEY_HIDDEN_VIEWS, "[]");
+        try {
+            xyz.dlz10.hertok.plugins.HerPluginManager.disableAllForStockReset();
+        } catch (Throwable ignored) {
+        }
+        HerNavStyler.refreshActive();
     }
 }

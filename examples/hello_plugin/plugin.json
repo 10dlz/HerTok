@@ -1,0 +1,12 @@
+{
+  "id": "hertok.example.hello",
+  "name": "Hello HerTok",
+  "name_ru": "Привет, HerTok",
+  "version": "1.0.0",
+  "author": "HerTok SDK",
+  "category": "utility",
+  "description": "Sample compiled .htp plugin demonstrating HerModule lifecycle, settings, and quick actions.",
+  "description_ru": "Пример скомпилированного .htp плагина: логи запуска, свои настройки и быстрое действие.",
+  "entry": "xyz.dlz10.example.HelloPlugin",
+  "min_api": 1
+}
