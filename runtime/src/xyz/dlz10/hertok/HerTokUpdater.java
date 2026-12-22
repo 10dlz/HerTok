@@ -55,7 +55,7 @@ import org.json.JSONObject;
  * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "3.1.1";
+    public static final String CURRENT_VERSION = "3.1.2";
     private static final String PREFS_OTA = "hertok_ota_prefs";
     private static final String KEY_LAST_CHECK_MS = "last_auto_check_ms";
     private static final String KEY_SKIPPED_VER = "skipped_version";

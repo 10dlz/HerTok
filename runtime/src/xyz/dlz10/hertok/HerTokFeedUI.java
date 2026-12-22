@@ -58,6 +58,7 @@ public final class HerTokFeedUI {
     private static final int TAG_HER_OWNS_SLOT = 0x48544F53;
     private static final int TAG_DATE_SYNCING = 0x48544459;
     private static final int TAG_AUTHOR_BIND_SEQ = 0x48544142;
+    private static final int TAG_SCOPE_HOLDER = 0x48545348;
     private static final long MIN_VALID_EPOCH_SEC = 1_380_000_000L;
 
     private static volatile int sIdsResolvedForHash = 0;
@@ -209,13 +210,11 @@ public final class HerTokFeedUI {
         Long latestSeq = HOLDER_BIND_SEQ.get(holder);
         if (latestSeq != null && latestSeq != seq) return;
         if (holderView == null) return;
-        if (!fromAuthorAssem && !holderView.isAttachedToWindow()) return;
         ensureFeedIds(holderView.getContext());
 
         View scope = locateFeedCellRoot(holderView);
         if (scope == null) scope = holderView;
         if (meta == null) {
-            // Only the author assem or a null-aid clear should clear stale recycled dates
             if (fromAuthorAssem) {
                 scope.setTag(TAG_AUTHOR_BIND_SEQ, null);
                 clearScopeDate(scope, holderView, directSlot);
@@ -228,16 +227,53 @@ public final class HerTokFeedUI {
             Object aSeqObj = scope.getTag(TAG_AUTHOR_BIND_SEQ);
             Object curTag = scope.getTag(TAG_DATE_BINDER);
             if (aSeqObj instanceof Long && (Long) aSeqObj > seq
-                    && curTag instanceof PostMeta
-                    && !meta.aid.equals(((PostMeta) curTag).aid)) {
-                return;
+                    && curTag instanceof PostMeta) {
+                Object livePost = extractAweme(null, holder);
+                String liveAid = livePost != null ? safeStr(callZero(livePost, "getAid")) : "";
+                if (liveAid.isEmpty() || liveAid.equals(((PostMeta) curTag).aid)) {
+                    if (!meta.aid.equals(((PostMeta) curTag).aid)) {
+                        return;
+                    }
+                }
             }
         }
 
         scope.setTag(TAG_DATE_BINDER, meta);
+        scope.setTag(TAG_SCOPE_HOLDER, new WeakReference<>(holder));
         bindAuthorBadgeInCell(scope, holderView, meta);
         ensureScopeLayoutHook(scope);
-        syncDateVisuals(scope, holderView, directSlot, meta, fromAuthorAssem);
+        syncDateVisuals(scope, holderView, directSlot, meta, fromAuthorAssem && holderView.isAttachedToWindow());
+    }
+
+    private static PostMeta resolveVerifiedMeta(View view, PostMeta fallback) {
+        if (view == null) return fallback;
+        Object hRef = view.getTag(TAG_SCOPE_HOLDER);
+        if (!(hRef instanceof WeakReference<?>)) {
+            View root = locateFeedCellRoot(view);
+            if (root != null) hRef = root.getTag(TAG_SCOPE_HOLDER);
+        }
+        if (hRef instanceof WeakReference<?>) {
+            Object holder = ((WeakReference<?>) hRef).get();
+            if (holder != null) {
+                Object livePost = extractAweme(null, holder);
+                if (livePost != null) {
+                    String liveAid = safeStr(callZero(livePost, "getAid"));
+                    if (!liveAid.isEmpty()) {
+                        if (fallback != null && liveAid.equals(fallback.aid)) {
+                            return fallback;
+                        }
+                        PostMeta fresh = buildAndCacheMeta(livePost);
+                        if (fresh != null) {
+                            View scope = locateFeedCellRoot(view);
+                            if (scope != null) scope.setTag(TAG_DATE_BINDER, fresh);
+                            if (view instanceof TextView) view.setTag(TAG_DATE_BINDER, fresh);
+                            return fresh;
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static void ensureScopeLayoutHook(View scope) {
@@ -245,8 +281,10 @@ public final class HerTokFeedUI {
         scope.setTag(TAG_LAYOUT_HOOKED, Boolean.TRUE);
         scope.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             Object tag = v.getTag(TAG_DATE_BINDER);
-            if (tag instanceof PostMeta) {
-                syncDateVisuals(v, v, null, (PostMeta) tag, false);
+            if (!(tag instanceof PostMeta)) return;
+            PostMeta verified = resolveVerifiedMeta(v, (PostMeta) tag);
+            if (verified != null) {
+                syncDateVisuals(v, v, null, verified, false);
             }
         });
     }
@@ -254,6 +292,7 @@ public final class HerTokFeedUI {
     private static void clearScopeDate(View scope, View holderView, TextView directSlot) {
         if (scope != null) {
             scope.setTag(TAG_DATE_BINDER, null);
+            scope.setTag(TAG_SCOPE_HOLDER, null);
             nextFallbackGen(scope);
             removeFallbackPillsEverywhere(scope, holderView);
         }
@@ -264,6 +303,7 @@ public final class HerTokFeedUI {
         TextView slot = directSlot != null ? directSlot : locateNativeDateTextView(scope);
         if (slot != null) {
             slot.setTag(TAG_DATE_BINDER, null);
+            slot.setTag(TAG_SCOPE_HOLDER, null);
             if (Boolean.TRUE.equals(slot.getTag(TAG_HER_OWNS_SLOT))) {
                 slot.setTag(TAG_HER_OWNS_SLOT, null);
                 slot.setText("");
@@ -357,9 +397,14 @@ public final class HerTokFeedUI {
             }
             String wantText = meta.displayLabel(dotVisible);
             nativeSlot.setTag(TAG_DATE_BINDER, meta);
+            Object scopeHolder = scope.getTag(TAG_SCOPE_HOLDER);
+            if (scopeHolder != null) nativeSlot.setTag(TAG_SCOPE_HOLDER, scopeHolder);
             nativeSlot.setTag(TAG_HER_OWNS_SLOT, Boolean.TRUE);
             applyDateSlotStyle(nativeSlot, wantText);
-            nativeSlot.setOnClickListener(v -> showPostDetailsDialog(v.getContext(), meta));
+            nativeSlot.setOnClickListener(v -> {
+                PostMeta cur = resolveVerifiedMeta(v, meta);
+                showPostDetailsDialog(v.getContext(), cur != null ? cur : meta);
+            });
             ensureDateSlotGuard(nativeSlot);
             removeFallbackPillsEverywhere(scope, holderView);
         } else if (!commentsShown && scheduleFallback) {
@@ -471,15 +516,15 @@ public final class HerTokFeedUI {
                     nativeSlot.post(() -> {
                         if (!nativeSlot.isAttachedToWindow()) return;
                         Object curTag = nativeSlot.getTag(TAG_DATE_BINDER);
-                        if (curTag instanceof PostMeta && ((PostMeta) curTag).aid.equals(bound.aid)
-                                && HerTokConfig.isShowDates() && !isCommentSheetVisible(nativeSlot.getRootView())) {
-                            View cellRoot = locateFeedCellRoot(nativeSlot);
-                            View dotView = sIdAuthorDot > 0 ? findDownward(cellRoot, nativeSlot, sIdAuthorDot) : null;
-                            boolean dotVis = dotView != null && dotView.getVisibility() == View.VISIBLE;
-                            PostMeta cm = (PostMeta) curTag;
-                            applyDateSlotStyle(nativeSlot, cm.displayLabel(dotVis));
-                            nativeSlot.setOnClickListener(click -> showPostDetailsDialog(click.getContext(), cm));
-                        }
+                        if (!(curTag instanceof PostMeta)) return;
+                        if (!HerTokConfig.isShowDates() || isCommentSheetVisible(nativeSlot.getRootView())) return;
+                        PostMeta verified = resolveVerifiedMeta(nativeSlot, (PostMeta) curTag);
+                        if (verified == null) return;
+                        View cellRoot = locateFeedCellRoot(nativeSlot);
+                        View dotView = sIdAuthorDot > 0 ? findDownward(cellRoot, nativeSlot, sIdAuthorDot) : null;
+                        boolean dotVis = dotView != null && dotView.getVisibility() == View.VISIBLE;
+                        applyDateSlotStyle(nativeSlot, verified.displayLabel(dotVis));
+                        nativeSlot.setOnClickListener(click -> showPostDetailsDialog(click.getContext(), verified));
                     });
                 }
             }
@@ -500,17 +545,16 @@ public final class HerTokFeedUI {
                     || labelMismatch) {
                 tv.post(() -> {
                     if (!tv.isAttachedToWindow()) return;
-                    if (HerTokConfig.isShowDates() && !isCommentSheetVisible(tv.getRootView())) {
-                        Object curTag = tv.getTag(TAG_DATE_BINDER);
-                        if (curTag instanceof PostMeta && ((PostMeta) curTag).aid.equals(bound.aid)) {
-                            View cellRoot = locateFeedCellRoot(tv);
-                            View dotView = sIdAuthorDot > 0 ? findDownward(cellRoot, tv, sIdAuthorDot) : null;
-                            boolean dotVis = dotView != null && dotView.getVisibility() == View.VISIBLE;
-                            PostMeta cm = (PostMeta) curTag;
-                            applyDateSlotStyle(tv, cm.displayLabel(dotVis));
-                            tv.setOnClickListener(click -> showPostDetailsDialog(click.getContext(), cm));
-                        }
-                    }
+                    if (!HerTokConfig.isShowDates() || isCommentSheetVisible(tv.getRootView())) return;
+                    Object curTag = tv.getTag(TAG_DATE_BINDER);
+                    if (!(curTag instanceof PostMeta)) return;
+                    PostMeta verified = resolveVerifiedMeta(tv, (PostMeta) curTag);
+                    if (verified == null) return;
+                    View cellRoot = locateFeedCellRoot(tv);
+                    View dotView = sIdAuthorDot > 0 ? findDownward(cellRoot, tv, sIdAuthorDot) : null;
+                    boolean dotVis = dotView != null && dotView.getVisibility() == View.VISIBLE;
+                    applyDateSlotStyle(tv, verified.displayLabel(dotVis));
+                    tv.setOnClickListener(click -> showPostDetailsDialog(click.getContext(), verified));
                 });
             }
         });
@@ -519,10 +563,10 @@ public final class HerTokFeedUI {
     private static boolean isPagerOrListBoundary(View v) {
         if (v == null) return true;
         if (v.getId() == android.R.id.content) return true;
-        String pName = v.getClass().getName();
-        return pName.contains("ViewPager")
-                || pName.contains("RecyclerView")
-                || pName.contains("SwipeRefreshLayout")
+        String pName = v.getClass().getName().toLowerCase(Locale.ROOT);
+        return pName.contains("viewpager")
+                || pName.contains("recyclerview")
+                || pName.contains("swiperefreshlayout")
                 || v instanceof android.widget.AdapterView;
     }
 
@@ -530,8 +574,10 @@ public final class HerTokFeedUI {
         if (v == null) return null;
         View cur = v;
         View firstWithPostTime = (sIdPostTime > 0 && v.findViewById(sIdPostTime) != null) ? v : null;
-        int minW = Math.round(v.getResources().getDisplayMetrics().widthPixels * 0.70f);
-        int minH = Math.round(v.getResources().getDisplayMetrics().heightPixels * 0.30f);
+        int screenW = v.getResources().getDisplayMetrics().widthPixels;
+        int screenH = v.getResources().getDisplayMetrics().heightPixels;
+        int minW = Math.round(screenW * 0.70f);
+        int minH = Math.round(screenH * 0.30f);
         boolean hitBoundary = false;
         for (int step = 0; cur != null && step < 12; step++) {
             String curName = cur.getClass().getName();
@@ -542,7 +588,9 @@ public final class HerTokFeedUI {
             Object parentObj = cur.getParent();
             if (!(parentObj instanceof View)) break;
             View parent = (View) parentObj;
-            if (isPagerOrListBoundary(parent)) {
+            if (isPagerOrListBoundary(parent)
+                    || parent.getWidth() > Math.round(screenW * 1.25f)
+                    || parent.getHeight() > Math.round(screenH * 1.25f)) {
                 hitBoundary = true;
                 break;
             }
@@ -733,11 +781,19 @@ public final class HerTokFeedUI {
         if (fieldSec >= MIN_VALID_EPOCH_SEC && fieldSec <= maxValid) {
             return fieldSec;
         }
+        long snakeSec = normalizeEpochSec(safeNum(readField(post, "create_time")));
+        if (snakeSec >= MIN_VALID_EPOCH_SEC && snakeSec <= maxValid) {
+            return snakeSec;
+        }
         Object fwd = callZero(post, "getForwardItem");
         if (fwd != null) {
             long fwdSec = normalizeEpochSec(safeNum(callZero(fwd, "getCreateTime")));
             if (fwdSec >= MIN_VALID_EPOCH_SEC && fwdSec <= maxValid) {
                 return fwdSec;
+            }
+            long fwdFieldSec = normalizeEpochSec(safeNum(readField(fwd, "createTime")));
+            if (fwdFieldSec >= MIN_VALID_EPOCH_SEC && fwdFieldSec <= maxValid) {
+                return fwdFieldSec;
             }
         }
         return parseSnowflakeEpochSec(aid, maxValid);

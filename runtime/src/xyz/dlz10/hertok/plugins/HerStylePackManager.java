@@ -255,7 +255,7 @@ public final class HerStylePackManager {
                 "custom." + HerPluginManifest.sanitizeId(styleName),
                 styleName,
                 "HerTok User",
-                "Экспорт текущего оформления HerTok v3.1.1",
+                "Экспорт текущего оформления HerTok v3.1.2",
                 isGlass ? "glass" : ("minimal".equalsIgnoreCase(base) ? "minimal" : "material"),
                 HerTokConfig.getGlassRadiusDp(),
                 isGlass ? 8 : 6,
