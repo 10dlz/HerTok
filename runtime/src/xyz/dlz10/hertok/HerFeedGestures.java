@@ -2389,6 +2389,7 @@ public final class HerFeedGestures {
                     }
                 } else if (actMask == MotionEvent.ACTION_UP || actMask == MotionEvent.ACTION_CANCEL) {
                     lastTouchY = -1f;
+                    HerSeekBar.scheduleSettleClearance(act);
                 }
             }
             if (handleEdgeTouch(act, event)) return true;

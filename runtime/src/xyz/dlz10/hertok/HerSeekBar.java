@@ -38,6 +38,9 @@ public final class HerSeekBar {
     private static final int TAG_FEED_ORIG_PAD_BOT = 0x7F108853;
     private static final int TAG_SEEK_CHILD_HOOKED = 0x7F108854;
     private static final int TAG_CLEARANCE_HOOKED = 0x7F108855;
+    private static final int TAG_CLEARANCE_TARGET_TY = 0x7F108856;
+    private static final android.view.animation.DecelerateInterpolator CLEARANCE_INTERP =
+            new android.view.animation.DecelerateInterpolator(1.6f);
 
     private static volatile boolean sFriendsHasVideo = false;
     private static volatile int sFriendsTickCount = 0;
@@ -100,7 +103,7 @@ public final class HerSeekBar {
         Activity checkAct = HerTokProvider.getTopActivity();
         if (HerNavStyler.isFriendsTabActive(checkAct) && !sFriendsHasVideo) return;
         long now = SystemClock.uptimeMillis();
-        if (now - sLastEnsureMs < 900L) return;
+        if (now - sLastEnsureMs < 260L) return;
         sLastEnsureMs = now;
         try {
             Class<?> pcCls = playerController.getClass();
@@ -268,14 +271,21 @@ public final class HerSeekBar {
             int[] cLoc = new int[2];
             cellRoot.getLocationOnScreen(cLoc);
             float natCellTop = cLoc[1] - cellRoot.getTranslationY();
-            if (natCellTop < -Math.round(120f * dp) || natCellTop > Math.round(screenH * 0.45f)) {
+            if (natCellTop < -Math.round(220f * dp) || natCellTop > Math.round(screenH * 0.72f)) {
                 resetFeedClearanceRecursive((ViewGroup) cellRoot, 0);
                 return;
             }
 
             int dockTop = HerNavStyler.getActiveDockTopFromBottomPx(act);
             View decor = act.getWindow() != null ? act.getWindow().getDecorView() : act.findViewById(android.R.id.content);
-            int[] floors = computeClearanceFloors(act, decor, dockTop, false, dp);
+            boolean seekVisible = false;
+            if (sIdVideoSeekBar > 0 && decor != null) {
+                View sc = decor.findViewById(sIdVideoSeekBar);
+                if (sc != null && sc.getVisibility() == View.VISIBLE && sc.getHeight() > 0 && sc.getAlpha() > 0.05f) {
+                    seekVisible = true;
+                }
+            }
+            int[] floors = computeClearanceFloors(act, decor, dockTop, seekVisible, dp);
             applyFeedClearanceRecursive((ViewGroup) cellRoot, 0, floors[0], floors[1], floors[2], floors[3], false, dp);
         } catch (Throwable ignored) {
         }
@@ -290,6 +300,8 @@ public final class HerSeekBar {
                     || (sIdTopWidgetContainer > 0 && id == sIdTopWidgetContainer)
                     || (sIdLkj > 0 && id == sIdLkj)
                     || (sIdF4n > 0 && id == sIdF4n)) {
+                ch.animate().cancel();
+                ch.setTag(TAG_CLEARANCE_TARGET_TY, 0f);
                 if (Math.abs(ch.getTranslationY()) > 0.5f) {
                     ch.setTranslationY(0f);
                 }
@@ -427,15 +439,15 @@ public final class HerSeekBar {
                 vg.getLocationOnScreen(vLoc);
                 float vNatTop = vLoc[1] - vg.getTranslationY();
                 int screenH = vg.getResources().getDisplayMetrics().heightPixels;
-                if (vNatTop < -Math.round(120f * dp) || vNatTop > Math.round(screenH * 0.45f)) {
+                if (vNatTop < -Math.round(220f * dp) || vNatTop > Math.round(screenH * 0.72f)) {
                     resetFeedClearanceRecursive(vg, 0);
                     return;
                 }
             }
         }
 
-        float maxValidNatBot = dockTopScreenY + Math.round(115f * dp);
-        float maxLiftPx = Math.round(54f * dp);
+        float maxValidNatBot = dockTopScreenY + Math.round(190f * dp);
+        float maxLiftPx = Math.round(112f * dp);
 
         int siblingLkjTopFinalY = 0;
         if (dockTopScreenY > 0 && sIdLkj > 0) {
@@ -468,7 +480,7 @@ public final class HerSeekBar {
                         targetTy = -Math.min(maxLiftPx, Math.max(0f, natBot - seekFloorY));
                     }
                 }
-                if (Math.abs(ch.getTranslationY() - targetTy) > 0.5f) ch.setTranslationY(targetTy);
+                applySmoothTranslationY(ch, targetTy, dp);
                 float targetA = muteLkq ? 0f : 1f;
                 if (Math.abs(ch.getAlpha() - targetA) > 0.02f) ch.setAlpha(targetA);
                 if (targetTy < -0.5f && ch.getElevation() < 15f * dp) ch.setElevation(15f * dp);
@@ -495,13 +507,54 @@ public final class HerSeekBar {
                         }
                     }
                 }
-                if (Math.abs(ch.getTranslationY() - targetTy) > 0.5f) ch.setTranslationY(targetTy);
+                applySmoothTranslationY(ch, targetTy, dp);
                 ensureClearanceLayoutHook(ch);
             }
             if (ch instanceof ViewGroup) {
                 applyFeedClearanceRecursive((ViewGroup) ch, depth + 1, dockTopScreenY, seekFloorY, lkjFloorY, topFloorY, muteLkq, dp);
             }
         }
+    }
+
+    private static void applySmoothTranslationY(View v, float targetTy, float dp) {
+        Object prevTag = v.getTag(TAG_CLEARANCE_TARGET_TY);
+        float curTy = v.getTranslationY();
+        if (prevTag instanceof Float && Math.abs(((Float) prevTag) - targetTy) < 1.0f) {
+            // Same target already set or animating; only snap if an external layout reset drifted it badly
+            if (Math.abs(curTy - targetTy) > 1.5f) {
+                v.setTag(TAG_CLEARANCE_TARGET_TY, targetTy);
+                v.animate().cancel();
+                v.animate().translationY(targetTy).setDuration(155L).setInterpolator(CLEARANCE_INTERP).start();
+            }
+            return;
+        }
+        v.setTag(TAG_CLEARANCE_TARGET_TY, targetTy);
+        float delta = Math.abs(curTy - targetTy);
+        if (delta <= 0.75f) return;
+        if (prevTag == null || delta <= 3f * dp) {
+            v.animate().cancel();
+            v.setTranslationY(targetTy);
+        } else {
+            v.animate().cancel();
+            v.animate().translationY(targetTy).setDuration(165L).setInterpolator(CLEARANCE_INTERP).start();
+        }
+    }
+
+    public static void scheduleSettleClearance(Activity act) {
+        if (act == null || act.isFinishing() || HerGlassEngine.isInLiveRoom()) return;
+        final java.lang.ref.WeakReference<Activity> ref = new java.lang.ref.WeakReference<>(act);
+        MAIN.post(() -> {
+            Activity a = ref.get();
+            if (a != null && !a.isFinishing()) syncSeekAndFeedClearance(a, false);
+        });
+        MAIN.postDelayed(() -> {
+            Activity a = ref.get();
+            if (a != null && !a.isFinishing()) syncSeekAndFeedClearance(a, false);
+        }, 140L);
+        MAIN.postDelayed(() -> {
+            Activity a = ref.get();
+            if (a != null && !a.isFinishing()) syncSeekAndFeedClearance(a, false);
+        }, 320L);
     }
 
     private static boolean hasAncestorId(View v, int targetId) {

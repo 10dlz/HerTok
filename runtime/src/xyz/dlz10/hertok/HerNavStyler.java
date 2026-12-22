@@ -1568,8 +1568,8 @@ public final class HerNavStyler {
                     ? Math.min(mainPillRect.height() * 0.5f, 16 * d)
                     : (isMd3 ? Math.min(mainPillRect.height() * 0.5f, 24 * d)
                             : Math.max(customRad, mainPillRect.height() * 0.48f));
-            float scrollFluid = isLiquidGlass ? HerGlassEngine.getScrollFluidEnergy() : 0f;
-            float scrollDir = isLiquidGlass ? HerGlassEngine.getScrollDirection() : 0f;
+            float scrollFluid = 0f;
+            float scrollDir = 0f;
 
             // Step indicator physics: calm static interpolation for Material You, fluid spring for iOS 26 Liquid Glass
             int activeIdx = -1;
@@ -1590,7 +1590,7 @@ public final class HerNavStyler {
             float dt = lastFrameMs == 0L ? 0.016f : clamp((now - lastFrameMs) / 1000f, 0.004f, 0.032f);
             lastFrameMs = now;
 
-            boolean animating = scrollFluid > 0.015f;
+            boolean animating = false;
             if (dropletTargetX >= 0f) {
                 float disp = dropletTargetX - dropletX;
                 if (isMd3 || isMinimal) {
@@ -1629,10 +1629,10 @@ public final class HerNavStyler {
             final HerTokTheme th = HerTokTheme.resolve(getContext());
             final boolean glassActiveHere = isLiquidGlass && HerTokConfig.isGlassEnabledForTab(activeKind);
             final boolean activeDropletOn = HerTokConfig.isGlassActiveDropletEnabled();
-            final float speedStretch = (isLiquidGlass && activeDropletOn)
-                    ? clamp(Math.abs(dropletVel) * 0.00028f + scrollFluid * 0.07f, 0f, 0.24f) : 0f;
+            final float speedStretch = (isLiquidGlass && activeDropletOn && (fingerDown || Math.abs(dropletVel) > 6f))
+                    ? clamp(Math.abs(dropletVel) * 0.00028f, 0f, 0.22f) : 0f;
             final float liftBoost = (isLiquidGlass && activeDropletOn)
-                    ? (dragLift * 0.10f + scrollFluid * 0.04f) : 0f;
+                    ? (dragLift * 0.10f) : 0f;
             final boolean hasSplitOrb = splitPlus != null && !splitPlusRect.isEmpty();
 
             if (!previewMode && lastGlassActiveKind != activeKind) {

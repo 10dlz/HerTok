@@ -106,7 +106,7 @@ public final class HerPluginCatalog {
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(15_000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "HerTok/3.1.0");
+            conn.setRequestProperty("User-Agent", "HerTok/3.1.1");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
             try (InputStream is = conn.getInputStream();

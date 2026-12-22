@@ -55,7 +55,12 @@ import org.json.JSONObject;
  * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "3.1.0";
+    public static final String CURRENT_VERSION = "3.1.1";
+    private static final String PREFS_OTA = "hertok_ota_prefs";
+    private static final String KEY_LAST_CHECK_MS = "last_auto_check_ms";
+    private static final String KEY_SKIPPED_VER = "skipped_version";
+    private static final long AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
+    private static volatile boolean sAutoCheckDoneThisProcess = false;
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
     private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
     private static final String FALLBACK_SITE = "https://herstore.pages.dev";
@@ -114,6 +119,106 @@ public final class HerTokUpdater {
                 MAIN.post(() -> cb.onResult(res));
             }
         });
+    }
+
+    /**
+     * Checks HerStore/GitHub once per app launch (at most every 6 hours) and shows a sleek
+     * bottom sheet offering to update when a newer version is published.
+     * Note: Android requires explicit user confirmation to install APK updates on non-root devices.
+     */
+    public static void maybeCheckAndPromptOnStartup(final Activity act) {
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
+        if (sAutoCheckDoneThisProcess) return;
+        if (HerTokProvider.isOnAuthScreen() || HerGlassEngine.isInLiveRoom()) return;
+        sAutoCheckDoneThisProcess = true;
+        final Context app = act.getApplicationContext() != null ? act.getApplicationContext() : act;
+        final android.content.SharedPreferences sp = app.getSharedPreferences(PREFS_OTA, Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        long lastMs = sp.getLong(KEY_LAST_CHECK_MS, 0L);
+        if (now - lastMs < AUTO_CHECK_INTERVAL_MS) return;
+        sp.edit().putLong(KEY_LAST_CHECK_MS, now).apply();
+        final java.lang.ref.WeakReference<Activity> actRef = new java.lang.ref.WeakReference<>(act);
+        MAIN.postDelayed(() -> checkForUpdatesAsync(res -> {
+            if (!res.ok || !res.hasUpdate) return;
+            String skipped = sp.getString(KEY_SKIPPED_VER, "");
+            if (res.latestVersion.equalsIgnoreCase(skipped)) return;
+            Activity top = HerTokProvider.getTopActivity();
+            if (top == null || top.isFinishing() || top.isDestroyed()) top = actRef.get();
+            if (top == null || top.isFinishing() || top.isDestroyed()) return;
+            if (HerTokProvider.isOnAuthScreen() || HerGlassEngine.isInLiveRoom()) return;
+            showStartupUpdatePrompt(top, sp, res);
+        }), 3200L);
+    }
+
+    private static void showStartupUpdatePrompt(
+            final Activity act,
+            final android.content.SharedPreferences sp,
+            final UpdateResult res) {
+        try {
+            final HerTokTheme theme = HerTokTheme.resolve(act);
+            final float d = act.getResources().getDisplayMetrics().density;
+            final Dialog dlg = HerMaxSheet.createDialog(act, true);
+            final LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
+
+            String meta = (!res.sizeMb.isEmpty() ? res.sizeMb : "APK")
+                    + (!res.sha256.isEmpty() ? " · SHA-256 проверен" : "");
+            HerMaxSheet.addHeader(sheet, theme,
+                    "Доступен HerTok v" + res.latestVersion,
+                    "У тебя v" + CURRENT_VERSION + " · " + meta);
+
+            String summary = res.notes;
+            if (!res.changelogItems.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                int cap = Math.min(4, res.changelogItems.size());
+                for (int i = 0; i < cap; i++) {
+                    if (i > 0) sb.append('\n');
+                    sb.append("•  ").append(res.changelogItems.get(i));
+                }
+                summary = sb.toString();
+            }
+            if (summary != null && !summary.trim().isEmpty()) {
+                TextView body = new TextView(act);
+                body.setText(summary.trim());
+                body.setTextSize(13f);
+                body.setLineSpacing(0f, 1.22f);
+                body.setTextColor(theme.textSecondary);
+                body.setPadding(Math.round(14 * d), Math.round(12 * d), Math.round(14 * d), Math.round(12 * d));
+                body.setBackground(HerMaxShapes.squircleCard(
+                        theme.surfaceElevated, theme.strokeSubtle, theme.isMinimal() ? 12 * d : 18 * d));
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blp.bottomMargin = Math.round(12 * d);
+                sheet.addView(body, blp);
+            }
+
+            TextView updateBtn = HerMaxSheet.makePillBtn(act, theme,
+                    "Обновить до v" + res.latestVersion, 1, v -> {
+                        dlg.dismiss();
+                        showUpdateSheet(act);
+                    });
+            LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ulp.bottomMargin = Math.round(8 * d);
+            sheet.addView(updateBtn, ulp);
+
+            LinearLayout secRow = new LinearLayout(act);
+            secRow.setOrientation(LinearLayout.HORIZONTAL);
+            TextView skipBtn = HerMaxSheet.makePillBtn(act, theme, "Пропустить", 0, v -> {
+                sp.edit().putString(KEY_SKIPPED_VER, res.latestVersion).apply();
+                dlg.dismiss();
+            });
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            slp.rightMargin = Math.round(8 * d);
+            secRow.addView(skipBtn, slp);
+            secRow.addView(HerMaxSheet.makePillBtn(act, theme, "Позже", 2, v -> dlg.dismiss()),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            sheet.addView(secRow);
+
+            HerMotion.rise(sheet);
+            HerMaxSheet.present(dlg, sheet, true);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static UpdateResult checkSync() {

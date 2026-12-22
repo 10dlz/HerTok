@@ -115,6 +115,9 @@ public final class HerTokProvider extends ContentProvider implements Application
             HerTokEntryRow.attachIfEnabled(activity);
         } else if (!isLive && (screenName.contains("MainActivity") || screenName.contains("SplashActivity"))) {
             HerNavStyler.attachToMainActivity(activity);
+            if (!sOnAuthScreen) {
+                HerTokUpdater.maybeCheckAndPromptOnStartup(activity);
+            }
         }
     }
 
