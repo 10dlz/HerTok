@@ -1114,8 +1114,9 @@ public final class HerTokStudioActivity extends Activity {
             prevCard.addView(prevLbl);
 
             final View liveDock = HerNavStyler.createInteractivePreview(ctx);
+            HerMaxSheet.clipRoundedOutline(liveDock, 16 * d);
             final LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(HerTokConfig.getDockHeightDp() * d));
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round((HerTokConfig.getDockHeightDp() + 12) * d));
             prevCard.addView(liveDock, dlp);
 
             LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
@@ -1124,7 +1125,7 @@ public final class HerTokStudioActivity extends Activity {
             body.addView(prevCard, pcLp);
 
             Runnable refreshDockPreview = () -> {
-                dlp.height = Math.round(HerTokConfig.getDockHeightDp() * d);
+                dlp.height = Math.round((HerTokConfig.getDockHeightDp() + 12) * d);
                 liveDock.setLayoutParams(dlp);
                 liveDock.invalidate();
                 HerNavStyler.refreshActive();
@@ -1140,6 +1141,70 @@ public final class HerTokStudioActivity extends Activity {
                 HerMotion.selectBounce(liveDock);
             }));
 
+            addSectionHeader(body, "Где использовать liquid glass");
+            addToggleRow(body, HerMaxShapes.POS_TOP, "Лента (Главная)",
+                    "Живое стекло и преломление видео на главной вкладке",
+                    HerTokConfig.isGlassTabHomeEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_TAB_HOME, v);
+                        refreshDockPreview.run();
+                    });
+            addToggleRow(body, HerMaxShapes.POS_MID, "Друзья",
+                    "Живое стекло на вкладке видео друзей (выкл = непрозрачная панель, без захвата)",
+                    HerTokConfig.isGlassTabFriendsEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_TAB_FRIENDS, v);
+                        refreshDockPreview.run();
+                    });
+            addToggleRow(body, HerMaxShapes.POS_MID, "Входящие",
+                    "Живое стекло над списком чатов и уведомлений (выкл = без захвата фона)",
+                    HerTokConfig.isGlassTabInboxEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_TAB_INBOX, v);
+                        refreshDockPreview.run();
+                    });
+            addToggleRow(body, HerMaxShapes.POS_MID, "Профиль",
+                    "Живое стекло над сеткой роликов в профиле (выкл = без захвата фона)",
+                    HerTokConfig.isGlassTabProfileEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_TAB_PROFILE, v);
+                        refreshDockPreview.run();
+                    });
+            addToggleRow(body, HerMaxShapes.POS_MID, "Комментарии и всплывающие окна",
+                    "Полупрозрачное стекло и размытие на шторках, комментариях и диалогах",
+                    HerTokConfig.isGlassSheetsEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_SHEETS, v);
+                        HerNavStyler.refreshActive();
+                    });
+            addToggleRow(body, HerMaxShapes.POS_BOT, "Капля активной вкладки",
+                    "Стеклянная линза-капля, перетекающая при нажатии и свайпе по вкладкам",
+                    HerTokConfig.isGlassActiveDropletEnabled(), v -> {
+                        HerTokConfig.setBoolean(HerTokConfig.KEY_GLASS_ACTIVE_DROPLET, v);
+                        refreshDockPreview.run();
+                    });
+
+            addSectionHeader(body, "Оптика liquid glass");
+            int curRainbow = HerTokConfig.getGlassRainbowPct();
+            addSliderRow(body, HerMaxShapes.POS_TOP, "Сила радуги",
+                    curRainbow == 0 ? "Выкл" : (curRainbow + "%"),
+                    0, 100, curRainbow, val -> {
+                        HerTokConfig.setInt(HerTokConfig.KEY_GLASS_RAINBOW, val);
+                        refreshDockPreview.run();
+                        return val == 0 ? "Выкл" : (val + "%");
+                    });
+            int curRefract = HerTokConfig.getGlassRefractionPct();
+            addSliderRow(body, HerMaxShapes.POS_MID, "Сила преломления",
+                    curRefract == 0 ? "Выкл" : (curRefract + "%"),
+                    0, 100, curRefract, val -> {
+                        HerTokConfig.setInt(HerTokConfig.KEY_GLASS_REFRACTION, val);
+                        refreshDockPreview.run();
+                        return val == 0 ? "Выкл" : (val + "%");
+                    });
+            int curBlur = HerTokConfig.getGlassBlurDp();
+            addSliderRow(body, HerMaxShapes.POS_BOT, "Блюр",
+                    curBlur == 0 ? "Выкл" : (curBlur + " dp"),
+                    0, 24, curBlur, val -> {
+                        HerTokConfig.setInt(HerTokConfig.KEY_GLASS_BLUR, val);
+                        refreshDockPreview.run();
+                        return val == 0 ? "Выкл" : (val + " dp");
+                    });
+
             addSectionHeader(body, "Параметры панели");
             addToggleRow(body, HerMaxShapes.POS_TOP, "Включить кастомную панель",
                     "Плавающая капсула iPhone Liquid Glass вместо стандартной полосы TikTok",
@@ -1147,8 +1212,8 @@ public final class HerTokStudioActivity extends Activity {
                         HerTokConfig.setBoolean(HerTokConfig.KEY_NAV_CAPSULE, v);
                         HerNavStyler.refreshActive();
                     });
-            addToggleRow(body, HerMaxShapes.POS_MID, "Живое преломление видео",
-                    "Отражает цвета текущего ролика сквозь матовое стекло",
+            addToggleRow(body, HerMaxShapes.POS_MID, "Живой захват контента под панелью",
+                    "Общий переключатель живого стекла (выкл — везде обычная панель, минимум нагрева)",
                     HerTokConfig.isLiveGlass(), v -> {
                         HerTokConfig.setBoolean(HerTokConfig.KEY_LIVE_GLASS, v);
                         refreshDockPreview.run();

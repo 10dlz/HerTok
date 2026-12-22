@@ -85,7 +85,12 @@ public final class HerNavStyler {
     private static final Runnable CONFIG_REFRESH = () -> {
         Activity a = sLastActivity.get();
         if (a != null && !a.isFinishing()) {
-            MAIN.post(() -> applyToActivity(a));
+            MAIN.post(() -> {
+                applyToActivity(a);
+                HerGlassEngine.applyTotalGlass(a);
+                LiquidDockOverlay ov = sLastOverlay.get();
+                if (ov != null) ov.invalidate();
+            });
         }
     };
 
@@ -201,7 +206,12 @@ public final class HerNavStyler {
     public static void refreshActive() {
         Activity a = sLastActivity.get();
         if (a != null && !a.isFinishing()) {
-            MAIN.post(() -> applyToActivity(a));
+            MAIN.post(() -> {
+                applyToActivity(a);
+                HerGlassEngine.applyTotalGlass(a);
+                LiquidDockOverlay ov = sLastOverlay.get();
+                if (ov != null) ov.invalidate();
+            });
         }
     }
 
@@ -337,6 +347,7 @@ public final class HerNavStyler {
             Object ov = bar.getTag(TAG_DOCK_OVERLAY);
             if (ov instanceof View) {
                 View v = (View) ov;
+                HerGlassEngine.detachDockView(v);
                 if (v.getParent() instanceof ViewGroup) {
                     ((ViewGroup) v.getParent()).removeView(v);
                 }
@@ -923,10 +934,12 @@ public final class HerNavStyler {
         private final RectF mainPillRect = new RectF();
         private final RectF splitPlusRect = new RectF();
         private final RectF dropletRect = new RectF();
+        private final RectF bubbleRect = new RectF();
         private final RectF tempRect = new RectF();
         private final Path clipPath = new Path();
         private final Path iconPath = new Path();
-        private final Rect videoSrcRect = new Rect();
+        private final int[] scanLoc = new int[2];
+        private int lastGlassActiveKind = -1;
 
         // Paints (pre-allocated, zero GC in onDraw)
         private final Paint shadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -955,6 +968,7 @@ public final class HerNavStyler {
         private boolean cachedGlassLight = false;
         private LinearGradient cachedSheenShader;
         private LinearGradient cachedRimShader;
+        private boolean lastAdaptiveLight = false;
 
         private final ViewTreeObserver.OnGlobalLayoutListener layoutSyncListener = () -> syncVisibilityWithHost();
 
@@ -997,6 +1011,7 @@ public final class HerNavStyler {
             slots.add(new TabSlot(null, TAB_INBOX, "Входящие", 3));
             slots.add(new TabSlot(null, TAB_PROFILE, "Профиль", 4));
             slots.get(3).hasBadge = true;
+            slots.get(3).badgeCount = 99;
             activeKind = previewActiveKind;
             invalidate();
         }
@@ -1033,6 +1048,7 @@ public final class HerNavStyler {
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
             removeCallbacks(pollRunnable);
+            HerGlassEngine.detachDockView(this);
             try {
                 getViewTreeObserver().removeOnGlobalLayoutListener(layoutSyncListener);
             } catch (Throwable ignored) {
@@ -1082,6 +1098,11 @@ public final class HerNavStyler {
             boolean visChanged = getVisibility() != targetVis;
             if (visChanged) {
                 setVisibility(targetVis);
+                if (!shouldShow) {
+                    HerGlassEngine.pauseLiveBackdropFor(this);
+                } else {
+                    HerGlassEngine.onDockTabChanged(this);
+                }
             }
             if (bar != null) {
                 ViewGroup host = (bar.getParent() instanceof ViewGroup) ? (ViewGroup) bar.getParent() : null;
@@ -1148,8 +1169,12 @@ public final class HerNavStyler {
                 if (s.kind == TAB_CREATE || s.nativeView == null) continue;
                 if (isNativeTabSelected(s.nativeView)) {
                     notifyActiveKind(s.kind);
-                    if (activeKind != s.kind || badgeChanged) {
+                    boolean kindSwitched = (activeKind != s.kind);
+                    if (kindSwitched || badgeChanged) {
                         activeKind = s.kind;
+                        if (kindSwitched) {
+                            handleActiveTabSwitched(s.kind);
+                        }
                         invalidate();
                     }
                     return;
@@ -1256,7 +1281,9 @@ public final class HerNavStyler {
                         }
                         return true;
                     }
-                    if (Math.abs(x - downX) > 10f * d) dragging = true;
+                    if (Math.abs(x - downX) > 10f * d) {
+                        dragging = true;
+                    }
                     if (dragging && mainPillRect.width() > 0f && !pillSlots.isEmpty()) {
                         int idx = findPillIndexAt(x, pillSlots.size());
                         if (idx >= 0 && idx < pillSlots.size()) {
@@ -1328,11 +1355,21 @@ public final class HerNavStyler {
             }
         }
 
+        private void handleActiveTabSwitched(int newKind) {
+            if (previewMode) return;
+            if (!HerTokConfig.isGlassEnabledForTab(newKind)) {
+                HerGlassEngine.pauseLiveBackdropFor(this);
+            } else {
+                HerGlassEngine.onDockTabChanged(this);
+            }
+        }
+
         private void triggerSlot(TabSlot slot) {
             if (HerTokConfig.isHapticsEnabled()) {
                 performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
             }
             if (slot.kind != TAB_CREATE) {
+                boolean switched = (activeKind != slot.kind);
                 activeKind = slot.kind;
                 notifyActiveKind(slot.kind);
                 if (previewMode) {
@@ -1340,6 +1377,9 @@ public final class HerNavStyler {
                 } else {
                     pendingKind = slot.kind;
                     pendingUntilMs = SystemClock.uptimeMillis() + 460L;
+                    if (switched) {
+                        handleActiveTabSwitched(slot.kind);
+                    }
                 }
             }
             if (!previewMode && slot.nativeView != null) {
@@ -1352,7 +1392,10 @@ public final class HerNavStyler {
                     postDelayed(() -> {
                         HerSeekBar.syncSeekAndFeedClearance(fAct, false);
                         HerTokAccent.applyActivityAccentDebounced(fAct);
-                    }, 60L);
+                        if (HerTokConfig.isGlassEnabledForTab(activeKind)) {
+                            HerGlassEngine.onDockTabChanged(LiquidDockOverlay.this);
+                        }
+                    }, 70L);
                 }
             }
         }
@@ -1377,15 +1420,18 @@ public final class HerNavStyler {
         private void computeLayoutRects(String mode, int mainCount, boolean hasSplitPlus) {
             float w = getWidth();
             float h = getHeight();
-            float padV = 1.5f * d;
+            boolean padPreview = previewMode && !"md3".equals(mode) && !"minimal".equals(mode);
+            float padH = padPreview ? 6f * d : 0f;
+            float padV = padPreview ? 4f * d : 1.5f * d;
             if (hasSplitPlus) {
                 float plusSize = Math.min(h - padV * 2f, 54 * d);
-                float gap = 10 * d;
-                mainPillRect.set(0f, padV, Math.max(40 * d, w - plusSize - gap), h - padV);
+                // Tight 6.5dp gap so smooth-min (smin) creates a real liquid droplet bridge between bar & circle!
+                float gap = 6.5f * d;
+                mainPillRect.set(padH, padV, Math.max(padH + 40 * d, w - padH - plusSize - gap), h - padV);
                 float plusTop = (h - plusSize) * 0.5f;
-                splitPlusRect.set(w - plusSize, plusTop, w, plusTop + plusSize);
+                splitPlusRect.set(w - padH - plusSize, plusTop, w - padH, plusTop + plusSize);
             } else {
-                mainPillRect.set(0f, padV, w, h - padV);
+                mainPillRect.set(padH, padV, w - padH, h - padV);
                 splitPlusRect.setEmpty();
             }
         }
@@ -1423,36 +1469,79 @@ public final class HerNavStyler {
                 HerTokTheme th = HerTokTheme.resolve(getContext());
                 return th.isLight;
             }
-            // Home & Friends show full-bleed dark video behind the dock; Inbox/Profile sample real background
-            if (activeKind == TAB_HOME || activeKind == TAB_FRIENDS) return false;
+            // Home & Friends video tabs stay dark unless live glass is active over a very bright video strip
+            if (activeKind == TAB_HOME || activeKind == TAB_FRIENDS) {
+                if (HerTokConfig.isGlassEnabledForTab(activeKind) && HerGlassEngine.getBackdropBitmap() != null) {
+                    float lum = HerGlassEngine.getBackdropLuminance();
+                    if (!lastAdaptiveLight && lum > 0.72f) lastAdaptiveLight = true;
+                    else if (lastAdaptiveLight && lum < 0.56f) lastAdaptiveLight = false;
+                    return lastAdaptiveLight;
+                }
+                lastAdaptiveLight = false;
+                return false;
+            }
+            // On Inbox & Profile: find the TOPMOST visible full-width opaque surface covering the dock area
+            // (TikTok's white Inbox/Profile fragment sits above MainActivity's black video root!).
             Activity act = hostAct.get();
             if (act != null && act.getWindow() != null) {
-                Integer bgColor = findSolidBackgroundLuminanceSample(act.getWindow().getDecorView(), 0);
-                if (bgColor != null) {
-                    double lum = (0.299 * Color.red(bgColor) + 0.587 * Color.green(bgColor) + 0.114 * Color.blue(bgColor)) / 255.0;
-                    if (lum < 0.45) return false;
-                    if (lum > 0.62) return true;
+                View decor = act.getWindow().getDecorView();
+                int screenW = getResources().getDisplayMetrics().widthPixels;
+                getLocationOnScreen(scanLoc);
+                int dockTopY = scanLoc[1];
+                int dockBotY = dockTopY + Math.max(1, getHeight());
+                int[] foundColor = new int[]{0};
+                boolean[] hasFound = new boolean[]{false};
+                findTopmostOpaqueColorAtDock(decor, this, hostBar.get(), screenW, dockTopY, dockBotY, 0, foundColor, hasFound);
+                if (hasFound[0]) {
+                    int c = foundColor[0];
+                    double lum = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0;
+                    if (lum < 0.44) {
+                        lastAdaptiveLight = false;
+                        return false;
+                    }
+                    if (lum > 0.58) {
+                        lastAdaptiveLight = true;
+                        return true;
+                    }
                 }
             }
             int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-            return night != Configuration.UI_MODE_NIGHT_YES;
+            boolean res = night != Configuration.UI_MODE_NIGHT_YES;
+            lastAdaptiveLight = res;
+            return res;
         }
 
-        private static Integer findSolidBackgroundLuminanceSample(View v, int depth) {
-            if (v == null || depth > 5 || v.getVisibility() != View.VISIBLE) return null;
-            Drawable bg = v.getBackground();
-            if (bg instanceof ColorDrawable) {
-                int c = ((ColorDrawable) bg).getColor();
-                if (Color.alpha(c) >= 200) return c;
+        private void findTopmostOpaqueColorAtDock(
+                View v, View skipSelf, View skipBar, int screenW, int dockTopY, int dockBotY,
+                int depth, int[] outColor, boolean[] outFound) {
+            if (v == null || v == skipSelf || v == skipBar || depth > 14
+                    || v.getVisibility() != View.VISIBLE || v.getAlpha() < 0.85f) return;
+            int w = v.getWidth();
+            int h = v.getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            if (w >= screenW * 0.68f && h >= 80) {
+                Drawable bg = v.getBackground();
+                if (bg instanceof ColorDrawable) {
+                    int c = ((ColorDrawable) bg).getColor();
+                    if (Color.alpha(c) >= 210) {
+                        v.getLocationOnScreen(scanLoc);
+                        int top = scanLoc[1];
+                        int bot = top + h;
+                        if (top <= dockBotY && bot >= dockTopY - Math.round(120 * d)) {
+                            outColor[0] = c;
+                            outFound[0] = true;
+                        }
+                    }
+                }
             }
             if (v instanceof ViewGroup) {
                 ViewGroup vg = (ViewGroup) v;
                 for (int i = 0; i < vg.getChildCount(); i++) {
-                    Integer res = findSolidBackgroundLuminanceSample(vg.getChildAt(i), depth + 1);
-                    if (res != null) return res;
+                    findTopmostOpaqueColorAtDock(vg.getChildAt(i), skipSelf, skipBar, screenW, dockTopY, dockBotY,
+                            depth + 1, outColor, outFound);
                 }
             }
-            return null;
         }
 
         @Override
@@ -1536,93 +1625,193 @@ public final class HerNavStyler {
                 dragLift = targetLift;
             }
 
-            // 1. Draw Main Pill Surface (iPhone Liquid Glass with fluid scroll ripple, static Material You 3 bar, or Minimal)
-            if (isMinimal) {
-                drawMinimalBarSurface(canvas, mainPillRect, pillRad, lightBg);
-            } else if (isMd3) {
-                drawMd3BarSurface(canvas, mainPillRect, pillRad, lightBg);
-            } else {
-                canvas.save();
-                if (scrollFluid > 0.01f) {
-                    float squashY = 1f - 0.032f * scrollFluid;
-                    float stretchX = 1f + 0.016f * scrollFluid;
-                    canvas.scale(stretchX, squashY, mainPillRect.centerX(), mainPillRect.centerY());
-                    canvas.translate(0f, scrollDir * scrollFluid * 2.2f * d);
+            // 1-3. Live GPU Liquid Glass (per-surface toggle!) vs Opaque Panel (zero capture!) vs MD3/Minimal
+            final HerTokTheme th = HerTokTheme.resolve(getContext());
+            final boolean glassActiveHere = isLiquidGlass && HerTokConfig.isGlassEnabledForTab(activeKind);
+            final boolean activeDropletOn = HerTokConfig.isGlassActiveDropletEnabled();
+            final float speedStretch = (isLiquidGlass && activeDropletOn)
+                    ? clamp(Math.abs(dropletVel) * 0.00028f + scrollFluid * 0.07f, 0f, 0.24f) : 0f;
+            final float liftBoost = (isLiquidGlass && activeDropletOn)
+                    ? (dragLift * 0.10f + scrollFluid * 0.04f) : 0f;
+            final boolean hasSplitOrb = splitPlus != null && !splitPlusRect.isEmpty();
+
+            if (!previewMode && lastGlassActiveKind != activeKind) {
+                lastGlassActiveKind = activeKind;
+                if (glassActiveHere) {
+                    HerGlassEngine.onDockTabChanged(this);
+                } else {
+                    HerGlassEngine.pauseLiveBackdropFor(this);
                 }
-                drawAppleLiquidGlassSurface(canvas, mainPillRect, pillRad, lightBg, scrollFluid, scrollDir);
-                canvas.restore();
             }
 
-            // 2. Draw Detached Circular Liquid Glass "+" Satellite (iOS 26 Split mode)
-            if (splitPlus != null && !splitPlusRect.isEmpty()) {
+            if (isLiquidGlass) {
+                if (dropletX >= 0f && !pillSlots.isEmpty()) {
+                    float sw = pillSlotWidth(pillSlots.size());
+                    float dw = Math.min(sw - 2f * d, sw * (0.90f + speedStretch + liftBoost));
+                    float dh = mainPillRect.height() - (6.0f - dragLift * 7.5f) * d;
+                    float liftY = -(dragLift * 4.5f * d);
+                    float dcy = mainPillRect.centerY() + liftY;
+                    float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 3.0f * d, mainPillRect.right - 3.0f * d - dw);
+                    dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
+                } else {
+                    dropletRect.setEmpty();
+                }
+
+                if (!glassActiveHere) {
+                    // Liquid Glass disabled on this tab: ZERO background capture (keeps device cool!) + ordinary opaque panel
+                    if (!previewMode) {
+                        HerGlassEngine.pauseLiveBackdropFor(this);
+                    }
+                    drawOpaqueDockBar(canvas, mainPillRect, pillRad, lightBg);
+                    if (hasSplitOrb) {
+                        drawOpaqueDockBar(canvas, splitPlusRect, splitPlusRect.height() * 0.5f, lightBg);
+                    }
+                    if (activeDropletOn && !dropletRect.isEmpty()) {
+                        dropletFillPaint.setShader(null);
+                        dropletFillPaint.setColor(lightBg ? 0x16000000 : 0x1EFFFFFF);
+                        canvas.drawRoundRect(dropletRect, dropletRect.height() * 0.5f, dropletRect.height() * 0.5f, dropletFillPaint);
+                    }
+                    drawSplitPlusAndAllTabs(canvas, th, pillSlots, hasSplitOrb, lightBg, false, false, showLabels, false);
+                } else {
+                    // Live GPU Liquid Glass (RenderNode behind-tree + AGSL refraction + rainbow + blur + metaball + droplet!)
+                    if (previewMode) {
+                        HerGlassEngine.drawPreviewBackdrop(canvas, w, h, d, lightBg);
+                    }
+                    final boolean allowVideoCapture = (activeKind == TAB_HOME || activeKind == TAB_FRIENDS);
+
+                    RectF orbRect = null;
+                    float orbRad = 0f;
+                    boolean hasOrb = false;
+                    float morphK = 0f;
+                    if (hasSplitOrb) {
+                        orbRect = splitPlusRect;
+                        orbRad = Math.min(splitPlusRect.width(), splitPlusRect.height()) * 0.5f;
+                        hasOrb = true;
+                        morphK = (18f + (1f - createPressScale) * 85f + dragLift * 10f) * d;
+                    } else if (activeDropletOn && !dropletRect.isEmpty()
+                            && (dragLift > 0.02f || Math.abs(dropletVel) > 15f)) {
+                        orbRect = dropletRect;
+                        orbRad = dropletRect.height() * 0.5f;
+                        hasOrb = true;
+                        morphK = (12f + dragLift * 12f) * d;
+                    }
+                    final RectF fOrbRect = orbRect;
+                    final float fOrbRad = orbRad;
+                    final boolean fHasOrb = hasOrb;
+                    final float fMorphK = morphK;
+
+                    final float glideEnergy = clamp(Math.max(dragLift, Math.abs(dropletVel) / 420f), 0f, 1f);
+                    final boolean wantOpticalBubble = activeDropletOn && !dropletRect.isEmpty()
+                            && (dragLift > 0.02f || Math.abs(dropletVel) > 14f);
+
+                    HerGlassEngine.ContentDrawer dockContent = targetCanvas -> {
+                        boolean liveRendered = HerGlassEngine.drawLiveGlassDock(
+                                targetCanvas, LiquidDockOverlay.this, hostBar.get(),
+                                w, h, d,
+                                mainPillRect, pillRad,
+                                fOrbRect, fOrbRad, fHasOrb, fMorphK,
+                                lightBg, previewMode, allowVideoCapture);
+                        if (!liveRendered) {
+                            HerGlassEngine.drawSimpleFallbackGlass(targetCanvas, mainPillRect, pillRad, lightBg, d);
+                            if (hasSplitOrb) {
+                                HerGlassEngine.drawSimpleFallbackGlass(
+                                        targetCanvas, splitPlusRect, splitPlusRect.height() * 0.5f, lightBg, d);
+                            }
+                        }
+                        if (activeDropletOn && !dropletRect.isEmpty() && !wantOpticalBubble) {
+                            drawRestingGlassDroplet(targetCanvas, dropletRect, lightBg);
+                        }
+                        drawSplitPlusAndAllTabs(targetCanvas, th, pillSlots, hasSplitOrb, lightBg, false, false, showLabels, true);
+                    };
+
+                    if (wantOpticalBubble) {
+                        float padX = (2.5f + glideEnergy * 3.5f) * d;
+                        float padY = (1.5f + glideEnergy * 2.5f) * d;
+                        bubbleRect.set(
+                                clamp(dropletRect.left - padX, 1f, w - 8f),
+                                clamp(dropletRect.top - padY, 1f, h - 8f),
+                                clamp(dropletRect.right + padX, 8f, w - 1f),
+                                clamp(dropletRect.bottom + padY, 8f, h - 1f));
+                        float magnify = 1.0f + 0.13f * Math.max(0.35f, glideEnergy);
+                        boolean bubbleDrawn = HerGlassEngine.drawDockWithOpticalDroplet(
+                                canvas, this, w, h, d, bubbleRect, magnify, glideEnergy, lightBg, dockContent);
+                        if (!bubbleDrawn) {
+                            dockContent.draw(canvas);
+                            drawRestingGlassDroplet(canvas, dropletRect, lightBg);
+                        }
+                    } else {
+                        dockContent.draw(canvas);
+                    }
+                }
+            } else {
+                // Static Pixel Material You 3 & Minimal modes (zero background capture!)
+                if (!previewMode) {
+                    HerGlassEngine.pauseLiveBackdropFor(this);
+                }
+                if (isMinimal) {
+                    drawMinimalBarSurface(canvas, mainPillRect, pillRad, lightBg);
+                } else {
+                    drawMd3BarSurface(canvas, mainPillRect, pillRad, lightBg);
+                }
+                if (dropletX >= 0f && !pillSlots.isEmpty()) {
+                    float sw = pillSlotWidth(pillSlots.size());
+                    if (isMinimal) {
+                        float barW = Math.min(20f * d, sw * 0.36f);
+                        float barH = 2.6f * d;
+                        float bx = clamp(dropletX - barW * 0.5f,
+                                mainPillRect.left + 8 * d, mainPillRect.right - 8 * d - barW);
+                        float by = mainPillRect.bottom - 8.5f * d;
+                        dropletRect.set(bx, by, bx + barW, by + barH);
+                        dropletFillPaint.setShader(null);
+                        dropletFillPaint.setColor(th.primaryAccent);
+                        canvas.drawRoundRect(dropletRect, barH * 0.5f, barH * 0.5f, dropletFillPaint);
+                    } else {
+                        float dw = Math.min(sw - 6 * d, 64f * d);
+                        float dh = showLabels ? 32f * d : Math.min(mainPillRect.height() - 12 * d, 38f * d);
+                        float dcy = showLabels
+                                ? (mainPillRect.top + 8f * d + dh * 0.5f)
+                                : mainPillRect.centerY();
+                        float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 4 * d, mainPillRect.right - 4 * d - dw);
+                        dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
+                        dropletFillPaint.setShader(null);
+                        dropletFillPaint.setColor(th.secondaryContainer);
+                        canvas.drawRoundRect(dropletRect, dh * 0.5f, dh * 0.5f, dropletFillPaint);
+                    }
+                }
+                drawSplitPlusAndAllTabs(canvas, th, pillSlots, false, lightBg, isMd3, isMinimal, showLabels, false);
+            }
+
+            if (animating) {
+                postInvalidateOnAnimation();
+            }
+        }
+
+        private void drawSplitPlusAndAllTabs(
+                Canvas canvas, HerTokTheme th, List<TabSlot> pillSlots, boolean hasSplitOrb,
+                boolean lightBg, boolean isMd3, boolean isMinimal, boolean showLabels, boolean isLiveGlass) {
+            if (hasSplitOrb) {
                 canvas.save();
                 float pcx = splitPlusRect.centerX();
                 float pcy = splitPlusRect.centerY();
                 canvas.scale(createPressScale, createPressScale, pcx, pcy);
-                float pr = splitPlusRect.height() * 0.5f;
-                drawAppleLiquidGlassSurface(canvas, splitPlusRect, pr, lightBg, scrollFluid, scrollDir);
                 int plusColor = lightBg ? 0xFF11141C : 0xFFFFFFFF;
                 float plusBox = 20f * d;
                 HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
                         pcx - plusBox * 0.5f, pcy - plusBox * 0.5f, plusBox,
-                        plusColor, false, 2.05f * d);
+                        plusColor, false, 2.1f * d);
                 canvas.restore();
             }
 
-            // 3. Draw Active Indicator (iPhone Liquid Glass Droplet, static MD3 Tonal Pill, or Minimal Underline Bar)
-            HerTokTheme th = HerTokTheme.resolve(getContext());
-            if (dropletX >= 0f && !pillSlots.isEmpty()) {
-                float sw = pillSlotWidth(pillSlots.size());
-                float speedStretch = isLiquidGlass ? clamp(Math.abs(dropletVel) * 0.00022f + scrollFluid * 0.07f, 0f, 0.18f) : 0f;
-                float liftBoost = isLiquidGlass ? (dragLift * 0.07f + scrollFluid * 0.04f) : 0f;
-
-                if (isMinimal) {
-                    float barW = Math.min(20f * d, sw * 0.36f);
-                    float barH = 2.6f * d;
-                    float bx = clamp(dropletX - barW * 0.5f,
-                            mainPillRect.left + 8 * d, mainPillRect.right - 8 * d - barW);
-                    float by = mainPillRect.bottom - 8.5f * d;
-                    dropletRect.set(bx, by, bx + barW, by + barH);
-                    dropletFillPaint.setShader(null);
-                    dropletFillPaint.setColor(th.primaryAccent);
-                    canvas.drawRoundRect(dropletRect, barH * 0.5f, barH * 0.5f, dropletFillPaint);
-                } else if (isMd3) {
-                    // Authentic static Pixel Material You 3: clean secondaryContainer pill behind active icon
-                    float dw = Math.min(sw - 6 * d, 64f * d);
-                    float dh = showLabels ? 32f * d : Math.min(mainPillRect.height() - 12 * d, 38f * d);
-                    float dcy = showLabels
-                            ? (mainPillRect.top + 8f * d + dh * 0.5f)
-                            : mainPillRect.centerY();
-                    float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 4 * d, mainPillRect.right - 4 * d - dw);
-                    dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
-                    dropletFillPaint.setShader(null);
-                    dropletFillPaint.setColor(th.secondaryContainer);
-                    canvas.drawRoundRect(dropletRect, dh * 0.5f, dh * 0.5f, dropletFillPaint);
-                } else {
-                    // Authentic iOS 26 Liquid Glass Optical Droplet lens with live magnified video refraction
-                    float dw = Math.min(sw - 2 * d, sw * (0.90f + speedStretch + liftBoost));
-                    float dh = mainPillRect.height() - (6.8f - dragLift * 2.2f - scrollFluid * 1.4f) * d;
-                    float dcy = mainPillRect.centerY() + scrollDir * scrollFluid * 1.4f * d;
-                    float left = clamp(dropletX - dw * 0.5f, mainPillRect.left + 3.5f * d, mainPillRect.right - 3.5f * d - dw);
-                    dropletRect.set(left, dcy - dh * 0.5f, left + dw, dcy + dh * 0.5f);
-                    if (!previewMode && !lightBg) {
-                        HerGlassEngine.drawMagnifiedBackdrop(canvas, mainPillRect, dropletRect, dh * 0.5f, Math.max(dragLift, 0.55f + scrollFluid * 0.45f));
-                    }
-                    drawAppleDroplet(canvas, dropletRect, dh * 0.5f, lightBg, Math.max(dragLift, scrollFluid * 0.65f));
-                }
-            }
-
-            // 4. Draw Flagship Vector Icons + Optional Labels + Badges
             int activeIconColor = isMinimal
                     ? th.primaryAccent
                     : (isMd3
                             ? th.onSecondaryContainer
-                            : (lightBg ? th.primaryAccent : 0xFFFFFFFF));
+                            : (lightBg ? 0xFF11151E : 0xFFFFFFFF));
             int inactiveIconColor = isMinimal
                     ? (lightBg ? 0x8012151C : 0x85FFFFFF)
                     : (isMd3
                             ? th.textSecondary
-                            : (lightBg ? 0x99161A22 : 0xB8FFFFFF));
+                            : (lightBg ? 0xB8181D27 : 0xC8FFFFFF));
             float iconPx = HerTokConfig.getDockIconSizeDp() * d;
             float iconR = iconPx * 0.48f;
 
@@ -1649,21 +1838,42 @@ public final class HerNavStyler {
                         : HerVectorIcons.deriveSecondary(color, isMd3 ? 0.36f : 0.42f);
                 float scale = (slot.kind == TAB_CREATE)
                         ? createPressScale
-                        : (selected ? (1.08f + dragLift * 0.08f) : 1.0f);
+                        : (selected ? (1.06f + dragLift * 0.06f) : 1.0f);
 
                 canvas.save();
                 canvas.scale(scale, scale, cx, iconCy);
                 drawTabIcon(canvas, slot.kind, cx, iconCy, iconR, color, secColor, selected, lightBg, isMd3, isMinimal);
                 canvas.restore();
 
-                // Clean notification badge dot with subtle separator halo
+                // Crisp iOS 26 count pill (99+) or subtle dot badge
                 if (slot.hasBadge && slot.kind != TAB_CREATE) {
-                    float bx = cx + iconR * 0.85f;
-                    float by = iconCy - iconR * 0.72f;
-                    int ringCol = isMd3 ? th.surfaceCard : (lightBg ? 0xFFF4F6FB : 0xFF14161D);
-                    iconFillPaint.setColor(ringCol);
-                    canvas.drawCircle(bx, by, 4.4f * d, iconFillPaint);
-                    canvas.drawCircle(bx, by, 3.1f * d, badgePaint);
+                    if (!isMd3 && !isMinimal && slot.badgeCount > 0) {
+                        String bTxt = slot.badgeCount >= 99 ? "99+" : String.valueOf(slot.badgeCount);
+                        labelPaint.setTypeface(TF_LABEL_BOLD);
+                        labelPaint.setTextSize(8.8f * d);
+                        float tw = labelPaint.measureText(bTxt);
+                        float bw = Math.max(15.5f * d, tw + 8.5f * d);
+                        float bh = 14.5f * d;
+                        float bcx = cx + iconR * 0.96f;
+                        float bcy = iconCy - iconR * 0.68f;
+                        tempRect.set(bcx - bw * 0.5f, bcy - bh * 0.5f, bcx + bw * 0.5f, bcy + bh * 0.5f);
+                        iconFillPaint.setColor(lightBg ? 0xE6B0B6C2 : 0xE2303644);
+                        canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconFillPaint);
+                        iconStrokePaint.setColor(lightBg ? 0xD8FFFFFF : 0x58FFFFFF);
+                        iconStrokePaint.setStrokeWidth(Math.max(1f, 0.7f * d));
+                        canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconStrokePaint);
+                        labelPaint.setColor(0xFFFFFFFF);
+                        Paint.FontMetrics fm = labelPaint.getFontMetrics();
+                        float by = bcy - (fm.ascent + fm.descent) * 0.5f;
+                        canvas.drawText(bTxt, bcx, by, labelPaint);
+                    } else {
+                        float bx = cx + iconR * 0.85f;
+                        float by = iconCy - iconR * 0.72f;
+                        int ringCol = isMd3 ? th.surfaceCard : (lightBg ? 0xFFF4F6FB : 0xFF14161D);
+                        iconFillPaint.setColor(ringCol);
+                        canvas.drawCircle(bx, by, 4.4f * d, iconFillPaint);
+                        canvas.drawCircle(bx, by, 3.1f * d, badgePaint);
+                    }
                 }
 
                 // Crisp SF / M3 label below icon
@@ -1678,144 +1888,49 @@ public final class HerNavStyler {
                     canvas.drawText(slot.label, cx, ly, labelPaint);
                 }
             }
-
-            if (animating) {
-                postInvalidateOnAnimation();
-            }
         }
 
-        private void drawAppleLiquidGlassSurface(
-                Canvas canvas, RectF rect, float radius, boolean lightBg, float scrollFluid, float scrollDir) {
-            float alphaFrac = clamp(HerTokConfig.getGlassAlpha() / 100f, 0.22f, 0.95f);
-
-            // Multi-layer soft ambient depth shadow
-            shadowPaint.setColor(lightBg ? 0x16000000 : 0x52000000);
-            tempRect.set(rect.left + 1.5f * d, rect.top + 3.5f * d, rect.right - 1.5f * d, rect.bottom + 5.2f * d);
+        /** Ordinary opaque panel drawn when Liquid Glass is disabled for this tab (zero capture, zero reflection, zero rainbow). */
+        private void drawOpaqueDockBar(Canvas canvas, RectF rect, float radius, boolean lightBg) {
+            shadowPaint.setColor(lightBg ? 0x16000000 : 0x42000000);
+            tempRect.set(rect.left + 1f * d, rect.top + 2.5f * d, rect.right - 1f * d, rect.bottom + 3.5f * d);
             canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
 
-            // Live blurred video backdrop refraction from HerGlassEngine (always active in Liquid Glass mode unless Weak Phone)
-            Bitmap live = (!previewMode && !HerTokConfig.isWeakPhoneMode() && !lightBg)
-                    ? HerGlassEngine.getBackdropBitmap() : null;
-            if (live != null && !live.isRecycled()) {
-                int save = canvas.save();
-                clipPath.reset();
-                clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW);
-                canvas.clipPath(clipPath);
-                int bw = live.getWidth();
-                int bh = live.getHeight();
-                int topPx = Math.max(0, Math.min(bh - 2, (int) (bh * (0.72f + scrollDir * scrollFluid * 0.08f))));
-                videoSrcRect.set(0, topPx, bw, bh);
-                // Slight edge magnification simulates liquid glass curvature along capsule boundary
-                float insetBend = (2.5f + scrollFluid * 4.0f) * d;
-                tempRect.set(rect.left - insetBend, rect.top - insetBend * 0.5f,
-                        rect.right + insetBend, rect.bottom + insetBend * 0.5f);
-                bmpPaint.setAlpha(Math.round(215 * (1.12f - alphaFrac * 0.35f)));
-                canvas.drawBitmap(live, videoSrcRect, tempRect, bmpPaint);
-                canvas.restoreToCount(save);
-            }
-
-            // Frosted optical Apple iOS 26 Liquid Glass body tint
-            int baseRgb = lightBg ? 0x00F5F7FC : 0x00121620;
-            int baseAlpha = lightBg
-                    ? Math.round(clamp(alphaFrac + 0.16f, 0.62f, 0.92f) * 255)
-                    : Math.round(clamp(alphaFrac * 0.72f, 0.28f, 0.74f) * 255);
             bgPaint.setShader(null);
-            bgPaint.setColor((baseAlpha << 24) | baseRgb);
+            bgPaint.setColor(lightBg ? 0xFFF2F4F8 : 0xFF151820);
             canvas.drawRoundRect(rect, radius, radius, bgPaint);
 
-            // Dynamic fluid scroll sheen wave across the capsule when user swipes the feed
-            if (scrollFluid > 0.02f) {
-                int waveAlpha = Math.min(68, Math.round(scrollFluid * (lightBg ? 48f : 62f)));
-                glossPaint.setShader(new LinearGradient(
-                        rect.left, scrollDir > 0 ? rect.top : rect.bottom,
-                        rect.right, scrollDir > 0 ? rect.bottom : rect.top,
-                        new int[]{0x00FFFFFF, (waveAlpha << 24) | 0x00E8F4FF, 0x00FFFFFF},
-                        new float[]{0.08f, 0.50f, 0.92f},
-                        Shader.TileMode.CLAMP));
-                canvas.drawRoundRect(rect, radius, radius, glossPaint);
-            }
-
-            // Diagonal Fresnel liquid sheen + chromatic glass specular rim (cached shaders, zero GC)
-            if (cachedSheenShader == null || cachedRimShader == null
-                    || cachedGlassLight != lightBg
-                    || Math.abs(cachedGlassTop - rect.top) > 0.5f
-                    || Math.abs(cachedGlassBot - rect.bottom) > 0.5f) {
-                cachedGlassTop = rect.top;
-                cachedGlassBot = rect.bottom;
-                cachedGlassLight = lightBg;
-                int sheenTop = lightBg ? 0x7AFFFFFF : 0x32FFFFFF;
-                int sheenMid = 0x04FFFFFF;
-                int sheenBot = lightBg ? 0x20D8E8FF : 0x16B8D4FF;
-                cachedSheenShader = new LinearGradient(
-                        0f, rect.top, 0f, rect.bottom,
-                        new int[]{sheenTop, sheenMid, sheenBot},
-                        new float[]{0f, 0.44f, 1f},
-                        Shader.TileMode.CLAMP);
-                cachedRimShader = new LinearGradient(
-                        rect.left, rect.top, rect.right, rect.bottom,
-                        new int[]{
-                            lightBg ? 0xEAFFFFFF : 0x6EFFFFFF,
-                            lightBg ? 0x3894A3B8 : 0x18FFFFFF,
-                            lightBg ? 0x78E0F0FF : 0x42C8E4FF
-                        },
-                        new float[]{0f, 0.48f, 1f},
-                        Shader.TileMode.CLAMP);
-            }
-            glossPaint.setShader(cachedSheenShader);
-            canvas.drawRoundRect(rect, radius, radius, glossPaint);
-
-            float strokeW = Math.max(1.2f, 0.9f * d);
-            rimPaint.setStrokeWidth(strokeW);
-            rimPaint.setShader(cachedRimShader);
-            tempRect.set(rect.left + strokeW * 0.5f, rect.top + strokeW * 0.5f,
-                    rect.right - strokeW * 0.5f, rect.bottom - strokeW * 0.5f);
-            canvas.drawRoundRect(tempRect, Math.max(1f, radius - strokeW * 0.5f),
-                    Math.max(1f, radius - strokeW * 0.5f), rimPaint);
+            rimPaint.setShader(null);
+            rimPaint.setStrokeWidth(Math.max(1f, 0.75f * d));
+            rimPaint.setColor(lightBg ? 0x18000000 : 0x1CFFFFFF);
+            float inset = rimPaint.getStrokeWidth() * 0.5f;
+            tempRect.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+            canvas.drawRoundRect(tempRect, Math.max(1f, radius - inset), Math.max(1f, radius - inset), rimPaint);
         }
 
-        private void drawAppleDroplet(Canvas canvas, RectF rect, float radius, boolean lightBg, float lift) {
-            if (lightBg) {
-                shadowPaint.setColor(0x22000000);
-                tempRect.set(rect.left, rect.top + 1.8f * d, rect.right, rect.bottom + 3.2f * d);
-                canvas.drawRoundRect(tempRect, radius, radius, shadowPaint);
-
-                dropletFillPaint.setShader(new LinearGradient(
-                        0f, rect.top, 0f, rect.bottom,
-                        0xFAFFFFFF, 0xDCEAF2FF, Shader.TileMode.CLAMP));
-                canvas.drawRoundRect(rect, radius, radius, dropletFillPaint);
-            } else {
-                // Multi-stop translucent liquid lens dome + soft inner bounce glow
-                int topA = Math.round((0.30f + lift * 0.14f) * 255);
-                int midA = Math.round((0.15f + lift * 0.08f) * 255);
-                int botA = Math.round((0.20f + lift * 0.08f) * 255);
-                dropletFillPaint.setShader(new LinearGradient(
-                        0f, rect.top, 0f, rect.bottom,
-                        new int[]{(topA << 24) | 0x00F4F8FF, (midA << 24) | 0x00DCEBFF, (botA << 24) | 0x00FFFFFF},
-                        new float[]{0f, 0.52f, 1f},
-                        Shader.TileMode.CLAMP));
-                canvas.drawRoundRect(rect, radius, radius, dropletFillPaint);
-            }
-
-            // Inner meniscus dome sheen in top 42% of droplet
-            tempRect.set(rect.left + 3 * d, rect.top + 1.5f * d, rect.right - 3 * d, rect.top + rect.height() * 0.44f);
-            float domeR = tempRect.height() * 0.5f;
+        /** Sleek resting translucent glass droplet pill behind the active tab (iOS 26 style). */
+        private void drawRestingGlassDroplet(Canvas canvas, RectF rect, boolean lightBg) {
+            float radius = rect.height() * 0.5f;
             dropletFillPaint.setShader(new LinearGradient(
-                    0f, tempRect.top, 0f, tempRect.bottom,
-                    lightBg ? 0x99FFFFFF : 0x2EFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
-            canvas.drawRoundRect(tempRect, domeR, domeR, dropletFillPaint);
+                    0f, rect.top, 0f, rect.bottom,
+                    lightBg ? 0x26000000 : 0x34FFFFFF,
+                    lightBg ? 0x14000000 : 0x1CFFFFFF,
+                    Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rect, radius, radius, dropletFillPaint);
+            dropletFillPaint.setShader(null);
 
-            // Crisp Fresnel top-left / ice-blue bottom-right specular rim on the droplet
-            float sw = Math.max(1.2f, 0.85f * d);
+            float sw = Math.max(1f, 0.8f * d);
             dropletRimPaint.setStrokeWidth(sw);
             dropletRimPaint.setShader(new LinearGradient(
                     rect.left, rect.top, rect.right, rect.bottom,
-                    new int[]{lightBg ? 0xFFFFFFFF : 0x8AFFFFFF, 0x14FFFFFF, lightBg ? 0x72C4E4FF : 0x52BCE0FF},
+                    new int[]{lightBg ? 0x9EFFFFFF : 0x72FFFFFF, 0x0EFFFFFF, lightBg ? 0x48FFFFFF : 0x42FFFFFF},
                     new float[]{0f, 0.50f, 1f},
                     Shader.TileMode.CLAMP));
             tempRect.set(rect.left + sw * 0.5f, rect.top + sw * 0.5f,
                     rect.right - sw * 0.5f, rect.bottom - sw * 0.5f);
             canvas.drawRoundRect(tempRect, Math.max(1f, radius - sw * 0.5f),
                     Math.max(1f, radius - sw * 0.5f), dropletRimPaint);
+            dropletRimPaint.setShader(null);
         }
 
         private void drawMd3BarSurface(Canvas canvas, RectF rect, float radius, boolean lightBg) {
@@ -1887,15 +2002,19 @@ public final class HerNavStyler {
                                 cx - pBox * 0.5f, cy - pBox * 0.5f, pBox,
                                 lightBg ? 0xFF0A0D14 : 0xFFFFFFFF, false, 1.65f * d);
                     } else {
-                        float bw = r * 2.52f;
-                        float bh = r * 1.84f;
+                        // Authentic iOS 26 high-contrast "+" floating capsule pill (Video 1!)
+                        float bw = r * 2.58f;
+                        float bh = r * 1.90f;
                         tempRect.set(cx - bw * 0.5f, cy - bh * 0.5f, cx + bw * 0.5f, cy + bh * 0.5f);
-                        iconFillPaint.setColor(lightBg ? 0x16000000 : 0x24FFFFFF);
+                        iconFillPaint.setColor(lightBg ? 0xFF141821 : 0xF5FFFFFF);
                         canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconFillPaint);
-                        float pBox = r * 1.45f;
+                        iconStrokePaint.setColor(lightBg ? 0x40FFFFFF : 0x66FFFFFF);
+                        iconStrokePaint.setStrokeWidth(Math.max(1f, 0.75f * d));
+                        canvas.drawRoundRect(tempRect, bh * 0.5f, bh * 0.5f, iconStrokePaint);
+                        float pBox = r * 1.48f;
                         HerVectorIcons.drawIcon(canvas, HerVectorIcons.ICON_PLUS,
                                 cx - pBox * 0.5f, cy - pBox * 0.5f, pBox,
-                                lightBg ? 0xFF0A0D14 : 0xFFFFFFFF, false, 2.05f * d);
+                                lightBg ? 0xFFFFFFFF : 0xFF12151C, false, 2.15f * d);
                     }
                     break;
                 }

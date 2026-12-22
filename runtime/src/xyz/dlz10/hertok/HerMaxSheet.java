@@ -71,6 +71,20 @@ public final class HerMaxSheet {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             w.setDimAmount(0.58f);
+            if (Build.VERSION.SDK_INT >= 31
+                    && HerTokConfig.isGlassSheetsEnabled()
+                    && HerTokConfig.isLiquidGlassActive()
+                    && !HerTokConfig.isWeakPhoneMode()) {
+                int blurDp = HerTokConfig.getGlassBlurDp();
+                if (blurDp > 0) {
+                    try {
+                        float d = act.getResources().getDisplayMetrics().density;
+                        w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+                        w.setBackgroundBlurRadius(Math.round(Math.min(28f, Math.max(4f, blurDp * 1.2f)) * d));
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
         }
         return dlg;
     }
@@ -114,15 +128,21 @@ public final class HerMaxSheet {
         container.setOrientation(LinearLayout.VERTICAL);
         float d = act.getResources().getDisplayMetrics().density;
         int padH = Math.round(18 * d);
-        int sheetBg = theme.isIosGlass()
-                ? (theme.isDark ? 0xF01B1E28 : 0xF5FFFFFF)
+        boolean useGlassSheet = theme.isIosGlass()
+                && HerTokConfig.isGlassSheetsEnabled()
+                && !HerTokConfig.isWeakPhoneMode();
+        int sheetBg = useGlassSheet
+                ? (theme.isDark ? 0xDC191D28 : 0xE6FFFFFF)
                 : theme.surfaceCard;
+        int sheetStroke = useGlassSheet
+                ? (theme.isDark ? 0x38FFFFFF : 0x26000000)
+                : theme.strokeSubtle;
         float topRad = theme.isMinimal() ? Math.round(16 * d) : (theme.isIosGlass() ? Math.round(28 * d) : Math.round(26 * d));
         float cardRad = theme.isMinimal() ? Math.round(14 * d) : (theme.isIosGlass() ? Math.round(22 * d) : Math.round(24 * d));
         if (bottomSheet) {
             container.setPadding(padH, Math.round(12 * d), padH, Math.round(22 * d));
             container.setBackground(HerMaxShapes.topRoundedSheet(
-                    sheetBg, theme.strokeSubtle, topRad));
+                    sheetBg, sheetStroke, topRad));
 
             View handle = new View(act);
             GradientDrawable hg = new GradientDrawable();
@@ -136,7 +156,7 @@ public final class HerMaxSheet {
         } else {
             container.setPadding(padH, Math.round(20 * d), padH, Math.round(16 * d));
             container.setBackground(HerMaxShapes.squircleCard(
-                    sheetBg, theme.strokeSubtle, cardRad));
+                    sheetBg, sheetStroke, cardRad));
         }
         return container;
     }
@@ -738,9 +758,16 @@ public final class HerMaxSheet {
             int padV = Math.round(11 * d);
             container.setPadding(padH, padV, padH, padV);
 
-            if (theme.isIosGlass()) {
-                int bg = theme.isDark ? 0xEE1C1C1E : 0xF4FFFFFF;
-                int rim = theme.isDark ? 0x33FFFFFF : 0x22000000;
+            boolean useGlassBanner = theme.isIosGlass()
+                    && HerTokConfig.isGlassSheetsEnabled()
+                    && !HerTokConfig.isWeakPhoneMode();
+            if (useGlassBanner) {
+                int bg = theme.isDark ? 0xDC1A1E28 : 0xE6FFFFFF;
+                int rim = theme.isDark ? 0x3AFFFFFF : 0x26000000;
+                container.setBackground(HerMaxShapes.squircleCard(bg, rim, 22 * d));
+            } else if (theme.isIosGlass()) {
+                int bg = theme.isDark ? 0xFF1C1C1E : 0xFFFFFFFF;
+                int rim = theme.isDark ? 0x22FFFFFF : 0x1A000000;
                 container.setBackground(HerMaxShapes.squircleCard(bg, rim, 22 * d));
             } else if (theme.isMinimal()) {
                 container.setBackground(HerMaxShapes.squircleCard(theme.surfaceCard, theme.strokeSubtle, 12 * d));

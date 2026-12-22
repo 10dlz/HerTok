@@ -118,6 +118,15 @@ public final class HerTokConfig {
     public static final String KEY_NAV_GLASS = "ui_nav_glass";
     public static final String KEY_LIVE_GLASS = "ui_live_glass";
     public static final String KEY_TOTAL_GLASS = "ui_total_glass";
+    public static final String KEY_GLASS_TAB_HOME = "glass_tab_home";
+    public static final String KEY_GLASS_TAB_FRIENDS = "glass_tab_friends";
+    public static final String KEY_GLASS_TAB_INBOX = "glass_tab_inbox";
+    public static final String KEY_GLASS_TAB_PROFILE = "glass_tab_profile";
+    public static final String KEY_GLASS_SHEETS = "glass_sheets";
+    public static final String KEY_GLASS_ACTIVE_DROPLET = "glass_active_droplet";
+    public static final String KEY_GLASS_RAINBOW = "glass_rainbow_pct";
+    public static final String KEY_GLASS_REFRACTION = "glass_refraction_pct";
+    public static final String KEY_GLASS_BLUR = "glass_blur_dp";
     public static final String KEY_GLASS_ALPHA = "ui_glass_alpha";
     public static final String KEY_GLASS_RADIUS = "ui_glass_radius";
     public static final String KEY_DOCK_HEIGHT = "ui_dock_height";
@@ -354,6 +363,15 @@ public final class HerTokConfig {
     private static volatile boolean sNavGlass = true;
     private static volatile boolean sLiveGlass = true;
     private static volatile boolean sTotalGlass = false;
+    private static volatile boolean sGlassTabHome = true;
+    private static volatile boolean sGlassTabFriends = true;
+    private static volatile boolean sGlassTabInbox = true;
+    private static volatile boolean sGlassTabProfile = true;
+    private static volatile boolean sGlassSheets = true;
+    private static volatile boolean sGlassActiveDroplet = true;
+    private static volatile int sGlassRainbowPct = 55;
+    private static volatile int sGlassRefractionPct = 75;
+    private static volatile int sGlassBlurDp = 4;
     private static volatile String sAppIconVariant = "classic";
     private static volatile String sActiveStylePack = "";
     private static volatile String sPluginCatalogUrl = "";
@@ -582,6 +600,15 @@ public final class HerTokConfig {
         sNavGlass = p.getBoolean(KEY_NAV_GLASS, true);
         sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, true);
         sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, false);
+        sGlassTabHome = p.getBoolean(KEY_GLASS_TAB_HOME, true);
+        sGlassTabFriends = p.getBoolean(KEY_GLASS_TAB_FRIENDS, true);
+        sGlassTabInbox = p.getBoolean(KEY_GLASS_TAB_INBOX, true);
+        sGlassTabProfile = p.getBoolean(KEY_GLASS_TAB_PROFILE, true);
+        sGlassSheets = p.getBoolean(KEY_GLASS_SHEETS, true);
+        sGlassActiveDroplet = p.getBoolean(KEY_GLASS_ACTIVE_DROPLET, true);
+        sGlassRainbowPct = Math.max(0, Math.min(100, p.getInt(KEY_GLASS_RAINBOW, 55)));
+        sGlassRefractionPct = Math.max(0, Math.min(100, p.getInt(KEY_GLASS_REFRACTION, 75)));
+        sGlassBlurDp = Math.max(0, Math.min(24, p.getInt(KEY_GLASS_BLUR, 4)));
         sAppIconVariant = nonNull(p.getString(KEY_APP_ICON_VARIANT, "classic"));
         if (sAppIconVariant.isEmpty()) sAppIconVariant = "classic";
         sActiveStylePack = nonNull(p.getString(KEY_ACTIVE_STYLE_PACK, ""));
@@ -749,6 +776,18 @@ public final class HerTokConfig {
                     .putBoolean("ui_v247_clean_ux", true)
                     .apply();
         }
+        if (!p.getBoolean("ui_v301_liquid_glass_migrated", false)) {
+            if ("ios_glass".equalsIgnoreCase(sUiStyle)
+                    || "ios_glass".equalsIgnoreCase(sDesignMode)
+                    || "ios_split".equalsIgnoreCase(sDesignMode)
+                    || "glass".equalsIgnoreCase(sDesignMode)) {
+                sLiveGlass = true;
+            }
+            p.edit()
+                    .putBoolean(KEY_LIVE_GLASS, sLiveGlass)
+                    .putBoolean("ui_v301_liquid_glass_migrated", true)
+                    .apply();
+        }
 
         freezeRegionOnce();
     }
@@ -799,7 +838,6 @@ public final class HerTokConfig {
         if (key.startsWith("reg_") || key.startsWith("flag_")) return true;
         return KEY_AD_BLOCK.equals(key)
                 || KEY_STUDIO_ROW.equals(key)
-                || KEY_LIVE_GLASS.equals(key)
                 || KEY_CARD_CORNERS.equals(key)
                 || KEY_GOOGLE_AUTH_FALLBACK.equals(key);
     }
@@ -889,6 +927,12 @@ public final class HerTokConfig {
         else if (KEY_NAV_GLASS.equals(key)) sNavGlass = value;
         else if (KEY_LIVE_GLASS.equals(key)) sLiveGlass = value;
         else if (KEY_TOTAL_GLASS.equals(key)) sTotalGlass = value;
+        else if (KEY_GLASS_TAB_HOME.equals(key)) sGlassTabHome = value;
+        else if (KEY_GLASS_TAB_FRIENDS.equals(key)) sGlassTabFriends = value;
+        else if (KEY_GLASS_TAB_INBOX.equals(key)) sGlassTabInbox = value;
+        else if (KEY_GLASS_TAB_PROFILE.equals(key)) sGlassTabProfile = value;
+        else if (KEY_GLASS_SHEETS.equals(key)) sGlassSheets = value;
+        else if (KEY_GLASS_ACTIVE_DROPLET.equals(key)) sGlassActiveDroplet = value;
         else if (KEY_DOCK_HIDE_FRIENDS.equals(key)) sDockHideFriends = value;
         else if (KEY_DOCK_HIDE_CREATE.equals(key)) sDockHideCreate = value;
         else if (KEY_DOCK_HIDE_INBOX.equals(key)) sDockHideInbox = value;
@@ -937,6 +981,9 @@ public final class HerTokConfig {
         else if (KEY_SKIP_INTRO_SEC.equals(key)) sSkipIntroSec = value;
         else if (KEY_GLASS_ALPHA.equals(key)) sGlassAlpha = Math.max(20, Math.min(95, value));
         else if (KEY_GLASS_RADIUS.equals(key)) sGlassRadius = Math.max(8, Math.min(34, value));
+        else if (KEY_GLASS_RAINBOW.equals(key)) sGlassRainbowPct = Math.max(0, Math.min(100, value));
+        else if (KEY_GLASS_REFRACTION.equals(key)) sGlassRefractionPct = Math.max(0, Math.min(100, value));
+        else if (KEY_GLASS_BLUR.equals(key)) sGlassBlurDp = Math.max(0, Math.min(24, value));
         else if (KEY_DOCK_HEIGHT.equals(key)) sDockHeight = Math.max(44, Math.min(68, value));
         else if (KEY_UI_ZOOM.equals(key)) sUiZoom = Math.max(85, Math.min(120, value));
         else if (KEY_CUSTOM_ACCENT_RGB.equals(key)) sCustomAccentRgb = value;
@@ -1243,6 +1290,31 @@ public final class HerTokConfig {
     public static boolean isNavGlass() { ensureInit(); return sNavGlass; }
     public static boolean isLiveGlass() { ensureInit(); return sLiveGlass && !sWeakPhone; }
     public static boolean isTotalGlass() { ensureInit(); return sTotalGlass; }
+    public static boolean isGlassTabHomeEnabled() { ensureInit(); return sGlassTabHome; }
+    public static boolean isGlassTabFriendsEnabled() { ensureInit(); return sGlassTabFriends; }
+    public static boolean isGlassTabInboxEnabled() { ensureInit(); return sGlassTabInbox; }
+    public static boolean isGlassTabProfileEnabled() { ensureInit(); return sGlassTabProfile; }
+    public static boolean isGlassSheetsEnabled() { ensureInit(); return sGlassSheets && !sWeakPhone; }
+    public static boolean isGlassActiveDropletEnabled() { ensureInit(); return sGlassActiveDroplet; }
+    public static int getGlassRainbowPct() { ensureInit(); return sGlassRainbowPct; }
+    public static int getGlassRefractionPct() { ensureInit(); return sGlassRefractionPct; }
+    public static int getGlassBlurDp() { ensureInit(); return sGlassBlurDp; }
+    public static boolean isGlassEnabledForTab(int tabKind) {
+        ensureInit();
+        if (sWeakPhone || !sLiveGlass) return false;
+        switch (tabKind) {
+            case 0: return sGlassTabHome;
+            case 1: return sGlassTabFriends;
+            case 3: return sGlassTabInbox;
+            case 4: return sGlassTabProfile;
+            default: return sGlassTabHome;
+        }
+    }
+    public static boolean isAnyTabGlassEnabled() {
+        ensureInit();
+        if (sWeakPhone || !sLiveGlass) return false;
+        return sGlassTabHome || sGlassTabFriends || sGlassTabInbox || sGlassTabProfile;
+    }
     public static int getGlassAlpha() { ensureInit(); return sGlassAlpha; }
     public static int getGlassRadiusDp() { ensureInit(); return sGlassRadius; }
     public static int getDockHeightDp() { ensureInit(); return sDockHeight; }
@@ -1443,6 +1515,15 @@ public final class HerTokConfig {
             data.put(KEY_NAV_GLASS, sNavGlass);
             data.put(KEY_LIVE_GLASS, sLiveGlass);
             data.put(KEY_TOTAL_GLASS, sTotalGlass);
+            data.put(KEY_GLASS_TAB_HOME, sGlassTabHome);
+            data.put(KEY_GLASS_TAB_FRIENDS, sGlassTabFriends);
+            data.put(KEY_GLASS_TAB_INBOX, sGlassTabInbox);
+            data.put(KEY_GLASS_TAB_PROFILE, sGlassTabProfile);
+            data.put(KEY_GLASS_SHEETS, sGlassSheets);
+            data.put(KEY_GLASS_ACTIVE_DROPLET, sGlassActiveDroplet);
+            data.put(KEY_GLASS_RAINBOW, sGlassRainbowPct);
+            data.put(KEY_GLASS_REFRACTION, sGlassRefractionPct);
+            data.put(KEY_GLASS_BLUR, sGlassBlurDp);
             data.put(KEY_GLASS_ALPHA, sGlassAlpha);
             data.put(KEY_GLASS_RADIUS, sGlassRadius);
             data.put(KEY_DOCK_HEIGHT, sDockHeight);
@@ -1799,6 +1880,12 @@ public final class HerTokConfig {
         setBoolean(KEY_NAV_GLASS, false);
         setBoolean(KEY_LIVE_GLASS, false);
         setBoolean(KEY_TOTAL_GLASS, false);
+        setBoolean(KEY_GLASS_TAB_HOME, false);
+        setBoolean(KEY_GLASS_TAB_FRIENDS, false);
+        setBoolean(KEY_GLASS_TAB_INBOX, false);
+        setBoolean(KEY_GLASS_TAB_PROFILE, false);
+        setBoolean(KEY_GLASS_SHEETS, false);
+        setBoolean(KEY_GLASS_ACTIVE_DROPLET, false);
         setBoolean(KEY_ACCENT_ENABLED, false);
         setBoolean(KEY_SYS_BARS, false);
         setBoolean(KEY_AD_BLOCK, false);
