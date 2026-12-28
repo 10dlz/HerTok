@@ -60,6 +60,7 @@ public final class HerTokEntryRow {
             LinearLayout root = new LinearLayout(uiCtx);
             root.setOrientation(LinearLayout.VERTICAL);
             root.setBackgroundColor(theme.bgCanvas);
+            HerGlassEngine.markSkipAutoGlass(root);
 
             // Prevent double status-bar padding by handling top inset once on our root wrapper
             composeView.setFitsSystemWindows(false);
@@ -125,6 +126,8 @@ public final class HerTokEntryRow {
             FrameLayout hertokPane = new FrameLayout(uiCtx);
             hertokPane.setVisibility(View.GONE);
             hertokPane.setBackgroundColor(theme.bgCanvas);
+            hertokPane.setClickable(true);
+            HerGlassEngine.markSkipAutoGlass(hertokPane);
             contentHost.addView(hertokPane, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -138,36 +141,48 @@ public final class HerTokEntryRow {
             Runnable applyChromeTheme = () -> {
                 HerTokTheme t = HerTokTheme.resolve(uiCtx);
                 themeRef[0] = t;
-                root.setBackgroundColor(t.bgCanvas);
-                tabHeader.setBackgroundColor(t.bgCanvas);
-                headerDivider.setBackgroundColor(t.hairline);
+                // When showing native TikTok Settings, match TikTok's own light/dark system surface!
+                int uiNight = uiCtx.getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK;
+                boolean ttIsDark = (uiNight == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+                boolean useDarkBar = onHerTok[0] ? t.isDark : ttIsDark;
+                int barCanvas = onHerTok[0] ? t.bgCanvas : (ttIsDark ? 0xFF121212 : 0xFFF8F8F8);
+                int barDivider = onHerTok[0] ? t.hairline : (ttIsDark ? 0x1FFFFFFF : 0x14000000);
+                int dynBg = useDarkBar
+                        ? (t.isIosGlass() ? 0xFF1C1C1E : t.surfaceElevated)
+                        : 0xFFE8E8ED;
+                int dynFgActive = useDarkBar ? 0xFFFFFFFF : 0xFF161823;
+                int dynFgIdle = useDarkBar ? 0xAAFFFFFF : 0x99161823;
+
+                root.setBackgroundColor(barCanvas);
+                tabHeader.setBackgroundColor(barCanvas);
+                headerDivider.setBackgroundColor(barDivider);
                 hertokPane.setBackgroundColor(t.bgCanvas);
                 float dynRad = t.isMinimal() ? 8 * d : (t.isIosGlass() ? 11 * d : 999f);
-                int dynBg = t.isIosGlass() ? (t.isDark ? 0xFF1C1C1E : 0xFFE5E5EA) : t.surfaceElevated;
                 float dynStroke = t.isMinimal() ? Math.max(1f, 0.85f * d) : 0f;
                 segPill.setBackground(HerMaxShapes.rounded(dynBg, t.strokeSubtle, dynStroke, dynRad));
-                styleTabButton(tabTikTok, !onHerTok[0], t);
-                styleTabButton(tabHerTok, onHerTok[0], t);
-                applyEmbeddedWindowBars(act, t);
+                styleTabButtonAdaptive(tabTikTok, !onHerTok[0], t, useDarkBar, dynFgActive, dynFgIdle);
+                styleTabButtonAdaptive(tabHerTok, onHerTok[0], t, useDarkBar, dynFgActive, dynFgIdle);
+                applyEmbeddedWindowBars(act, onHerTok[0] ? t : null, !useDarkBar, barCanvas);
             };
             sActiveChromeRefresher = applyChromeTheme;
-            applyEmbeddedWindowBars(act, theme);
+            applyChromeTheme.run();
 
             Runnable showTikTok = () -> {
                 if (!onHerTok[0]) return;
                 onHerTok[0] = false;
-                styleTabButton(tabTikTok, true, themeRef[0]);
-                styleTabButton(tabHerTok, false, themeRef[0]);
+                applyChromeTheme.run();
+                HerMotion.animateTogglePop(tabTikTok.root);
                 hertokPane.setVisibility(View.GONE);
                 composeView.setVisibility(View.VISIBLE);
-                composeView.setAlpha(0f);
-                composeView.animate().alpha(1f).setDuration(180L).start();
+                HerMotion.enter(composeView, -1f);
             };
 
             Runnable showHerTok = () -> {
                 if (onHerTok[0]) return;
                 onHerTok[0] = true;
                 applyChromeTheme.run();
+                HerMotion.animateTogglePop(tabHerTok.root);
                 if (!hertokBuilt[0]) {
                     hertokBuilt[0] = true;
                     try {
@@ -182,9 +197,7 @@ public final class HerTokEntryRow {
                 }
                 composeView.setVisibility(View.GONE);
                 hertokPane.setVisibility(View.VISIBLE);
-                hertokPane.setAlpha(0f);
-                hertokPane.setTranslationX(16 * d);
-                hertokPane.animate().alpha(1f).translationX(0f).setDuration(220L).start();
+                HerMotion.enter(hertokPane, 1f);
             };
 
             tabTikTok.root.setOnClickListener(v -> {
@@ -236,6 +249,29 @@ public final class HerTokEntryRow {
         TabItem item = new TabItem(row, iv, tv, iconType);
         styleTabButton(item, selected, theme);
         return item;
+    }
+
+    private static void styleTabButtonAdaptive(
+            TabItem item, boolean selected, HerTokTheme theme,
+            boolean darkBar, int fgActive, int fgIdle) {
+        item.label.setTextColor(selected ? fgActive : fgIdle);
+        item.label.setTypeface(Typeface.create("sans-serif-medium", selected ? Typeface.BOLD : Typeface.NORMAL));
+        if (selected) {
+            float d = item.root.getResources().getDisplayMetrics().density;
+            float rad = theme.isMinimal() ? 6 * d : (theme.isIosGlass() ? 8.5f * d : 999f);
+            int selBg = darkBar
+                    ? (theme.isIosGlass() ? 0xFF3A3A3C : theme.primaryContainer)
+                    : 0xFFFFFFFF;
+            int selStroke = darkBar ? 0x26FFFFFF : 0x14000000;
+            item.root.setBackground(HerMaxShapes.rounded(selBg, selStroke, Math.max(1f, 0.7f * d), rad));
+        } else {
+            item.root.setBackground(null);
+        }
+        if (item.icon != null && item.iconType != 0) {
+            int icCol = selected ? (darkBar ? theme.primaryAccent : 0xFF161823) : fgIdle;
+            item.icon.setImageDrawable(new HerMaxShapes.GlyphDrawable(
+                    item.iconType, icCol, !theme.isMinimal() && selected));
+        }
     }
 
     private static void styleTabButton(TabItem item, boolean selected, HerTokTheme theme) {
@@ -314,14 +350,14 @@ public final class HerTokEntryRow {
         LinearLayout txtCol = new LinearLayout(activity);
         txtCol.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(activity);
-        title.setText("Настройки HerTok");
+        title.setText(HerLang.tr("Настройки HerTok", "HerTok Settings"));
         title.setTextColor(theme.onPrimaryContainer);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         txtCol.addView(title);
 
         TextView sub = new TextView(activity);
-        sub.setText("Лента, плеер, стили интерфейса и приватность");
+        sub.setText(HerLang.tr("Лента, плеер, стили интерфейса и приватность", "Feed, player, UI styles & privacy"));
         sub.setTextColor(theme.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         txtCol.addView(sub);
@@ -361,19 +397,19 @@ public final class HerTokEntryRow {
         return Math.round(28 * ctx.getResources().getDisplayMetrics().density);
     }
 
-    private static void applyEmbeddedWindowBars(Activity act, HerTokTheme t) {
-        if (act == null || t == null) return;
+    private static void applyEmbeddedWindowBars(Activity act, HerTokTheme t, boolean lightBars, int barColor) {
+        if (act == null) return;
         try {
             Window w = act.getWindow();
             if (w == null) return;
-            w.setStatusBarColor(t.bgCanvas);
+            w.setStatusBarColor(barColor);
             if (Build.VERSION.SDK_INT >= 21) {
-                w.setNavigationBarColor(t.bgCanvas);
+                w.setNavigationBarColor(t != null ? t.bgCanvas : barColor);
             }
             if (Build.VERSION.SDK_INT >= 23) {
                 View decor = w.getDecorView();
                 int flags = decor.getSystemUiVisibility();
-                if (t.isLight) {
+                if (lightBars) {
                     flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                     if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
                 } else {

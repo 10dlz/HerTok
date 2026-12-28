@@ -33,6 +33,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerTokConfig;
 import xyz.dlz10.hertok.HerTokProvider;
@@ -115,7 +116,7 @@ public final class HerPluginManager {
             if (sBooted) return;
             sAppContext = ctx.getApplicationContext();
             sBooted = true;
-            HerPluginLog.add("core", "INFO", "Запуск HerPlugin Platform (API v" + HerHostApi.API_VERSION + ")");
+            HerPluginLog.add("core", "INFO", HerLang.tr("Запуск HerPlugin Platform (API v", "Starting HerPlugin Platform (API v") + HerHostApi.API_VERSION + ")");
 
             // 1. Register built-in working modules first
             for (HerBuiltinModules.Spec spec : HerBuiltinModules.createAll()) {
@@ -218,7 +219,7 @@ public final class HerPluginManager {
             if (lp.instance == null && lp.manifest.kind == HerPluginManifest.KIND_DEX) {
                 File dex = new File(lp.dir, "module.dex");
                 if (!dex.isFile()) {
-                    throw new IllegalStateException("Файл module.dex не найден");
+                    throw new IllegalStateException(HerLang.tr("Файл module.dex не найден", "module.dex file not found"));
                 }
                 // Android 14+ SAFER_DYNAMIC_CODE_LOADING requires read-only DEX files
                 try { dex.setWritable(false, false); } catch (Throwable ignored) {}
@@ -230,7 +231,7 @@ public final class HerPluginManager {
                         HerModule.class.getClassLoader());
                 Class<?> cls = loader.loadClass(lp.manifest.entryClass);
                 if (!HerModule.class.isAssignableFrom(cls)) {
-                    throw new IllegalStateException("Класс " + lp.manifest.entryClass + " не наследует HerModule");
+                    throw new IllegalStateException(HerLang.trFmt("Класс %s не наследует HerModule", "Class %s does not extend HerModule", lp.manifest.entryClass));
                 }
                 lp.instance = (HerModule) cls.getDeclaredConstructor().newInstance();
             }
@@ -238,7 +239,7 @@ public final class HerPluginManager {
                 HostApiImpl api = new HostApiImpl(lp.manifest.id, lp.dir, pluginDataDir(lp.manifest.id));
                 lp.instance.attachHost(api);
                 lp.instance.onBoot(api);
-                HerPluginLog.add(lp.manifest.id, "INFO", "Модуль активирован (" + lp.manifest.kindBadge() + ")");
+                HerPluginLog.add(lp.manifest.id, "INFO", HerLang.tr("Модуль активирован (", "Module activated (") + lp.manifest.kindBadge() + ")");
             }
         } catch (Throwable t) {
             lp.tripFault("onBoot", t);
@@ -255,7 +256,7 @@ public final class HerPluginManager {
             HerPluginLog.error(lp.manifest.id, "onShutdown", t);
         }
         removeQuickActionsFor(lp.manifest.id);
-        HerPluginLog.add(lp.manifest.id, "INFO", "Модуль остановлен");
+        HerPluginLog.add(lp.manifest.id, "INFO", HerLang.tr("Модуль остановлен", "Module stopped"));
     }
 
     private static void rebuildBusSnapshot() {
@@ -342,7 +343,7 @@ public final class HerPluginManager {
             deleteRecursive(lp.dir);
             deleteRecursive(dexOptDir(id));
             rebuildBusSnapshot();
-            HerPluginLog.add(id, "INFO", "Плагин удалён");
+            HerPluginLog.add(id, "INFO", HerLang.tr("Плагин удалён", "Plugin uninstalled"));
             return true;
         }
     }
@@ -379,7 +380,7 @@ public final class HerPluginManager {
     public static LoadedPlugin installHtpBytes(Context ctx, byte[] zipBytes) throws Exception {
         if (!sBooted) boot(ctx);
         if (zipBytes == null || zipBytes.length < 32) {
-            throw new IllegalArgumentException("Файл .htp пуст или повреждён");
+            throw new IllegalArgumentException(HerLang.tr("Файл .htp пуст или повреждён", ".htp file is empty or corrupted"));
         }
         byte[] manifestBytes = null;
         byte[] dexBytes = null;
@@ -391,24 +392,24 @@ public final class HerPluginManager {
                 if (entry.isDirectory()) continue;
                 String name = entry.getName();
                 if (name.contains("/") || name.contains("\\") || name.contains("..")) {
-                    throw new IllegalArgumentException("Запрещённые вложенные пути в архиве: " + name);
+                    throw new IllegalArgumentException(HerLang.tr("Запрещённые вложенные пути в архиве: ", "Disallowed nested paths in archive: ") + name);
                 }
                 if ("plugin.json".equals(name) || "manifest.json".equals(name)) {
-                    if (manifestBytes != null) throw new IllegalArgumentException("Дублирующийся манифест");
+                    if (manifestBytes != null) throw new IllegalArgumentException(HerLang.tr("Дублирующийся манифест", "Duplicate manifest"));
                     manifestBytes = readLimited(zis, HerPluginManifest.MAX_MANIFEST_BYTES);
                 } else if ("module.dex".equals(name) || "classes.dex".equals(name)) {
-                    if (dexBytes != null) throw new IllegalArgumentException("Дублирующийся DEX");
+                    if (dexBytes != null) throw new IllegalArgumentException(HerLang.tr("Дублирующийся DEX", "Duplicate DEX"));
                     dexBytes = readLimited(zis, HerPluginManifest.MAX_DEX_BYTES);
                 } else if ("icon.png".equals(name)) {
-                    if (iconBytes != null) throw new IllegalArgumentException("Дублирующаяся иконка");
+                    if (iconBytes != null) throw new IllegalArgumentException(HerLang.tr("Дублирующаяся иконка", "Duplicate icon"));
                     iconBytes = readLimited(zis, HerPluginManifest.MAX_ICON_BYTES);
                 } else {
-                    throw new IllegalArgumentException("Недопустимый файл в .htp: " + name);
+                    throw new IllegalArgumentException(HerLang.tr("Недопустимый файл в .htp: ", "Disallowed file in .htp: ") + name);
                 }
             }
         }
-        if (manifestBytes == null) throw new IllegalArgumentException("В архиве отсутствует plugin.json");
-        if (dexBytes == null) throw new IllegalArgumentException("В архиве отсутствует module.dex");
+        if (manifestBytes == null) throw new IllegalArgumentException(HerLang.tr("В архиве отсутствует plugin.json", "Missing plugin.json in archive"));
+        if (dexBytes == null) throw new IllegalArgumentException(HerLang.tr("В архиве отсутствует module.dex", "Missing module.dex in archive"));
 
         String manifestStr = new String(manifestBytes, StandardCharsets.UTF_8);
         HerPluginManifest m = HerPluginManifest.parseJson(manifestStr, HerPluginManifest.KIND_DEX);
@@ -437,18 +438,18 @@ public final class HerPluginManager {
             saveEnabledPref(m.id, false);
             REGISTRY.put(m.id, lp);
             rebuildBusSnapshot();
-            HerPluginLog.add(m.id, "INFO", "Установлен .htp v" + m.version + " (выключен до активации)");
+            HerPluginLog.add(m.id, "INFO", HerLang.trFmt("Установлен .htp v%s (выключен до активации)", "Installed .htp v%s (disabled until enabled)", m.version));
             return lp;
         }
     }
 
     /** Auto-detect format (.htp / .htjs / .htui) from raw bytes and install. Returns human summary. */
     public static String installAutoBytes(Context ctx, byte[] data, String hintName) throws Exception {
-        if (data == null || data.length == 0) throw new IllegalArgumentException("Пустой файл");
+        if (data == null || data.length == 0) throw new IllegalArgumentException(HerLang.tr("Пустой файл", "Empty file"));
         boolean isZip = data.length >= 4 && data[0] == 'P' && data[1] == 'K';
         if (isZip) {
             LoadedPlugin lp = installHtpBytes(ctx, data);
-            return "Плагин " + lp.manifest.name + " v" + lp.manifest.version + " установлен (включите в разделе Плагины)";
+            return HerLang.trFmt("Плагин %s v%s установлен (включите в разделе Плагины)", "Plugin %s v%s installed (enable it in Plugins)", lp.manifest.name, lp.manifest.version);
         }
         String text = new String(data, StandardCharsets.UTF_8).trim();
         if (text.startsWith("{")) {
@@ -456,17 +457,17 @@ public final class HerPluginManager {
                     || text.contains("\"htui\"")) {
                 HerStylePackManager.StylePack pack = HerStylePackManager.install(ctx, text);
                 HerStylePackManager.applyPack(ctx, pack);
-                return "Стиль " + pack.name + " (.htui) установлен и применён";
+                return HerLang.trFmt("Стиль %s (.htui) установлен и применён", "Style %s (.htui) installed and applied", pack.name);
             }
             LoadedPlugin lp = installScript(ctx, text, true);
-            return "Скрипт " + lp.manifest.name + " (.htjs) установлен и запущен";
+            return HerLang.trFmt("Скрипт %s (.htjs) установлен и запущен", "Script %s (.htjs) installed and started", lp.manifest.name);
         }
-        throw new IllegalArgumentException("Неподдерживаемый формат файла. Поддерживаются .htp, .htjs и .htui");
+        throw new IllegalArgumentException(HerLang.tr("Неподдерживаемый формат файла. Поддерживаются .htp, .htjs и .htui", "Unsupported file format. Supported: .htp, .htjs and .htui"));
     }
 
     public static byte[] readUriBytes(Context ctx, Uri uri, long maxBytes) throws Exception {
         try (InputStream is = ctx.getContentResolver().openInputStream(uri)) {
-            if (is == null) throw new IllegalArgumentException("Не удалось открыть файл");
+            if (is == null) throw new IllegalArgumentException(HerLang.tr("Не удалось открыть файл", "Failed to open file"));
             return readLimited(is, maxBytes);
         }
     }
@@ -490,14 +491,14 @@ public final class HerPluginManager {
         int n;
         while ((n = is.read(buf)) > 0) {
             total += n;
-            if (total > limit) throw new IllegalArgumentException("Превышен лимит размера файла");
+            if (total > limit) throw new IllegalArgumentException(HerLang.tr("Превышен лимит размера файла", "File size limit exceeded"));
             baos.write(buf, 0, n);
         }
         return baos.toByteArray();
     }
 
     private static String readTextFile(File f, long limit) throws Exception {
-        if (f.length() > limit) throw new IllegalArgumentException("Файл слишком велик");
+        if (f.length() > limit) throw new IllegalArgumentException(HerLang.tr("Файл слишком велик", "File is too large"));
         try (FileInputStream fis = new FileInputStream(f)) {
             return new String(readLimited(fis, limit), StandardCharsets.UTF_8);
         }
@@ -599,7 +600,7 @@ public final class HerPluginManager {
                     String safeName = sanitizeFilename(fileName);
                     byte[] data = HerPluginCatalog.httpGetBytes(url, 64 * 1024 * 1024);
                     if (data == null || data.length == 0) {
-                        notifyDownload(listener, null, false, "Сервер не вернул файл");
+                        notifyDownload(listener, null, false, HerLang.tr("Сервер не вернул файл", "Server returned empty file"));
                         return;
                     }
                     File base = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
@@ -641,7 +642,7 @@ public final class HerPluginManager {
                     return;
                 }
                 HerMaxSheet.showMessageDialog(
-                        act, HerTokTheme.resolve(act), title, message, "Понятно", null, null, null);
+                        act, HerTokTheme.resolve(act), title, message, HerLang.tr("Понятно", "Got it"), null, null, null);
             });
         }
 
@@ -659,7 +660,7 @@ public final class HerPluginManager {
         @Override
         public void hideProgress(String jobId) {
             runOnUi(() -> HerMaxSheet.showFloatingBanner(
-                    sAppContext, "Готово", moduleId, HerVectorIcons.ICON_CHECK, 100));
+                    sAppContext, HerLang.tr("Готово", "Done"), moduleId, HerVectorIcons.ICON_CHECK, 100));
         }
 
         @Override

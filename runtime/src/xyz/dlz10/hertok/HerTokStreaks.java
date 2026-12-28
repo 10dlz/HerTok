@@ -325,7 +325,28 @@ public final class HerTokStreaks {
     }
 
     private static final int ALARM_REQ_CODE = 24019;
-    private static final String[] DAY_SHORT_RU = {"Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"};
+    private static final String[] DAY_SHORT_RU = {"\u041f\u043d", "\u0412\u0442", "\u0421\u0440", "\u0427\u0442", "\u041f\u0442", "\u0421\u0431", "\u0412\u0441"};
+    private static final String[] DAY_SHORT_EN = {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"};
+
+    private static String dayShort(int idx) {
+        int i = Math.max(0, Math.min(6, idx));
+        return HerLang.isEn() ? DAY_SHORT_EN[i] : DAY_SHORT_RU[i];
+    }
+
+    public static String localizeStickerTag(String tag) {
+        if (tag == null) return "";
+        String t = tag.trim();
+        if ("FAV".equalsIgnoreCase(t) || "\u0418\u0437\u0431\u0440\u0430\u043d\u043d\u043e\u0435".equalsIgnoreCase(t)) {
+            return HerLang.tr("\u0418\u0437\u0431\u0440\u0430\u043d\u043d\u043e\u0435", "Favorites");
+        }
+        if ("SET".equalsIgnoreCase(t) || "\u041d\u0430\u0431\u043e\u0440".equalsIgnoreCase(t)) {
+            return HerLang.tr("\u041d\u0430\u0431\u043e\u0440", "Pack");
+        }
+        if ("REC".equalsIgnoreCase(t) || "\u041d\u0435\u0434\u0430\u0432\u043d\u0438\u0435".equalsIgnoreCase(t)) {
+            return HerLang.tr("\u041d\u0435\u0434\u0430\u0432\u043d\u0438\u0435", "Recent");
+        }
+        return t;
+    }
 
     public static void syncScheduleAlarm(Context ctx) {
         if (ctx == null) ctx = HerTokConfig.getAppContext();
@@ -450,14 +471,14 @@ public final class HerTokStreaks {
 
     public static String formatSelectedDaysShort() {
         int mask = HerTokConfig.getStreakSchedDays() & 127;
-        if (mask == 127 || mask == 0) return "Каждый день";
-        if (mask == 31) return "Будни (Пн–Пт)";
-        if (mask == 96) return "Выходные (Сб–Вс)";
+        if (mask == 127 || mask == 0) return HerLang.tr("Каждый день", "Every day");
+        if (mask == 31) return HerLang.tr("Будни (Пн–Пт)", "Weekdays (Mon–Fri)");
+        if (mask == 96) return HerLang.tr("Выходные (Сб–Вс)", "Weekends (Sat–Sun)");
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < 7; i++) {
             if ((mask & (1 << i)) != 0) {
                 if (sb.length() > 0) sb.append(", ");
-                sb.append(DAY_SHORT_RU[i]);
+                sb.append(dayShort(i));
             }
         }
         return sb.toString();
@@ -466,11 +487,13 @@ public final class HerTokStreaks {
     public static String formatNextScheduledRun() {
         HerTokConfig.ensureInit();
         if (!HerTokConfig.isStreakSchedEnabled()) {
-            return "Расписание выключено";
+            return HerLang.tr("Расписание выключено", "Schedule disabled");
         }
         String mode = HerTokConfig.getStreakSchedMode();
         if ("expiring".equals(mode)) {
-            return "Умный режим · отправка за " + HerTokConfig.getStreakExpiryHours() + " ч. до сгорания";
+            return HerLang.tr("Умный режим · отправка за ", "Smart mode · send ")
+                    + HerTokConfig.getStreakExpiryHours()
+                    + HerLang.tr(" ч. до сгорания", "h before expiry");
         }
         long nextMs = computeNextTriggerMillis(false);
         long now = System.currentTimeMillis();
@@ -486,22 +509,22 @@ public final class HerTokStreaks {
         String dayPrefix;
         if (cNow.get(Calendar.YEAR) == cNext.get(Calendar.YEAR)
                 && cNow.get(Calendar.DAY_OF_YEAR) == cNext.get(Calendar.DAY_OF_YEAR)) {
-            dayPrefix = "Сегодня";
+            dayPrefix = HerLang.tr("Сегодня", "Today");
         } else {
             Calendar cTom = Calendar.getInstance();
             cTom.add(Calendar.DAY_OF_YEAR, 1);
             if (cTom.get(Calendar.YEAR) == cNext.get(Calendar.YEAR)
                     && cTom.get(Calendar.DAY_OF_YEAR) == cNext.get(Calendar.DAY_OF_YEAR)) {
-                dayPrefix = "Завтра";
+                dayPrefix = HerLang.tr("Завтра", "Tomorrow");
             } else {
                 int monIdx = (cNext.get(Calendar.DAY_OF_WEEK) + 5) % 7;
-                dayPrefix = DAY_SHORT_RU[monIdx];
+                dayPrefix = dayShort(monIdx);
             }
         }
         String cd = hrs > 0
-                ? ("через " + hrs + " ч. " + mins + " мин.")
-                : ("через " + mins + " мин.");
-        return dayPrefix + " в " + timeStr + " (" + cd + ")";
+                ? (HerLang.tr("через ", "in ") + hrs + HerLang.tr(" ч. ", "h ") + mins + HerLang.tr(" мин.", "m"))
+                : (HerLang.tr("через ", "in ") + mins + HerLang.tr(" мин.", "m"));
+        return dayPrefix + HerLang.tr(" в ", " at ") + timeStr + " (" + cd + ")";
     }
 
     public static String runScheduledSendBlocking(Context ctx) {
@@ -511,7 +534,7 @@ public final class HerTokStreaks {
         String nowHm = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
         BatchSummary res = extendAllDueInternal(true);
         HerTokConfig.setString(HerTokConfig.KEY_STREAK_LAST_RUN_YMD, today);
-        String record = "Сегодня в " + nowHm + " · " + res.summary;
+        String record = HerLang.tr("Сегодня в ", "Today at ") + nowHm + " · " + res.summary;
         HerTokConfig.setString(HerTokConfig.KEY_STREAK_LAST_RUN_SUMMARY, record);
         return res.sent > 0 ? res.summary : "";
     }
@@ -548,7 +571,8 @@ public final class HerTokStreaks {
                 MAIN.post(() -> {
                     try {
                         Toast.makeText(activity,
-                                "HerTok: истекает " + cnt + " огоньков — открой HerTok для продления",
+                                HerLang.trFmt("HerTok: истекает %d огоньков — открой HerTok для продления",
+                                        "HerTok: %d streaks expiring — open HerTok to extend", cnt),
                                 Toast.LENGTH_LONG).show();
                     } catch (Throwable ignored) {
                     }
@@ -692,7 +716,7 @@ public final class HerTokStreaks {
                 Object favFlow = invokeNoArg(repo, "getFavouriteStickersFlow");
                 if (favFlow == null) favFlow = readFieldObj(repo, "LJIIJ");
                 Object favList = unwrapFlowList(favFlow);
-                collectStickerItems(favList, "Избранное", out);
+                collectStickerItems(favList, "FAV", out);
                 favCount += (out.size() - beforeFav);
 
                 // 2. Added Sticker Sets: LX/0Hfe.getAddedStickerSetsFlow() -> List<StickerSetInfo>
@@ -719,7 +743,7 @@ public final class HerTokStreaks {
                             }
                             Object sl = unwrapFlowList(sf);
                             if (sl instanceof List<?> && !((List<?>) sl).isEmpty()) {
-                                collectSetStickers((List<?>) sl, "Набор", out);
+                                collectSetStickers((List<?>) sl, "SET", out);
                             } else {
                                 missingSetIds.add(sid);
                             }
@@ -743,7 +767,7 @@ public final class HerTokStreaks {
                             Object v = e.getValue();
                             Object listObj = (v instanceof List<?>) ? v : unwrapFlowList(v);
                             if (listObj instanceof List<?>) {
-                                collectSetStickers((List<?>) listObj, "Набор", out);
+                                collectSetStickers((List<?>) listObj, "SET", out);
                             }
                         }
                     }
@@ -756,7 +780,7 @@ public final class HerTokStreaks {
                 if (recHolder != null) {
                     Object recFlow = readFieldObj(recHolder, "LIZ");
                     Object recList = unwrapFlowList(recFlow != null ? recFlow : recHolder);
-                    collectStickerItems(recList, "Недавние", out);
+                    collectStickerItems(recList, "REC", out);
                 }
                 recCount += (out.size() - beforeRec);
             }
@@ -768,7 +792,7 @@ public final class HerTokStreaks {
                 if (fvg != null) {
                     Object recFlow = readFieldObj(fvg, "LIZ");
                     Object recList = unwrapFlowList(recFlow != null ? recFlow : fvg);
-                    collectStickerItems(recList, "Недавние", out);
+                    collectStickerItems(recList, "REC", out);
                 }
                 recCount += (out.size() - beforeRec2);
             } catch (Throwable ignored) {
@@ -785,10 +809,10 @@ public final class HerTokStreaks {
         for (UserSticker st : out.values()) {
             LIVE_STICKERS.put(st.key, st);
         }
-        sLastStickerDiag = "Репо: " + (repoNames.length() > 0 ? repoNames.toString() : "нет")
-                + " · Избранные: " + favCount
-                + " · Наборы: " + setCount
-                + " · Недавние: " + recCount;
+        sLastStickerDiag = HerLang.tr("Репо: ", "Repo: ") + (repoNames.length() > 0 ? repoNames.toString() : HerLang.tr("нет", "none"))
+                + HerLang.tr(" · Избранные: ", " · Favorites: ") + favCount
+                + HerLang.tr(" · Наборы: ", " · Packs: ") + setCount
+                + HerLang.tr(" · Недавние: ", " · Recent: ") + recCount;
         return new ArrayList<>(out.values());
     }
 
@@ -941,7 +965,7 @@ public final class HerTokStreaks {
                 UserSticker existing = out.get(key);
                 if (existing == null || (existing.thumbUrl.isEmpty() && !urls.isEmpty())) {
                     out.put(key, new UserSticker(key, "item", id, 0L,
-                            title.isEmpty() ? ("Стикер #" + (Math.abs(id) % 10000)) : title,
+                            title.isEmpty() ? (HerLang.tr("Стикер #", "Sticker #") + (Math.abs(id) % 10000)) : title,
                             urls, source, item));
                 }
                 if (out.size() >= 64) return;
@@ -966,7 +990,7 @@ public final class HerTokStreaks {
                 UserSticker existing = out.get(key);
                 if (existing == null || (existing.thumbUrl.isEmpty() && !urls.isEmpty())) {
                     out.put(key, new UserSticker(key, "set", id, setId,
-                            title.isEmpty() ? ("Стикер #" + (Math.abs(id) % 10000)) : title,
+                            title.isEmpty() ? (HerLang.tr("Стикер #", "Sticker #") + (Math.abs(id) % 10000)) : title,
                             urls, source, st));
                 }
                 if (out.size() >= 80) return;
@@ -1146,7 +1170,7 @@ public final class HerTokStreaks {
                         String display = !alias.isEmpty() ? alias
                                 : (!coreName.isEmpty() ? coreName
                                 : (!handle.isEmpty() ? ("@" + handle)
-                                : (!peerUid.isEmpty() ? ("ID " + peerUid) : ("Чат " + cid))));
+                                : (!peerUid.isEmpty() ? ("ID " + peerUid) : (HerLang.tr("Чат ", "Chat ") + cid))));
                         StreakSnapshot snap = CACHE.get(cid);
                         int count = snap != null ? snap.count : 0;
                         long left = snap != null ? snap.hoursLeft() : -1L;
@@ -1304,7 +1328,7 @@ public final class HerTokStreaks {
                     0L,
                     true,
                     true,
-                    "Ежедневная авто-отправка активна"));
+                    HerLang.tr("Ежедневная авто-отправка активна", "Daily auto-send active")));
         }
         saveThreeDayPlans(list);
     }
@@ -1318,8 +1342,8 @@ public final class HerTokStreaks {
                 p.continuous = !p.continuous;
                 p.active = true;
                 p.lastStatus = p.continuous
-                        ? "Режим: каждый день по расписанию"
-                        : ("Режим: старт 3 дня (" + p.daysDone + "/3)");
+                        ? HerLang.tr("Режим: каждый день по расписанию", "Mode: daily schedule")
+                        : (HerLang.tr("Режим: старт 3 дня (", "Mode: 3-day starter (") + p.daysDone + "/3)");
                 changed = true;
                 break;
             }
@@ -1404,7 +1428,7 @@ public final class HerTokStreaks {
             if (p.active && !p.continuous && convId.equals(p.convId) && streak >= 3) {
                 p.daysDone = 3;
                 p.active = false;
-                p.lastStatus = "Огонёк зажжён (" + streak + " дн.)";
+                p.lastStatus = HerLang.tr("Огонёк зажжён (", "Streak lit (") + streak + HerLang.tr(" дн.)", "d)");
                 changed = true;
             }
         }
@@ -1479,9 +1503,9 @@ public final class HerTokStreaks {
                 p.lastSentMs = System.currentTimeMillis();
                 if (!p.continuous && p.daysDone >= 3) {
                     p.active = false;
-                    p.lastStatus = "3/3 дня доставлено — огонёк готов";
+                    p.lastStatus = HerLang.tr("3/3 дня доставлено — огонёк готов", "3/3 days sent — streak ready");
                 } else if (p.continuous) {
-                    p.lastStatus = r.detail + " · сегодня (всего: " + p.daysDone + ")";
+                    p.lastStatus = r.detail + HerLang.tr(" · сегодня (всего: ", " · today (total: ") + p.daysDone + ")";
                 } else {
                     p.lastStatus = r.detail + " (" + p.daysDone + "/3)";
                 }
@@ -1496,12 +1520,12 @@ public final class HerTokStreaks {
 
         StringBuilder details = new StringBuilder();
         if (sent > 0) {
-            details.append("Доставлено: ").append(sent);
+            details.append(HerLang.tr("Доставлено: ", "Sent: ")).append(sent);
         } else {
-            details.append("Нет огоньков к отправке");
+            details.append(HerLang.tr("Нет огоньков к отправке", "No streaks to extend"));
         }
         if (skipped > 0) {
-            details.append(" · Ошибок: ").append(skipped);
+            details.append(HerLang.tr(" · Ошибок: ", " · Errors: ")).append(skipped);
             if (!lastErr.isEmpty()) details.append(" (").append(lastErr).append(")");
         }
         return new BatchSummary(sent, skipped, details.toString());
@@ -1537,7 +1561,7 @@ public final class HerTokStreaks {
             targetConvId = resolveConvIdForUid(peerUid, myUid);
         }
         if (targetConvId.isEmpty()) {
-            return new SendResult(false, "Не найден чат — открой диалог в ЛС один раз");
+            return new SendResult(false, HerLang.tr("Не найден чат — открой диалог в ЛС один раз", "Chat not found — open the DM thread once"));
         }
 
         // Primary path: send user's selected TikTok sticker via IMStickerApi / X.18Y6
@@ -1555,11 +1579,11 @@ public final class HerTokStreaks {
                 String body = (textFallback == null || textFallback.trim().isEmpty()) ? "+" : textFallback.trim();
                 SendResult tr = sendNativeTextBlocking(targetConvId, peerUid, body);
                 return tr.ok
-                        ? new SendResult(true, "Доставлен текст (стикер: " + sr.detail + ")")
+                        ? new SendResult(true, HerLang.tr("Доставлен текст (стикер: ", "Sent text fallback (sticker: ") + sr.detail + ")")
                         : sr;
             }
             if (!allowTextFallback) {
-                return new SendResult(false, "Стикер не загружен — нажми «Обновить» выше");
+                return new SendResult(false, HerLang.tr("Стикер не загружен — нажми «Обновить» выше", "Sticker not loaded — tap Refresh above"));
             }
         }
 
@@ -1608,9 +1632,9 @@ public final class HerTokStreaks {
     private static SendResult sendNativeStickerBlocking(String convId, UserSticker sticker) {
         List<Object> senders = resolveStickerMessageSenders();
         if (senders.isEmpty()) {
-            return new SendResult(false, "StickerMessageService недоступен");
+            return new SendResult(false, HerLang.tr("StickerMessageService недоступен", "StickerMessageService unavailable"));
         }
-        String lastErr = "Не удалось отправить стикер";
+        String lastErr = HerLang.tr("Не удалось отправить стикер", "Failed to send sticker");
         for (int i = 0; i < senders.size(); i++) {
             SendResult r = invokeStickerSenderOnce(senders.get(i), convId, sticker);
             if (r.ok) return r;
@@ -1678,27 +1702,27 @@ public final class HerTokStreaks {
             }
 
             if (targetMethod == null) {
-                return new SendResult(false, "Метод отправки стикера не найден (" + msgSvc.getClass().getSimpleName() + ")");
+                return new SendResult(false, HerLang.tr("Метод отправки стикера не найден (", "Sticker send method not found (") + msgSvc.getClass().getSimpleName() + ")");
             }
             targetMethod.setAccessible(true);
             targetMethod.invoke(msgSvc, invokeArgs);
 
             boolean finished = latch.await(7, TimeUnit.SECONDS);
             if (!finished || !callbackFired.get()) {
-                return new SendResult(false, "Таймаут доставки (" + msgSvc.getClass().getSimpleName() + ")");
+                return new SendResult(false, HerLang.tr("Таймаут доставки (", "Delivery timeout (") + msgSvc.getClass().getSimpleName() + ")");
             }
             if (delivered.get()) {
-                return new SendResult(true, "Стикер доставлен");
+                return new SendResult(true, HerLang.tr("Стикер доставлен", "Sticker sent"));
             }
             String err = errRef.get();
-            return new SendResult(false, err.isEmpty() ? "Не удалось доставить стикер" : err);
+            return new SendResult(false, err.isEmpty() ? HerLang.tr("Не удалось доставить стикер", "Failed to deliver sticker") : err);
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
             String msg = cause.getMessage();
             String extra = (msg != null && !msg.isEmpty())
                     ? (": " + (msg.length() > 40 ? msg.substring(0, 40) : msg))
                     : "";
-            return new SendResult(false, "Ошибка стикера: " + cause.getClass().getSimpleName() + extra);
+            return new SendResult(false, HerLang.tr("Ошибка стикера: ", "Sticker error: ") + cause.getClass().getSimpleName() + extra);
         }
     }
 
@@ -1707,19 +1731,19 @@ public final class HerTokStreaks {
             Class<?> nypCls = Class.forName("X.0NYP");
             Object nyqInstance = nypCls.getField("LIZ").get(null);
             if (nyqInstance == null) {
-                return new SendResult(false, "X.0NYP.LIZ недоступен");
+                return new SendResult(false, HerLang.tr("X.0NYP.LIZ недоступен", "X.0NYP.LIZ unavailable"));
             }
             Class<?> nyqCls = nyqInstance.getClass();
             Method createSender = nyqCls.getMethod("LIZ", nyqCls);
             Object sender = createSender.invoke(null, nyqInstance);
             if (sender == null) {
-                return new SendResult(false, "MessageSender недоступен");
+                return new SendResult(false, HerLang.tr("MessageSender недоступен", "MessageSender unavailable"));
             }
 
             Class<?> textContentCls = Class.forName("com.ss.android.ugc.aweme.im.message.content.TextContent");
             Object content = textContentCls.getMethod("obtain", String.class).invoke(null, text);
             if (content == null) {
-                return new SendResult(false, "Не удалось собрать TextContent");
+                return new SendResult(false, HerLang.tr("Не удалось собрать TextContent", "Failed to build TextContent"));
             }
 
             // Target conversation ID (or peerUid via LIZLLL)
@@ -1728,7 +1752,7 @@ public final class HerTokStreaks {
             } else if (peerUid != null && !peerUid.isEmpty()) {
                 sender.getClass().getMethod("LIZLLL", String.class).invoke(sender, peerUid);
             } else {
-                return new SendResult(false, "Пустой получатель");
+                return new SendResult(false, HerLang.tr("Пустой получатель", "Empty recipient"));
             }
 
             // Attach BaseContent (LX/0EtH) dynamically via matching LJFF(param) method
@@ -1742,7 +1766,7 @@ public final class HerTokStreaks {
                 }
             }
             if (!attached) {
-                return new SendResult(false, "Метод LJFF не принял TextContent");
+                return new SendResult(false, HerLang.tr("Метод LJFF не принял TextContent", "Method LJFF rejected TextContent"));
             }
             try {
                 sender.getClass().getMethod("LJIIL", String.class).invoke(sender, "chat");
@@ -1768,16 +1792,16 @@ public final class HerTokStreaks {
 
             boolean finished = latch.await(8, TimeUnit.SECONDS);
             if (!finished) {
-                return new SendResult(true, "Сообщение отправлено");
+                return new SendResult(true, HerLang.tr("Сообщение отправлено", "Message queued"));
             }
             if (delivered.get()) {
-                return new SendResult(true, "Доставлено");
+                return new SendResult(true, HerLang.tr("Доставлено", "Delivered"));
             }
             String err = errRef.get();
-            return new SendResult(false, err.isEmpty() ? "Не доставлено сервером" : err);
+            return new SendResult(false, err.isEmpty() ? HerLang.tr("Не доставлено сервером", "Not delivered by server") : err);
         } catch (Throwable t) {
             Throwable cause = t.getCause() != null ? t.getCause() : t;
-            return new SendResult(false, "Ошибка IM: " + cause.getClass().getSimpleName());
+            return new SendResult(false, HerLang.tr("Ошибка IM: ", "IM error: ") + cause.getClass().getSimpleName());
         }
     }
 
@@ -1875,7 +1899,7 @@ public final class HerTokStreaks {
             onlineRow.addView(statusDot, dotLp);
 
             TextView online = new TextView(ctx);
-            online.setText("В сети · Авто-огонёк");
+            online.setText(HerLang.tr("В сети · Авто-огонёк", "Online · Auto-Streak"));
             online.setTextColor(theme.success);
             online.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             onlineRow.addView(online);
@@ -1894,7 +1918,7 @@ public final class HerTokStreaks {
             fiLp.rightMargin = (int) (4 * d);
             flamePill.addView(flameIcon, fiLp);
             TextView flameCount = new TextView(ctx);
-            flameCount.setText("14 дн.");
+            flameCount.setText(HerLang.tr("14 дн.", "14d"));
             flameCount.setTextColor(theme.onPrimaryContainer);
             flameCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
             flameCount.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1931,7 +1955,7 @@ public final class HerTokStreaks {
             inBubble.addView(inSender);
 
             TextView inText = new TextView(ctx);
-            inText.setText("АГАНЕК!!");
+            inText.setText(HerLang.tr("АГАНЕК!!", "STREAK!!"));
             inText.setTextColor(theme.textPrimary);
             inText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             inText.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -2000,24 +2024,28 @@ public final class HerTokStreaks {
             if (useSticker && sticker != null) {
                 if (!sticker.thumbUrls.isEmpty()) {
                     loadBitmapInto(sticker.thumbUrls, stickerImg, stickerFallback,
-                            sticker.title.isEmpty() ? "Стикер" : sticker.title, true);
+                            sticker.title.isEmpty() ? HerLang.tr("Стикер", "Sticker") : sticker.title, true);
                 } else {
                     stickerImg.setVisibility(View.GONE);
                     stickerFallback.setVisibility(View.VISIBLE);
-                    stickerFallback.setText(sticker.title.isEmpty() ? "Стикер" : sticker.title);
+                    stickerFallback.setText(sticker.title.isEmpty() ? HerLang.tr("Стикер", "Sticker") : sticker.title);
                 }
-                stickerCaption.setText("Вы · " + (sticker.title.isEmpty() ? "Ваш стикер" : sticker.title)
-                        + schedTag + " · Доставлено");
+                stickerCaption.setText(HerLang.tr("Вы · ", "You · ")
+                        + (sticker.title.isEmpty() ? HerLang.tr("Ваш стикер", "Your sticker") : sticker.title)
+                        + schedTag + HerLang.tr(" · Доставлено", " · Sent"));
             } else if (useSticker) {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
-                stickerFallback.setText("Выбери свой стикер ниже");
-                stickerCaption.setText("Нажми «Обновить» или добавь стикер в избранное в TikTok");
+                stickerFallback.setText(HerLang.tr("Выбери свой стикер ниже", "Pick a sticker below"));
+                stickerCaption.setText(HerLang.tr(
+                        "Нажми «Обновить» или добавь стикер в избранное в TikTok",
+                        "Tap Refresh or favorite a sticker in TikTok"));
             } else {
                 stickerImg.setVisibility(View.GONE);
                 stickerFallback.setVisibility(View.VISIBLE);
                 stickerFallback.setText(HerTokConfig.getStreakMsg());
-                stickerCaption.setText("Вы · текстовый режим" + schedTag + " · Доставлено");
+                stickerCaption.setText(HerLang.tr("Вы · текстовый режим", "You · text mode")
+                        + schedTag + HerLang.tr(" · Доставлено", " · Sent"));
             }
             if (animate) {
                 View target = stickerImg.getVisibility() == View.VISIBLE ? stickerImg : stickerFallback;
@@ -2059,7 +2087,7 @@ public final class HerTokStreaks {
             return;
         }
         if (fallbackView != null) {
-            fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : "Стикер");
+            fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : HerLang.tr("Стикер", "Sticker"));
             fallbackView.setVisibility(View.VISIBLE);
             iv.setVisibility(View.INVISIBLE);
         }
@@ -2088,7 +2116,7 @@ public final class HerTokStreaks {
                 MAIN.post(() -> {
                     if (cacheKey.equals(iv.getTag())) {
                         iv.setVisibility(View.GONE);
-                        fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : "Стикер");
+                        fallbackView.setText(fallbackText != null && !fallbackText.isEmpty() ? fallbackText : HerLang.tr("Стикер", "Sticker"));
                         fallbackView.setVisibility(View.VISIBLE);
                     }
                 });
@@ -2196,9 +2224,9 @@ public final class HerTokStreaks {
 
     private static String formatConvLabel(String convId, String peerUid) {
         if (peerUid != null && !peerUid.isEmpty()) {
-            return "Чат #" + (peerUid.length() > 6 ? peerUid.substring(peerUid.length() - 6) : peerUid);
+            return HerLang.tr("Чат #", "Chat #") + (peerUid.length() > 6 ? peerUid.substring(peerUid.length() - 6) : peerUid);
         }
-        if (convId == null || convId.isEmpty()) return "Чат";
+        if (convId == null || convId.isEmpty()) return HerLang.tr("Чат", "Chat");
         return convId.length() > 16 ? convId.substring(convId.length() - 12) : convId;
     }
 

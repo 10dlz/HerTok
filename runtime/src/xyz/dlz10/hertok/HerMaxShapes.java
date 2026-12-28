@@ -154,7 +154,9 @@ public final class HerMaxShapes {
             private final Paint rimP = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint sepP = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path path = new Path();
+            private final Path scratchPath = new Path();
             private final RectF rf = new RectF();
+            private final RectF scratchArc = new RectF();
             private int lastW = -1, lastH = -1;
 
             @Override
@@ -170,19 +172,20 @@ public final class HerMaxShapes {
                     fillP.setColor(bgColor);
                     rimP.setStyle(Paint.Style.STROKE);
                     rimP.setStrokeWidth(strokePx);
-                    int topGlow = isDark ? 0x26FFFFFF : 0xB8FFFFFF;
-                    int midEdge = strokeColor;
-                    int botGlow = isDark ? 0x14FFFFFF : 0x0A000000;
+                    int topGlow = isDark ? 0x52FFFFFF : 0xD2FFFFFF;
+                    int midEdge = (strokeColor & 0x00FFFFFF) | (isDark ? 0x1A000000 : 0x1C000000);
+                    int botGlow = isDark ? 0x26FFFFFF : 0x50FFFFFF;
                     rimP.setShader(new LinearGradient(
-                            0f, rf.top, 0f, rf.bottom,
+                            rf.left, rf.top, rf.right, rf.bottom,
                             new int[]{hasTop ? topGlow : midEdge, midEdge, hasBot ? botGlow : midEdge},
-                            new float[]{0f, 0.5f, 1f},
+                            new float[]{0f, 0.48f, 1f},
                             Shader.TileMode.CLAMP));
                     sepP.setColor(dividerColor);
                 }
                 canvas.drawPath(path, fillP);
                 drawGroupBorderAndDivider(canvas, b, strokePx, divInsetPx, sepPx,
-                        hasTop, hasBot, tl, tr, br, bl, rimP, sepP, false);
+                        hasTop, hasBot, tl, tr, br, bl, rimP, sepP, false,
+                        scratchPath, scratchArc, rf, radii);
             }
 
             @Override public void setAlpha(int alpha) { fillP.setAlpha(alpha); }
@@ -203,7 +206,9 @@ public final class HerMaxShapes {
             private final Paint lineP = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint sepP = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path path = new Path();
+            private final Path scratchPath = new Path();
             private final RectF rf = new RectF();
+            private final RectF scratchArc = new RectF();
             private int lastW = -1, lastH = -1;
 
             @Override
@@ -225,7 +230,8 @@ public final class HerMaxShapes {
                 }
                 canvas.drawPath(path, fillP);
                 drawGroupBorderAndDivider(canvas, b, strokePx, divInsetPx, sepPx,
-                        hasTop, hasBot, tl, tr, br, bl, lineP, sepP, true);
+                        hasTop, hasBot, tl, tr, br, bl, lineP, sepP, true,
+                        scratchPath, scratchArc, rf, radii);
             }
 
             @Override public void setAlpha(int alpha) { fillP.setAlpha(alpha); }
@@ -237,7 +243,8 @@ public final class HerMaxShapes {
     private static void drawGroupBorderAndDivider(
             Canvas canvas, Rect b, float strokePx, float divInsetPx, float sepPx,
             boolean hasTop, boolean hasBot, float tl, float tr, float br, float bl,
-            Paint strokeP, Paint sepP, boolean drawFullRoundStrokeForSingle) {
+            Paint strokeP, Paint sepP, boolean drawFullRoundStrokeForSingle,
+            Path scratchPath, RectF scratchArc, RectF scratchRf, float[] scratchRad) {
         float half = strokePx * 0.5f;
         float l = b.left + half;
         float t = b.top + half;
@@ -245,52 +252,59 @@ public final class HerMaxShapes {
         float bt = b.bottom - half;
 
         if (hasTop && hasBot) {
-            RectF rf = new RectF(l, t, r, bt);
-            float[] rad = new float[]{tl, tl, tr, tr, br, br, bl, bl};
-            Path strokePath = new Path();
-            strokePath.addRoundRect(rf, rad, Path.Direction.CW);
-            canvas.drawPath(strokePath, strokeP);
+            scratchRf.set(l, t, r, bt);
+            scratchRad[0] = scratchRad[1] = tl;
+            scratchRad[2] = scratchRad[3] = tr;
+            scratchRad[4] = scratchRad[5] = br;
+            scratchRad[6] = scratchRad[7] = bl;
+            scratchPath.reset();
+            scratchPath.addRoundRect(scratchRf, scratchRad, Path.Direction.CW);
+            canvas.drawPath(scratchPath, strokeP);
             return;
         }
 
         if (hasTop) {
             float rL = Math.max(0f, tl);
             float rR = Math.max(0f, tr);
-            Path arch = new Path();
-            arch.moveTo(l, b.bottom);
+            scratchPath.reset();
+            scratchPath.moveTo(l, b.bottom);
             if (rL > 0.5f) {
-                arch.lineTo(l, t + rL);
-                arch.arcTo(new RectF(l, t, l + 2f * rL, t + 2f * rL), 180f, 90f, false);
+                scratchPath.lineTo(l, t + rL);
+                scratchArc.set(l, t, l + 2f * rL, t + 2f * rL);
+                scratchPath.arcTo(scratchArc, 180f, 90f, false);
             } else {
-                arch.lineTo(l, t);
+                scratchPath.lineTo(l, t);
             }
             if (rR > 0.5f) {
-                arch.lineTo(r - rR, t);
-                arch.arcTo(new RectF(r - 2f * rR, t, r, t + 2f * rR), 270f, 90f, false);
+                scratchPath.lineTo(r - rR, t);
+                scratchArc.set(r - 2f * rR, t, r, t + 2f * rR);
+                scratchPath.arcTo(scratchArc, 270f, 90f, false);
             } else {
-                arch.lineTo(r, t);
+                scratchPath.lineTo(r, t);
             }
-            arch.lineTo(r, b.bottom);
-            canvas.drawPath(arch, strokeP);
+            scratchPath.lineTo(r, b.bottom);
+            canvas.drawPath(scratchPath, strokeP);
         } else if (hasBot) {
             float rL = Math.max(0f, bl);
             float rR = Math.max(0f, br);
-            Path uShape = new Path();
-            uShape.moveTo(l, b.top);
+            scratchPath.reset();
+            scratchPath.moveTo(l, b.top);
             if (rL > 0.5f) {
-                uShape.lineTo(l, bt - rL);
-                uShape.arcTo(new RectF(l, bt - 2f * rL, l + 2f * rL, bt), 180f, -90f, false);
+                scratchPath.lineTo(l, bt - rL);
+                scratchArc.set(l, bt - 2f * rL, l + 2f * rL, bt);
+                scratchPath.arcTo(scratchArc, 180f, -90f, false);
             } else {
-                uShape.lineTo(l, bt);
+                scratchPath.lineTo(l, bt);
             }
             if (rR > 0.5f) {
-                uShape.lineTo(r - rR, bt);
-                uShape.arcTo(new RectF(r - 2f * rR, bt - 2f * rR, r, bt), 90f, -90f, false);
+                scratchPath.lineTo(r - rR, bt);
+                scratchArc.set(r - 2f * rR, bt - 2f * rR, r, bt);
+                scratchPath.arcTo(scratchArc, 90f, -90f, false);
             } else {
-                uShape.lineTo(r, bt);
+                scratchPath.lineTo(r, bt);
             }
-            uShape.lineTo(r, b.top);
-            canvas.drawPath(uShape, strokeP);
+            scratchPath.lineTo(r, b.top);
+            canvas.drawPath(scratchPath, strokeP);
         } else {
             canvas.drawLine(l, b.top, l, b.bottom, strokeP);
             canvas.drawLine(r, b.top, r, b.bottom, strokeP);
@@ -327,20 +341,25 @@ public final class HerMaxShapes {
                     path.reset();
                     path.addRoundRect(rf, radii, Path.Direction.CW);
                     fillP.setColor(bgColor);
-                    int topHighlight = isDark ? 0x16FFFFFF : 0x55FFFFFF;
-                    int botShade = isDark ? 0x0A000000 : 0x05000000;
+                    int topHighlight = isDark ? 0x26FFFFFF : 0x62FFFFFF;
+                    int botShade = isDark ? 0x0A000000 : 0x04000000;
                     sheenP.setShader(new LinearGradient(
                             0f, rf.top, 0f, rf.bottom,
                             topHighlight, botShade, Shader.TileMode.CLAMP));
                     strokeP.setStyle(Paint.Style.STROKE);
                     strokeP.setStrokeWidth(strokePx);
-                    strokeP.setColor(strokeColor);
+                    int hi = isDark ? 0x62FFFFFF : 0xC8FFFFFF;
+                    int mid = (strokeColor & 0x00FFFFFF) | 0x1E000000;
+                    int lo = isDark ? 0x2EFFFFFF : 0x48FFFFFF;
+                    strokeP.setShader(new LinearGradient(
+                            rf.left, rf.top, rf.right, rf.bottom,
+                            new int[]{hi, mid, lo},
+                            new float[]{0f, 0.48f, 1f},
+                            Shader.TileMode.CLAMP));
                 }
                 canvas.drawPath(path, fillP);
                 canvas.drawPath(path, sheenP);
-                if ((strokeColor >>> 24) > 0) {
-                    canvas.drawPath(path, strokeP);
-                }
+                canvas.drawPath(path, strokeP);
             }
 
             @Override public void setAlpha(int alpha) { fillP.setAlpha(alpha); }
@@ -748,11 +767,14 @@ public final class HerMaxShapes {
         private final Paint thumbFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF trackRect = new RectF();
+        private final float[] hsvTmp = new float[3];
         private float hue = 215f;
         private float sat = 0.72f;
         private float val = 0.94f;
         private boolean satMode = false;
         private OnColorPicked listener;
+        private LinearGradient cachedGrad;
+        private float cachedGradL = -1f, cachedGradR = -1f, cachedGradHue = -1f;
 
         public ColorSpectrumBar(Context ctx, boolean satMode) {
             super(ctx);
@@ -782,7 +804,10 @@ public final class HerMaxShapes {
         }
 
         public int currentColor() {
-            return Color.HSVToColor(new float[]{hue, sat, val});
+            hsvTmp[0] = hue;
+            hsvTmp[1] = sat;
+            hsvTmp[2] = val;
+            return Color.HSVToColor(hsvTmp);
         }
 
         @Override
@@ -796,17 +821,30 @@ public final class HerMaxShapes {
             float cy = h * 0.5f;
             trackRect.set(pad, cy - barH * 0.5f, w - pad, cy + barH * 0.5f);
 
-            if (!satMode) {
-                trackPaint.setShader(new LinearGradient(
-                        trackRect.left, 0f, trackRect.right, 0f,
-                        HUE_STOPS, null, Shader.TileMode.CLAMP));
-            } else {
-                int lo = Color.HSVToColor(new float[]{hue, 0.12f, 0.94f});
-                int hi = Color.HSVToColor(new float[]{hue, 0.95f, 0.96f});
-                trackPaint.setShader(new LinearGradient(
-                        trackRect.left, 0f, trackRect.right, 0f,
-                        lo, hi, Shader.TileMode.CLAMP));
+            if (cachedGrad == null || Math.abs(trackRect.left - cachedGradL) > 0.5f
+                    || Math.abs(trackRect.right - cachedGradR) > 0.5f
+                    || (satMode && Math.abs(hue - cachedGradHue) > 0.5f)) {
+                cachedGradL = trackRect.left;
+                cachedGradR = trackRect.right;
+                cachedGradHue = hue;
+                if (!satMode) {
+                    cachedGrad = new LinearGradient(
+                            trackRect.left, 0f, trackRect.right, 0f,
+                            HUE_STOPS, null, Shader.TileMode.CLAMP);
+                } else {
+                    hsvTmp[0] = hue;
+                    hsvTmp[1] = 0.12f;
+                    hsvTmp[2] = 0.94f;
+                    int lo = Color.HSVToColor(hsvTmp);
+                    hsvTmp[1] = 0.95f;
+                    hsvTmp[2] = 0.96f;
+                    int hi = Color.HSVToColor(hsvTmp);
+                    cachedGrad = new LinearGradient(
+                            trackRect.left, 0f, trackRect.right, 0f,
+                            lo, hi, Shader.TileMode.CLAMP);
+                }
             }
+            trackPaint.setShader(cachedGrad);
             float trackRad = "minimal".equals(ui) ? 3f * d : barH * 0.5f;
             canvas.drawRoundRect(trackRect, trackRad, trackRad, trackPaint);
 
@@ -879,12 +917,16 @@ public final class HerMaxShapes {
         private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbShadowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint thumbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbGlossPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF activeRect = new RectF();
         private final RectF inactiveRect = new RectF();
         private final RectF handleRect = new RectF();
         private OnValueChange listener;
         private boolean dragging = false;
+        private LinearGradient cachedKnobGlossGrad;
+        private LinearGradient cachedKnobRimGrad;
+        private float cachedKw = -1f, cachedKh = -1f;
 
         public ExpressiveSlider(Context ctx, HerTokTheme theme, int minVal, int maxVal, int initial) {
             super(ctx);
@@ -895,13 +937,13 @@ public final class HerMaxShapes {
             this.currentVal = Math.max(minVal, Math.min(this.maxVal, initial));
             activePaint.setColor(theme.primaryAccent);
             inactivePaint.setColor("ios_glass".equals(uiStyle)
-                    ? (theme.isDark ? 0x2EFFFFFF : 0x26000000)
+                    ? (theme.isDark ? 0x3CFFFFFF : 0x2A000000)
                     : theme.surfaceElevated);
             handlePaint.setColor("ios_glass".equals(uiStyle) ? 0xFFFFFFFF : theme.primaryAccent);
-            thumbShadowPaint.setColor("ios_glass".equals(uiStyle) ? 0x38000000 : 0x22000000);
+            thumbShadowPaint.setColor("ios_glass".equals(uiStyle) ? 0x34000000 : 0x22000000);
             thumbRimPaint.setStyle(Paint.Style.STROKE);
-            thumbRimPaint.setStrokeWidth(Math.max(1f, 0.7f * d));
-            thumbRimPaint.setColor(theme.isDark ? 0x28FFFFFF : 0x1A000000);
+            thumbRimPaint.setStrokeWidth(Math.max(1f, 0.85f * d));
+            thumbRimPaint.setColor(theme.isDark ? 0x52FFFFFF : 0x22000000);
             dotPaint.setColor((theme.primaryAccent & 0x00FFFFFF) | 0x88000000);
         }
 
@@ -934,21 +976,47 @@ public final class HerMaxShapes {
             float hx = pad + frac * span;
 
             if ("ios_glass".equals(uiStyle)) {
-                // Authentic iOS 26 UISlider: sleek 4.5dp track + pure white shadowed knob (pill stretches gently while dragging)
-                float trH = 4.5f * d;
+                // Authentic iOS 26 UISlider: frosted capsule track + Liquid Glass stretching pill thumb
+                float trH = 5.0f * d;
                 inactiveRect.set(pad, cy - trH * 0.5f, w - pad, cy + trH * 0.5f);
                 canvas.drawRoundRect(inactiveRect, trH * 0.5f, trH * 0.5f, inactivePaint);
                 if (hx > pad + 1f) {
                     activeRect.set(pad, cy - trH * 0.5f, hx, cy + trH * 0.5f);
                     canvas.drawRoundRect(activeRect, trH * 0.5f, trH * 0.5f, activePaint);
                 }
-                float kw = dragging ? 28f * d : 22f * d;
-                float kh = dragging ? 20f * d : 22f * d;
-                handleRect.set(hx - kw * 0.5f, cy - kh * 0.5f + 1.5f * d, hx + kw * 0.5f, cy + kh * 0.5f + 2f * d);
-                canvas.drawRoundRect(handleRect, kh * 0.5f, kh * 0.5f, thumbShadowPaint);
+                float kw = dragging ? 30f * d : 23f * d;
+                float kh = dragging ? 19f * d : 21f * d;
+                float rad = kh * 0.5f;
+                handleRect.set(hx - kw * 0.5f, cy - kh * 0.5f + 1.4f * d, hx + kw * 0.5f, cy + kh * 0.5f + 1.9f * d);
+                canvas.drawRoundRect(handleRect, rad, rad, thumbShadowPaint);
+
+                handlePaint.setColor(dragging ? 0xCCF4F8FF : 0xF7FFFFFF);
                 handleRect.set(hx - kw * 0.5f, cy - kh * 0.5f, hx + kw * 0.5f, cy + kh * 0.5f);
-                canvas.drawRoundRect(handleRect, kh * 0.5f, kh * 0.5f, handlePaint);
-                canvas.drawRoundRect(handleRect, kh * 0.5f, kh * 0.5f, thumbRimPaint);
+                canvas.drawRoundRect(handleRect, rad, rad, handlePaint);
+
+                if (cachedKnobGlossGrad == null || cachedKnobRimGrad == null
+                        || Math.abs(kw - cachedKw) > 0.5f || Math.abs(kh - cachedKh) > 0.5f) {
+                    cachedKw = kw;
+                    cachedKh = kh;
+                    cachedKnobGlossGrad = new LinearGradient(
+                            0f, 0f, 0f, kh,
+                            new int[]{0x58FFFFFF, 0x00FFFFFF, 0x16000000},
+                            new float[]{0f, 0.5f, 1f},
+                            Shader.TileMode.CLAMP);
+                    cachedKnobRimGrad = new LinearGradient(
+                            0f, 0f, kw, kh,
+                            new int[]{0xB6FFFFFF, 0x1AFFFFFF, 0x64FFFFFF},
+                            new float[]{0f, 0.48f, 1f},
+                            Shader.TileMode.CLAMP);
+                }
+                int ks = canvas.save();
+                canvas.translate(handleRect.left, handleRect.top);
+                handleRect.set(0f, 0f, kw, kh);
+                thumbGlossPaint.setShader(cachedKnobGlossGrad);
+                canvas.drawRoundRect(handleRect, rad, rad, thumbGlossPaint);
+                thumbRimPaint.setShader(cachedKnobRimGrad);
+                canvas.drawRoundRect(handleRect, rad, rad, thumbRimPaint);
+                canvas.restoreToCount(ks);
                 return;
             }
 

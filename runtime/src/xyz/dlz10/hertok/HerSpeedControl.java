@@ -108,6 +108,29 @@ public final class HerSpeedControl {
         return false;
     }
 
+    public static String getActiveAid() {
+        return sActiveAid == null ? "" : sActiveAid;
+    }
+
+    public static boolean seekToMs(long targetMs) {
+        Object ctrl = sLatestController.get();
+        if (ctrl == null) return false;
+        long dur = sLatestDurMs;
+        if (dur <= 0L) {
+            dur = resolveControllerDurationMs(ctrl, sActiveAid);
+            if (dur > 0L) sLatestDurMs = dur;
+        }
+        if (dur <= 0L) return false;
+        long clamped = Math.max(0L, Math.min(dur - 250L, targetMs));
+        float pct = (clamped * 100f) / (float) dur;
+        if (seekToPercent(ctrl, pct)) {
+            sLatestPosMs = clamped;
+            HerSeekBar.notifyExternalSeek(clamped, dur);
+            return true;
+        }
+        return false;
+    }
+
     public static long getLastPosMs() {
         return sLatestPosMs;
     }
@@ -125,7 +148,8 @@ public final class HerSpeedControl {
             }
             Object v = m.invoke(playerController);
             if (v instanceof Number) return ((Number) v).longValue();
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerSpeedControl", "resolveLivePositionMs failed", t);
         }
         return -1L;
     }
@@ -145,7 +169,8 @@ public final class HerSpeedControl {
                     return raw > 1000 ? raw : raw * 1000L;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerSpeedControl", "resolveControllerDurationMs failed", t);
         }
         if (aid != null && !aid.isEmpty()) {
             HerTokDownloader.CapturedMedia cm = HerTokDownloader.findByAid(aid);
@@ -185,7 +210,8 @@ public final class HerSpeedControl {
             if (m != null) {
                 m.invoke(pm, speed);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerSpeedControl", "setSpeed failed", t);
         }
     }
 
@@ -213,7 +239,8 @@ public final class HerSpeedControl {
             float clamped = Math.max(0f, Math.min(99.5f, percent));
             m.invoke(pm, clamped);
             return true;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerSpeedControl", "seekToPercent failed", t);
             return false;
         }
     }

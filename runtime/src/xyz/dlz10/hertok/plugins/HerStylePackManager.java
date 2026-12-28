@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import org.json.JSONObject;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerTokConfig;
 
 /**
@@ -109,23 +110,23 @@ public final class HerStylePackManager {
 
     public static StylePack parse(String rawJson) throws IllegalArgumentException {
         if (rawJson == null || rawJson.trim().isEmpty()) {
-            throw new IllegalArgumentException("Пустой файл стиля .htui");
+            throw new IllegalArgumentException(HerLang.tr("Пустой файл стиля .htui", "Empty .htui style file"));
         }
         if (rawJson.length() > MAX_BYTES) {
-            throw new IllegalArgumentException("Файл .htui превышает лимит 32 КБ");
+            throw new IllegalArgumentException(HerLang.tr("Файл .htui превышает лимит 32 КБ", ".htui file exceeds 32 KB limit"));
         }
         try {
             JSONObject o = new JSONObject(rawJson);
             int ver = o.optInt("htui", 1);
             if (ver > FORMAT_VERSION) {
-                throw new IllegalArgumentException("Требуется более новая версия HerTok для .htui v" + ver);
+                throw new IllegalArgumentException(HerLang.tr("Требуется более новая версия HerTok для .htui v", "Newer HerTok version required for .htui v") + ver);
             }
             String name = o.optString("name", "").trim();
-            if (name.isEmpty()) throw new IllegalArgumentException("В .htui отсутствует поле name");
+            if (name.isEmpty()) throw new IllegalArgumentException(HerLang.tr("В .htui отсутствует поле name", "Missing name field in .htui"));
             if (name.length() > 40) name = name.substring(0, 40);
             String base = o.optString("base", "glass").trim().toLowerCase();
             if (!"glass".equals(base) && !"material".equals(base) && !"minimal".equals(base)) {
-                throw new IllegalArgumentException("Неизвестная основа стиля: " + base);
+                throw new IllegalArgumentException(HerLang.tr("Неизвестная основа стиля: ", "Unknown style base: ") + base);
             }
             String id = HerPluginManifest.sanitizeId(o.optString("id", "style." + name));
             if (id.isEmpty()) id = "style.custom";
@@ -159,7 +160,7 @@ public final class HerStylePackManager {
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Throwable t) {
-            throw new IllegalArgumentException("Ошибка JSON в .htui: " + t.getMessage());
+            throw new IllegalArgumentException(HerLang.tr("Ошибка JSON в .htui: ", "JSON error in .htui: ") + t.getMessage());
         }
     }
 
@@ -176,7 +177,7 @@ public final class HerStylePackManager {
             fos.write(pack.toJson().toString(2).getBytes(StandardCharsets.UTF_8));
         }
         sCache = null;
-        HerPluginLog.add("style.htui", "INFO", "Установлен стиль " + pack.name + " (" + pack.base + ")");
+        HerPluginLog.add("style.htui", "INFO", HerLang.trFmt("Установлен стиль %s (%s)", "Installed style %s (%s)", pack.name, pack.base));
         return pack;
     }
 
@@ -255,7 +256,7 @@ public final class HerStylePackManager {
                 "custom." + HerPluginManifest.sanitizeId(styleName),
                 styleName,
                 "HerTok User",
-                "Экспорт текущего оформления HerTok v3.1.2",
+                HerLang.tr("Экспорт текущего оформления HerTok v3.2.1", "Exported current HerTok v3.2.1 theme"),
                 isGlass ? "glass" : ("minimal".equalsIgnoreCase(base) ? "minimal" : "material"),
                 HerTokConfig.getGlassRadiusDp(),
                 isGlass ? 8 : 6,

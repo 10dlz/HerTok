@@ -35,17 +35,37 @@ public final class HerAppIcons {
             this.subtitle = subtitle;
             this.accentSwatch = accentSwatch;
         }
+
+        public String getSubtitle() {
+            String s = localizedSubtitle(id);
+            return s.isEmpty() ? subtitle : s;
+        }
+    }
+
+    public static String localizedSubtitle(String id) {
+        if (id == null) return "";
+        switch (id) {
+            case "classic": return HerLang.tr("Оригинальный фиолетовый", "Original violet");
+            case "liquid_glass": return HerLang.tr("Глубокий сапфир iOS 26", "Deep iOS 26 sapphire");
+            case "titanium": return HerLang.tr("Матовый графит", "Matte graphite");
+            case "crimson": return HerLang.tr("Бархатный кармин", "Velvet carmine");
+            case "sunset": return HerLang.tr("Тёплая бронза", "Warm bronze");
+            case "arctic": return HerLang.tr("Светлая керамика", "Light ceramic");
+            case "neon_cyan": return HerLang.tr("Неоновый аквамарин", "Neon aquamarine");
+            case "obsidian": return HerLang.tr("Чёрный обсидиан и золото", "Obsidian black & gold");
+            default: return "";
+        }
     }
 
     public static final Variant[] VARIANTS = new Variant[]{
-            new Variant("classic", "Classic Violet", "Оригинальный фиолетовый", 0xFF4D2378),
-            new Variant("liquid_glass", "Liquid Sapphire", "Глубокий сапфир iOS 26", 0xFF2860B8),
-            new Variant("titanium", "Titanium Matte", "Матовый графит", 0xFF3E4452),
-            new Variant("crimson", "Crimson Velvet", "Бархатный кармин", 0xFF9E224A),
-            new Variant("sunset", "Sunset Bronze", "Тёплая бронза", 0xFFC45C2E),
-            new Variant("arctic", "Arctic Ceramic", "Светлая керамика", 0xFFD9E6F5),
-            new Variant("neon_cyan", "Cyber Azure", "Неоновый аквамарин", 0xFF1A91A8),
-            new Variant("obsidian", "Obsidian Gold", "Чёрный обсидиан и золото", 0xFFC9A24B)
+            new Variant("classic", "Classic Violet", localizedSubtitle("classic"), 0xFF4D2378),
+            new Variant("liquid_glass", "Liquid Sapphire", localizedSubtitle("liquid_glass"), 0xFF2860B8),
+            new Variant("titanium", "Titanium Matte", localizedSubtitle("titanium"), 0xFF3E4452),
+            new Variant("crimson", "Crimson Velvet", localizedSubtitle("crimson"), 0xFF9E224A),
+            new Variant("sunset", "Sunset Bronze", localizedSubtitle("sunset"), 0xFFC45C2E),
+            new Variant("arctic", "Arctic Ceramic", localizedSubtitle("arctic"), 0xFFD9E6F5),
+            new Variant("neon_cyan", "Cyber Azure", localizedSubtitle("neon_cyan"), 0xFF1A91A8),
+            new Variant("obsidian", "Obsidian Gold", localizedSubtitle("obsidian"), 0xFFC9A24B)
     };
 
     private static final Map<String, Bitmap> PREVIEW_CACHE = new ConcurrentHashMap<>();
@@ -89,17 +109,19 @@ public final class HerAppIcons {
         HerTokConfig.setAppIconVariant(v.id);
         Bitmap raw = loadPreview(ctx, v.id);
         if (raw == null) {
-            Toast.makeText(ctx, "Иконка «" + v.title + "» применена в Studio", Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, HerLang.trFmt("Иконка «%s» применена в Studio", "Icon \"%s\" applied in Studio", v.title), Toast.LENGTH_SHORT).show();
             return false;
         }
         if (Build.VERSION.SDK_INT < 26) {
-            Toast.makeText(ctx, "Иконка применена в Studio (ярлык рабочего стола требует Android 8+)", Toast.LENGTH_LONG).show();
+            Toast.makeText(ctx, HerLang.tr("Иконка применена в Studio (ярлык рабочего стола требует Android 8+)",
+                    "Icon applied in Studio (home screen shortcut requires Android 8+)"), Toast.LENGTH_LONG).show();
             return false;
         }
         try {
             ShortcutManager sm = ctx.getSystemService(ShortcutManager.class);
             if (sm == null || !sm.isRequestPinShortcutSupported()) {
-                Toast.makeText(ctx, "Лаунчер не поддерживает установку ярлыков; иконка применена в Studio", Toast.LENGTH_LONG).show();
+                Toast.makeText(ctx, HerLang.tr("Лаунчер не поддерживает установку ярлыков; иконка применена в Studio",
+                        "Launcher does not support pinned shortcuts; icon applied in Studio"), Toast.LENGTH_LONG).show();
                 return false;
             }
             Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
@@ -126,10 +148,11 @@ public final class HerAppIcons {
                     .setIntent(launch)
                     .build();
             sm.requestPinShortcut(info, null);
-            Toast.makeText(ctx, "Подтвердите добавление иконки «" + v.title + "» на рабочий стол", Toast.LENGTH_LONG).show();
+            Toast.makeText(ctx, HerLang.trFmt("Подтвердите добавление иконки «%s» на рабочий стол",
+                    "Confirm adding \"%s\" icon to home screen", v.title), Toast.LENGTH_LONG).show();
             return true;
         } catch (Throwable t) {
-            Toast.makeText(ctx, "Иконка выбрана в Studio: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, HerLang.tr("Иконка выбрана в Studio: ", "Icon selected in Studio: ") + t.getMessage(), Toast.LENGTH_SHORT).show();
             return false;
         }
     }

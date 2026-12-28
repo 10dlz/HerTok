@@ -65,6 +65,7 @@ public final class HerVectorIcons {
     public static final int ICON_BELL = 46;
     public static final int ICON_CALENDAR = 47;
     public static final int ICON_GRID = 48;
+    public static final int ICON_DM_FEED = 49;
 
     private static final Map<String, Path> PATH_CACHE = new ConcurrentHashMap<>();
     private static final ThreadLocal<Path> TL_WORK_PATH = ThreadLocal.withInitial(Path::new);
@@ -256,6 +257,19 @@ public final class HerVectorIcons {
                         "M7.8 9.2h8.4M7.8 12.6h5.2",
                         false, true,
                         "M5.8 4.0h12.4a2.8 2.8 0 0 1 2.8 2.8v7.6a2.8 2.8 0 0 1-2.8 2.8h-12.4a2.8 2.8 0 0 1-2.8-2.8V6.8A2.8 2.8 0 0 1 5.8 4.0Z",
+                        false, false);
+
+            case ICON_DM_FEED:
+                if (filled) {
+                    return new Spec("dm_feed_f1",
+                            "M5.8 3.6h12.4A3.4 3.4 0 0 1 21.6 7v7.5a3.4 3.4 0 0 1-3.4 3.4h-6.65l-3.65 3.45c-.46.42-1.2.1-1.2-.53V17.9h-.9A3.4 3.4 0 0 1 2.4 14.5V7a3.4 3.4 0 0 1 3.4-3.4Z " +
+                            "M9.8 7.8v5.9l5.3-2.95-5.3-2.95Z",
+                            true, false);
+                }
+                return new Spec("dm_feed_o1",
+                        "M5.8 4.0h12.4a2.8 2.8 0 0 1 2.8 2.8v7.6a2.8 2.8 0 0 1-2.8 2.8h-6.5l-3.85 3.55c-.42.38-1.15.08-1.15-.48V17.2h-.9A2.8 2.8 0 0 1 3 14.4V6.8A2.8 2.8 0 0 1 5.8 4.0Z",
+                        false, true,
+                        "M10.1 8.0v5.4l4.8-2.7-4.8-2.7Z",
                         false, false);
 
             case ICON_PROFILE:

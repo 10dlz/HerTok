@@ -18,6 +18,7 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.List;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerMaxSwitch;
 import xyz.dlz10.hertok.HerTokTheme;
@@ -58,7 +59,7 @@ public final class HerPluginUiHelper {
 
         if (lp.faulted && lp.faultReason != null && !lp.faultReason.isEmpty()) {
             TextView err = new TextView(act);
-            err.setText("Остановлен защитой: " + lp.faultReason);
+            err.setText(HerLang.tr("Остановлен защитой: ", "Stopped by guard: ") + lp.faultReason);
             err.setTextColor(0xFFFF7A7A);
             err.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
             err.setPadding(Math.round(14 * d), Math.round(10 * d), Math.round(14 * d), Math.round(10 * d));
@@ -122,8 +123,8 @@ public final class HerPluginUiHelper {
         } else {
             TextView empty = new TextView(act);
             empty.setText(lp.enabled
-                    ? "У этого модуля нет дополнительных параметров — он работает автоматически."
-                    : "Включите модуль, чтобы активировать его параметры и функции.");
+                    ? HerLang.tr("У этого модуля нет дополнительных параметров — он работает автоматически.", "This module has no extra settings — it works automatically.")
+                    : HerLang.tr("Включите модуль, чтобы активировать его параметры и функции.", "Enable this module to access its settings and features."));
             empty.setTextColor(theme.textSecondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             empty.setPadding(Math.round(4 * d), Math.round(6 * d), Math.round(4 * d), Math.round(12 * d));
@@ -142,7 +143,7 @@ public final class HerPluginUiHelper {
         foot.setPadding(0, Math.round(12 * d), 0, 0);
 
         if (lp.manifest.kind == HerPluginManifest.KIND_SCRIPT) {
-            TextView editBtn = HerMaxSheet.makePillBtn(act, theme, "Код .htjs", 1, v -> {
+            TextView editBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Код .htjs", "Edit .htjs"), 1, v -> {
                 dlg.dismiss();
                 HerPluginEditorActivity.launch(act, lp.manifest.id);
             });
@@ -153,9 +154,9 @@ public final class HerPluginUiHelper {
         }
 
         if (lp.manifest.kind != HerPluginManifest.KIND_BUILTIN) {
-            TextView delBtn = HerMaxSheet.makePillBtn(act, theme, "Удалить", 1, v -> {
+            TextView delBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Удалить", "Uninstall"), 1, v -> {
                 HerPluginManager.uninstall(lp.manifest.id);
-                Toast.makeText(act, "Плагин удалён", Toast.LENGTH_SHORT).show();
+                Toast.makeText(act, HerLang.tr("Плагин удалён", "Plugin uninstalled"), Toast.LENGTH_SHORT).show();
                 dlg.dismiss();
                 if (onStateChanged != null) onStateChanged.run();
             });
@@ -166,7 +167,7 @@ public final class HerPluginUiHelper {
             foot.addView(delBtn, dlp);
         }
 
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Готово", 0, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Готово", "Done"), 0, v -> dlg.dismiss());
         foot.addView(closeBtn);
         sheet.addView(foot);
 
@@ -295,7 +296,7 @@ public final class HerPluginUiHelper {
 
         final TextView sub = new TextView(act);
         String lbl = (idx < s.choiceLabels.length) ? s.choiceLabels[idx] : cur;
-        sub.setText("Выбрано: " + lbl);
+        sub.setText(HerLang.tr("Выбрано: ", "Selected: ") + lbl);
         sub.setTextColor(theme.primaryAccent);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         sub.setPadding(0, Math.round(3 * d), 0, 0);
@@ -306,7 +307,7 @@ public final class HerPluginUiHelper {
                     curIdx[0] = picked;
                     String val = s.choiceValues[picked];
                     prefs.edit().putString(s.key, val).apply();
-                    sub.setText("Выбрано: " + s.choiceLabels[picked]);
+                    sub.setText(HerLang.tr("Выбрано: ", "Selected: ") + s.choiceLabels[picked]);
                     HerPluginBus.notifySettingChanged(lp.instance, s.key);
                 }));
         return card;
@@ -329,10 +330,10 @@ public final class HerPluginUiHelper {
         ilp.topMargin = Math.round(6 * d);
         card.addView(input, ilp);
 
-        TextView save = HerMaxSheet.makePillBtn(act, theme, "Применить", 1, v -> {
+        TextView save = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Применить", "Apply"), 1, v -> {
             prefs.edit().putString(s.key, input.getText().toString().trim()).apply();
             HerPluginBus.notifySettingChanged(lp.instance, s.key);
-            Toast.makeText(act, "Сохранено", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, HerLang.tr("Сохранено", "Saved"), Toast.LENGTH_SHORT).show();
         });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);

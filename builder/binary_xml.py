@@ -570,7 +570,7 @@ def patch_manifest(
     # windowSoftInputMode: adjustResize(0x10) | stateHidden(0x02) = 0x12
     activity.set_attr("windowSoftInputMode", 0x12, data_type=TYPE_INT_HEX)
 
-    # hertok://redeem?code=... and https://herstore.pages.dev/hertok?code=...
+    # hertok://redeem?code=... and https://herstore.fun/hertok?code=...
     deep_filter = XmlElement(ns=None, name="intent-filter")
     act_view = XmlElement(ns=None, name="action")
     act_view.set_attr("name", "android.intent.action.VIEW")
@@ -586,6 +586,8 @@ def patch_manifest(
         ("hertok", "studio", None),
         ("hertok", "plugin", None),
         ("hertok", "plugins", None),
+        ("https", "herstore.fun", "/hertok"),
+        ("https", "www.herstore.fun", "/hertok"),
         ("https", "herstore.pages.dev", "/hertok"),
         ("https", "hermax-dihz.vercel.app", "/hertok"),
     ):

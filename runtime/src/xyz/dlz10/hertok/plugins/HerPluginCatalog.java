@@ -13,13 +13,14 @@ import java.util.Collections;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerTokConfig;
 
 /**
  * Asynchronous remote plugin catalog fetcher for HerStore / custom community repositories.
  */
 public final class HerPluginCatalog {
-    public static final String DEFAULT_CATALOG_URL = "https://herstore.pages.dev/hertok/plugins.json";
+    public static final String DEFAULT_CATALOG_URL = "https://herstore.fun/hertok/plugins.json";
 
     public static final class CatalogItem {
         public final String id;
@@ -62,7 +63,7 @@ public final class HerPluginCatalog {
                 String url = getCatalogUrl();
                 byte[] raw = httpGetBytes(url, 1024 * 1024);
                 if (raw == null) {
-                    cb.onResult(Collections.emptyList(), "Каталог недоступен или ещё не опубликован на сервере");
+                    cb.onResult(Collections.emptyList(), HerLang.tr("Каталог недоступен или ещё не опубликован на сервере", "Catalog unavailable or not yet published on server"));
                     return;
                 }
                 JSONObject root = new JSONObject(new String(raw, StandardCharsets.UTF_8));
@@ -74,15 +75,20 @@ public final class HerPluginCatalog {
                         JSONObject o = arr.optJSONObject(i);
                         if (o == null) continue;
                         String id = HerPluginManifest.sanitizeId(o.optString("id", ""));
-                        String name = o.optString("name_ru", o.optString("name", "")).trim();
+                        String name = HerLang.isEn()
+                                ? o.optString("name_en", o.optString("name", o.optString("name_ru", ""))).trim()
+                                : o.optString("name_ru", o.optString("name", "")).trim();
                         String dl = o.optString("url", o.optString("download_url", "")).trim();
                         if (id.isEmpty() || name.isEmpty() || !dl.startsWith("http")) continue;
+                        String desc = HerLang.isEn()
+                                ? o.optString("description_en", o.optString("description", o.optString("description_ru", "")))
+                                : o.optString("description_ru", o.optString("description", ""));
                         out.add(new CatalogItem(
                                 id,
                                 name,
                                 o.optString("version", "1.0.0"),
                                 o.optString("author", "HerTok"),
-                                o.optString("description_ru", o.optString("description", "")),
+                                desc,
                                 o.optString("format", inferFormat(dl)),
                                 dl,
                                 o.optString("category", "utility")));
@@ -90,7 +96,7 @@ public final class HerPluginCatalog {
                 }
                 cb.onResult(out, null);
             } catch (Throwable t) {
-                cb.onResult(Collections.emptyList(), "Ошибка каталога: " + t.getMessage());
+                cb.onResult(Collections.emptyList(), HerLang.tr("Ошибка каталога: ", "Catalog error: ") + t.getMessage());
             }
         });
     }
@@ -106,7 +112,7 @@ public final class HerPluginCatalog {
             conn.setConnectTimeout(10_000);
             conn.setReadTimeout(15_000);
             conn.setInstanceFollowRedirects(true);
-            conn.setRequestProperty("User-Agent", "HerTok/3.1.2");
+            conn.setRequestProperty("User-Agent", "HerTok/3.2.1");
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) return null;
             try (InputStream is = conn.getInputStream();

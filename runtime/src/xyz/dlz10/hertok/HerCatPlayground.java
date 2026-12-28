@@ -44,9 +44,33 @@ public final class HerCatPlayground {
     private static final int VIEW_ID_CATS_OVERLAY = 0x7F108899;
     private static final int SPRITE_COUNT = 4;
     private static final float TAU = (float) (Math.PI * 2.0);
-    private static final String[] PURR_WORDS = {"мур", "мяу", "мур-мур", "мяу!", "люблю"};
-    private static final String[] SHAKE_WORDS = {"брр!", "мяу!", "уии!", "бух!"};
-    private static final String[] TRICK_WORDS = {"финт!", "вау!", "сальто!", "топ!"};
+    private static String pickPurrWord() {
+        switch (RNG.nextInt(5)) {
+            case 0: return HerLang.tr("мур", "purr");
+            case 1: return HerLang.tr("мяу", "meow");
+            case 2: return HerLang.tr("мур-мур", "purr~");
+            case 3: return HerLang.tr("мяу!", "meow!");
+            default: return HerLang.tr("люблю", "love");
+        }
+    }
+
+    private static String pickShakeWord() {
+        switch (RNG.nextInt(4)) {
+            case 0: return HerLang.tr("брр!", "brr!");
+            case 1: return HerLang.tr("мяу!", "meow!");
+            case 2: return HerLang.tr("уии!", "whee!");
+            default: return HerLang.tr("бух!", "boing!");
+        }
+    }
+
+    private static String pickTrickWord() {
+        switch (RNG.nextInt(4)) {
+            case 0: return HerLang.tr("финт!", "spin!");
+            case 1: return HerLang.tr("вау!", "wow!");
+            case 2: return HerLang.tr("сальто!", "flip!");
+            default: return HerLang.tr("топ!", "nice!");
+        }
+    }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Random RNG = new Random();
@@ -270,7 +294,7 @@ public final class HerCatPlayground {
                 c.sqY = 0.80f;
                 c.happyUntilSec = nowSec + 1.4f;
                 c.shakeUntilSec = nowSec + 0.55f;
-                String word = SHAKE_WORDS[RNG.nextInt(SHAKE_WORDS.length)];
+                String word = pickShakeWord();
                 emitSpark(c.x, c.y - c.radius * 0.95f, d, true, word, accent);
                 emitSpark(c.x, c.y - c.radius * 0.65f, d, false, null, accent);
             }
@@ -629,7 +653,7 @@ public final class HerCatPlayground {
                     c.happyUntilSec = nowSec + 1.15f;
                     if (i == 0 || RNG.nextFloat() < 0.55f) {
                         boolean showWord = (i == RNG.nextInt(Math.max(1, n))) && linMag > 11.5f;
-                        String word = showWord ? SHAKE_WORDS[RNG.nextInt(SHAKE_WORDS.length)] : null;
+                        String word = showWord ? pickShakeWord() : null;
                         emitSpark(c.x, c.y - c.radius * 0.95f, d, showWord, word, accentCol);
                     }
                 }
@@ -834,7 +858,7 @@ public final class HerCatPlayground {
                                 c.sqX = 1.24f;
                                 c.sqY = 0.78f;
                                 c.happyUntilSec = nowSec + 2.4f;
-                                emitSpark(c.x, c.y - c.radius * 1.15f, d, true, "ням!", ft.tint);
+                                emitSpark(c.x, c.y - c.radius * 1.15f, d, true, HerLang.tr("ням!", "yum!"), ft.tint);
                                 emitSpark(c.x - 12f * d, c.y - c.radius * 0.85f, d, false, null, 0xFFFF6B8B);
                                 emitSpark(c.x + 12f * d, c.y - c.radius * 0.85f, d, false, null, accentCol);
                                 HerMotion.hapticTick(this);
@@ -1036,7 +1060,7 @@ public final class HerCatPlayground {
                         emitSpark(grabbedCat.x + (RNG.nextFloat() - 0.5f) * 18f * d,
                                 grabbedCat.y - grabbedCat.radius * 0.95f,
                                 d, RNG.nextFloat() < 0.35f,
-                                PURR_WORDS[RNG.nextInt(PURR_WORDS.length)], accentCol);
+                                pickPurrWord(), accentCol);
                         HerMotion.hapticTick(this);
                     }
                 }
@@ -1073,7 +1097,7 @@ public final class HerCatPlayground {
                         released.sqX = 0.80f;
                         released.sqY = 1.24f;
                         released.happyUntilSec = nowSec + 2.2f;
-                        String word = TRICK_WORDS[RNG.nextInt(TRICK_WORDS.length)];
+                        String word = pickTrickWord();
                         emitSpark(released.x, released.y - released.radius * 1.2f, d, true, word, accentCol);
                         emitSpark(released.x - 14f * d, released.y - released.radius, d, false, null, 0xFFFF6B8B);
                         emitSpark(released.x + 14f * d, released.y - released.radius, d, false, null, accentCol);
@@ -1085,7 +1109,7 @@ public final class HerCatPlayground {
                         released.sqY = 1.18f;
                         released.happyUntilSec = nowSec + 1.6f;
                         released.shakeUntilSec = nowSec + 0.28f;
-                        String word = PURR_WORDS[RNG.nextInt(PURR_WORDS.length)];
+                        String word = pickPurrWord();
                         emitSpark(released.x, released.y - released.radius * 1.15f, d, true, word, accentCol);
                         emitSpark(released.x - 10f * d, released.y - released.radius * 0.9f, d, false, null, accentCol);
                         emitSpark(released.x + 10f * d, released.y - released.radius * 0.9f, d, false, null, accentCol);

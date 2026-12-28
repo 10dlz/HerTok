@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerTokConfig;
 import xyz.dlz10.hertok.HerTokDownloader;
@@ -58,8 +59,6 @@ public final class HerBuiltinModules {
     private static volatile Typeface sCustomFont = null;
     private static volatile boolean sMotionBlurActive = false;
     private static volatile int sMotionBlurRadius = 10;
-    private static volatile boolean sDeletedDmStyleActive = true;
-    private static volatile boolean sDeletedDmShowTrash = true;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private HerBuiltinModules() {}
@@ -77,11 +76,51 @@ public final class HerBuiltinModules {
     }
 
     public static boolean isDeletedDmVisualEnabled() {
-        return sDeletedDmStyleActive;
+        return HerTokConfig.isKeepRecalled();
     }
 
     public static boolean isDeletedDmTrashIconEnabled() {
-        return sDeletedDmShowTrash;
+        return HerTokConfig.isKeepRecalled();
+    }
+
+    /** Called by IMMsgDao persistence hook to extract DM voice notes, audio, and shared media URLs. */
+    public static void observeChatMediaMessage(Object msgObj) {
+        if (msgObj == null) return;
+        try {
+            String content = "";
+            try {
+                Object v = msgObj.getClass().getMethod("getContent").invoke(msgObj);
+                if (v instanceof String) content = (String) v;
+            } catch (Throwable ignored) {}
+            collectMediaUrls(content);
+
+            try {
+                Object atts = msgObj.getClass().getMethod("getAttachments").invoke(msgObj);
+                if (atts instanceof java.util.List<?>) {
+                    for (Object att : (java.util.List<?>) atts) {
+                        if (att == null) continue;
+                        for (String mName : new String[]{"getUrl", "getEncryptUrl"}) {
+                            try {
+                                Object u = att.getClass().getMethod(mName).invoke(att);
+                                if (u instanceof String) ChatMediaSaverModule.recordChatMediaUrl((String) u);
+                            } catch (Throwable ignored) {}
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            xyz.dlz10.hertok.HerLog.w("BuiltinModules", "observeChatMediaMessage failed", t);
+        }
+    }
+
+    private static void collectMediaUrls(String raw) {
+        if (raw == null || raw.isEmpty()) return;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("https?://[^\"'\\s<>\\\\]+")
+                .matcher(raw);
+        while (m.find()) {
+            ChatMediaSaverModule.recordChatMediaUrl(m.group());
+        }
     }
 
     /** Called by feed scroll observer to apply brief velocity-coupled blur on Android 12+ safely. */
@@ -112,10 +151,11 @@ public final class HerBuiltinModules {
         out.add(new Spec(
                 new HerPluginManifest(
                         "hertok.mod.screenshot_unlock",
-                        "Обход запрета скриншотов",
+                        HerLang.tr("Обход запрета скриншотов", "Screenshot Restriction Bypass"),
                         "1.0.0",
                         "HerTok Core",
-                        "Снимает флаг FLAG_SECURE в переписках, приватных экранах и сторис для свободных скриншотов и записи экрана.",
+                        HerLang.tr("Снимает флаг FLAG_SECURE в переписках, приватных экранах и сторис для свободных скриншотов и записи экрана.",
+                                "Clears FLAG_SECURE in DMs, private screens and stories to allow screenshots and screen recording."),
                         "privacy",
                         "",
                         1,
@@ -126,10 +166,11 @@ public final class HerBuiltinModules {
         out.add(new Spec(
                 new HerPluginManifest(
                         "hertok.mod.profile_batch_dl",
-                        "Массовое скачивание профиля",
+                        HerLang.tr("Массовое скачивание профиля", "Profile Batch Downloader"),
                         "1.0.0",
                         "HerTok Core",
-                        "Скачивает все открытые ролики из профиля автора очередью без водяного знака в Downloads/HerTok/.",
+                        HerLang.tr("Скачивает все открытые ролики из профиля автора очередью без водяного знака в Downloads/HerTok/.",
+                                "Downloads all loaded videos from an author profile without watermark into Downloads/HerTok/."),
                         "media",
                         "",
                         1,
@@ -140,10 +181,11 @@ public final class HerBuiltinModules {
         out.add(new Spec(
                 new HerPluginManifest(
                         "hertok.mod.chat_media_saver",
-                        "Сохранение медиа и голосовых ЛС",
+                        HerLang.tr("Сохранение медиа и голосовых ЛС", "DM Voice & Media Saver"),
                         "1.0.0",
                         "HerTok Core",
-                        "Перехватывает голосовые сообщения, фото и видео из переписок и позволяет сохранять их в Downloads/HerTok/DM/.",
+                        HerLang.tr("Перехватывает голосовые сообщения, фото и видео из переписок и позволяет сохранять их в Downloads/HerTok/DM/.",
+                                "Captures voice notes, photos and videos from DMs and lets you save them to Downloads/HerTok/DM/."),
                         "media",
                         "",
                         1,
@@ -154,58 +196,17 @@ public final class HerBuiltinModules {
         out.add(new Spec(
                 new HerPluginManifest(
                         "hertok.mod.motion_blur",
-                        "Motion Blur ленты",
+                        HerLang.tr("Motion Blur ленты", "Feed Motion Blur"),
                         "1.0.0",
                         "HerTok Core",
-                        "Плавное вертикальное оптическое размытие при быстром свайпе ленты (Android 12+, 120 Гц, без 3D-артефактов).",
+                        HerLang.tr("Плавное вертикальное оптическое размытие при быстром свайпе ленты (Android 12+, 120 Гц, без 3D-артефактов).",
+                                "Smooth vertical optical blur on fast feed swipes (Android 12+, 120 Hz, artifact-free)."),
                         "visual",
                         "",
                         1,
                         HerPluginManifest.KIND_BUILTIN,
                         false),
                 new FeedMotionBlurModule()));
-
-        out.add(new Spec(
-                new HerPluginManifest(
-                        "hertok.mod.ui_declutter",
-                        "Чистый экран и шрифты",
-                        "1.0.0",
-                        "HerTok Core",
-                        "Скрытие лишних кнопок интерфейса (Магазин, Друзья, колонка действий) и смена шрифта интерфейса Studio.",
-                        "visual",
-                        "",
-                        1,
-                        HerPluginManifest.KIND_BUILTIN,
-                        false),
-                new UiDeclutterAndFontsModule()));
-
-        out.add(new Spec(
-                new HerPluginManifest(
-                        "hertok.mod.deleted_dm_style",
-                        "Удалённые сообщения: стиль и корзинка",
-                        "1.0.0",
-                        "HerTok Core",
-                        "Отображает спасённые удалённые сообщения приглушённым серым цветом со значком корзинки и ведёт расширенный архив.",
-                        "privacy",
-                        "",
-                        1,
-                        HerPluginManifest.KIND_BUILTIN,
-                        true),
-                new DeletedDmVisualModule()));
-
-        out.add(new Spec(
-                new HerPluginManifest(
-                        "hertok.mod.version_fixer",
-                        "Фиксер TikTok 48.0.3",
-                        "1.0.0",
-                        "HerTok Core",
-                        "Точечные фиксы версии 48.0.3: стабилизация комментариев, отключение сломанного HDR/OneTap и редактор A/B-флагов.",
-                        "utility",
-                        "",
-                        1,
-                        HerPluginManifest.KIND_BUILTIN,
-                        true),
-                new VersionFixerModule()));
 
         return out;
     }
@@ -249,8 +250,8 @@ public final class HerBuiltinModules {
             return Collections.singletonList(
                     HerSettingSpec.toggle(
                             "recheck_dialogs",
-                            "Повторная очистка на шторках",
-                            "Снимать FLAG_SECURE повторно через 220 мс после открытия чата",
+                            HerLang.tr("Повторная очистка на шторках", "Re-clear on sheets & dialogs"),
+                            HerLang.tr("Снимать FLAG_SECURE повторно через 220 мс после открытия чата", "Clear FLAG_SECURE again 220 ms after opening a chat"),
                             true));
         }
     }
@@ -266,8 +267,8 @@ public final class HerBuiltinModules {
         public void onBoot(HerHostApi api) {
             api.registerQuickAction(
                     "batch_dl_profile",
-                    "Скачать все видео открытого профиля",
-                    "Без водяного знака очередью в Downloads/HerTok/",
+                    HerLang.tr("Скачать все видео открытого профиля", "Download all profile videos"),
+                    HerLang.tr("Без водяного знака очередью в Downloads/HerTok/", "No-watermark batch queue to Downloads/HerTok/"),
                     this::startBatchFromLastProfile);
         }
 
@@ -282,14 +283,16 @@ public final class HerBuiltinModules {
             if (api == null) return;
             if (running.get()) {
                 cancelled.set(true);
-                api.showToast("Останавливаю пакетную загрузку...");
+                api.showToast(HerLang.tr("Останавливаю пакетную загрузку...", "Stopping batch download..."));
                 return;
             }
             List<HerTokDownloader.CapturedMedia> items = HerTokHooks.snapshotLastProfileMedia();
             if (items.isEmpty()) {
                 api.showSheet(
-                        "Профиль ещё не проиндексирован",
-                        "Сначала откройте профиль нужного автора в TikTok (пролистайте его сетку видео на пару экранов), затем снова нажмите «Скачать все видео профиля».");
+                        HerLang.tr("Профиль ещё не проиндексирован", "Profile not indexed yet"),
+                        HerLang.tr(
+                                "Сначала откройте профиль нужного автора в TikTok (пролистайте его сетку видео на пару экранов), затем снова нажмите «Скачать все видео профиля».",
+                                "First open the author's profile in TikTok (scroll a couple of rows), then tap \"Download all profile videos\" again."));
                 return;
             }
             int maxCount = api.prefs().getInt("max_batch", 25);
@@ -298,7 +301,7 @@ public final class HerBuiltinModules {
 
             running.set(true);
             cancelled.set(false);
-            api.log("INFO", "Старт пакетной загрузки: " + queue.size() + " видео");
+            api.log("INFO", HerLang.tr("Старт пакетной загрузки: ", "Starting batch download: ") + queue.size() + HerLang.tr(" видео", " videos"));
 
             api.runBackground("profile_batch_dl", () -> {
                 AtomicInteger okCount = new AtomicInteger(0);
@@ -308,7 +311,7 @@ public final class HerBuiltinModules {
                         if (cancelled.get()) break;
                         HerTokDownloader.CapturedMedia m = queue.get(i);
                         int pct = Math.round(((i) * 100f) / Math.max(1, total));
-                        api.showProgress("profile_batch", "Профиль: " + (i + 1) + " / " + total, pct);
+                        api.showProgress("profile_batch", HerLang.tr("Профиль: ", "Profile: ") + (i + 1) + " / " + total, pct);
 
                         String url = (m.videoUrls != null && !m.videoUrls.isEmpty()) ? m.videoUrls.get(0) : null;
                         if (url == null || !url.startsWith("http")) continue;
@@ -328,14 +331,16 @@ public final class HerBuiltinModules {
                         }
                     }
                 } catch (Throwable t) {
-                    api.log("ERR", "Сбой пакетной загрузки: " + t.getMessage());
+                    api.log("ERR", HerLang.tr("Сбой пакетной загрузки: ", "Batch download error: ") + t.getMessage());
                 } finally {
                     running.set(false);
                     api.hideProgress("profile_batch");
                     api.showSheet(
-                            "Пакетная загрузка завершена",
-                            "Сохранено видео: " + okCount.get() + " из " + total
-                                    + "\nПапка: Downloads/HerTok/Profiles/");
+                            HerLang.tr("Пакетная загрузка завершена", "Batch download complete"),
+                            HerLang.trFmt(
+                                    "Сохранено видео: %d из %d\nПапка: Downloads/HerTok/Profiles/",
+                                    "Saved videos: %d of %d\nFolder: Downloads/HerTok/Profiles/",
+                                    okCount.get(), total));
                 }
             });
         }
@@ -345,13 +350,13 @@ public final class HerBuiltinModules {
             return Arrays.asList(
                     HerSettingSpec.slider(
                             "max_batch",
-                            "Лимит видео за один запуск",
-                            "Сколько последних роликов из открытого профиля скачивать",
-                            5, 100, 5, 25, " шт."),
+                            HerLang.tr("Лимит видео за один запуск", "Max videos per batch"),
+                            HerLang.tr("Сколько последних роликов из открытого профиля скачивать", "How many recent videos from the open profile to download"),
+                            5, 100, 5, 25, HerLang.tr(" шт.", " vids")),
                     HerSettingSpec.action(
                             "run_now",
-                            "Скачать видео из последнего профиля",
-                            "Запускает очередь загрузки без водяного знака",
+                            HerLang.tr("Скачать видео из последнего профиля", "Download videos from last profile"),
+                            HerLang.tr("Запускает очередь загрузки без водяного знака", "Starts no-watermark download queue"),
                             this::startBatchFromLastProfile));
         }
     }
@@ -366,8 +371,10 @@ public final class HerBuiltinModules {
             if (url == null || !url.startsWith("http")) return;
             String low = url.toLowerCase(Locale.ROOT);
             if (low.contains("audio") || low.contains("voice") || low.contains(".m4a")
-                    || low.contains(".ogg") || low.contains(".mp3") || low.contains("im_media")
-                    || low.contains("tos-") || low.contains("photomode")) {
+                    || low.contains(".ogg") || low.contains(".mp3") || low.contains(".aac")
+                    || low.contains(".opus") || low.contains("im_media")
+                    || low.contains("tos-") || low.contains("photomode")
+                    || low.contains("ibyteimg") || low.contains("tiktokcdn")) {
                 synchronized (CAPTURED_CHAT_URLS) {
                     if (CAPTURED_CHAT_URLS.size() > 60) {
                         CAPTURED_CHAT_URLS.remove(CAPTURED_CHAT_URLS.iterator().next());
@@ -381,8 +388,8 @@ public final class HerBuiltinModules {
         public void onBoot(HerHostApi api) {
             api.registerQuickAction(
                     "dm_media_save",
-                    "Сохранить медиа/голосовые из ЛС",
-                    "Открыть список перехваченных аудио и медиа",
+                    HerLang.tr("Сохранить медиа/голосовые из ЛС", "Save DM media & voice notes"),
+                    HerLang.tr("Открыть список перехваченных аудио и медиа", "Open list of captured audio & media"),
                     this::showCapturedChooser);
         }
 
@@ -405,8 +412,10 @@ public final class HerBuiltinModules {
             }
             if (urls.isEmpty()) {
                 api.showSheet(
-                        "Медиа из переписок",
-                        "Пока нет перехваченных голосовых или медиафайлов. Откройте и прослушайте голосовое или просмотрите медиа в ЛС, затем откройте этот список снова.");
+                        HerLang.tr("Медиа из переписок", "DM Media"),
+                        HerLang.tr(
+                                "Пока нет перехваченных голосовых или медиафайлов. Откройте и прослушайте голосовое или просмотрите медиа в ЛС, затем откройте этот список снова.",
+                                "No captured voice notes or media yet. Open and play a voice message or view media in DMs, then open this list again."));
                 return;
             }
             Collections.reverse(urls);
@@ -415,8 +424,11 @@ public final class HerBuiltinModules {
             String[] subs = new String[display.size()];
             for (int i = 0; i < display.size(); i++) {
                 String u = display.get(i);
-                boolean isAudio = u.contains("audio") || u.contains("voice") || u.contains(".m4a") || u.contains(".ogg");
-                titles[i] = (isAudio ? "Голосовое / аудио #" : "Медиафайл #") + (i + 1);
+                boolean isAudio = u.contains("audio") || u.contains("voice")
+                        || u.contains(".m4a") || u.contains(".ogg")
+                        || u.contains(".mp3") || u.contains(".aac") || u.contains(".opus");
+                titles[i] = (isAudio ? HerLang.tr("Голосовое / аудио #", "Voice / audio #")
+                        : HerLang.tr("Медиафайл #", "Media file #")) + (i + 1);
                 subs[i] = u.length() > 64 ? u.substring(0, 64) + "..." : u;
             }
             api.runOnUi(() -> {
@@ -424,22 +436,22 @@ public final class HerBuiltinModules {
                 if (act == null || act.isFinishing()) return;
                 HerMaxSheet.showOptionSheet(
                         act,
-                        "Сохранить из ЛС",
-                        "Нажмите на элемент для сохранения в Downloads/HerTok/DM/",
+                        HerLang.tr("Сохранить из ЛС", "Save from DMs"),
+                        HerLang.tr("Нажмите на элемент для сохранения в Downloads/HerTok/DM/", "Tap an item to save to Downloads/HerTok/DM/"),
                         titles,
                         subs,
                         -1,
                         idx -> {
                             String url = display.get(idx);
-                            String ext = (url.contains("audio") || url.contains("voice") || url.contains(".m4a"))
+                            String ext = (url.contains("audio") || url.contains("voice") || url.contains(".m4a") || url.contains(".mp3") || url.contains(".ogg"))
                                     ? ".m4a" : (url.contains(".mp4") ? ".mp4" : ".jpg");
                             String fname = "dm_" + System.currentTimeMillis() + ext;
-                            api.showToast("Сохраняю " + fname + "...");
+                            api.showToast(HerLang.tr("Сохраняю ", "Saving ") + fname + "...");
                             api.downloadFile(url, "DM", fname, (f, ok, err) -> {
                                 if (ok && f != null) {
-                                    api.showToast("Сохранено: " + f.getName());
+                                    api.showToast(HerLang.tr("Сохранено: ", "Saved: ") + f.getName());
                                 } else {
-                                    api.showToast("Ошибка сохранения: " + (err != null ? err : ""));
+                                    api.showToast(HerLang.tr("Ошибка сохранения: ", "Save error: ") + (err != null ? err : ""));
                                 }
                             });
                         });
@@ -451,13 +463,13 @@ public final class HerBuiltinModules {
             return Arrays.asList(
                     HerSettingSpec.toggle(
                             "auto_capture_voice",
-                            "Автоперехват голосовых в чате",
-                            "Сохранять ссылки при воспроизведении голосовых сообщений",
+                            HerLang.tr("Автоперехват голосовых в чате", "Auto-capture DM voice notes"),
+                            HerLang.tr("Сохранять ссылки при воспроизведении голосовых сообщений", "Save links when voice messages are played"),
                             true),
                     HerSettingSpec.action(
                             "open_dm_media",
-                            "Открыть перехваченные медиа ЛС",
-                            "Сохранить голосовые и вложения в Downloads/HerTok/DM/",
+                            HerLang.tr("Открыть перехваченные медиа ЛС", "Open captured DM media"),
+                            HerLang.tr("Сохранить голосовые и вложения в Downloads/HerTok/DM/", "Save voice notes and attachments to Downloads/HerTok/DM/"),
                             this::showCapturedChooser));
         }
     }
@@ -491,191 +503,9 @@ public final class HerBuiltinModules {
             return Collections.singletonList(
                     HerSettingSpec.slider(
                             "blur_strength",
-                            "Сила размытия при скролле",
-                            "Работает на Android 12+ (API 31+), автосброс при остановке",
+                            HerLang.tr("Сила размытия при скролле", "Scroll blur strength"),
+                            HerLang.tr("Работает на Android 12+ (API 31+), автосброс при остановке", "Requires Android 12+ (API 31+), auto-resets when idle"),
                             4, 24, 2, 10, " px"));
-        }
-    }
-
-    // =========================================================================
-    // 5. UI Declutter & Custom Fonts
-    // =========================================================================
-    private static final class UiDeclutterAndFontsModule extends HerModule {
-        private static final String[] FONT_KEYS = {"default", "sans", "serif", "mono", "condensed"};
-        private static final String[] FONT_LABELS = {
-                "Системный (по умолчанию)", "Чистый Sans-Serif", "Книжный Serif", "Моноширинный Code", "Компактный Condensed"
-        };
-
-        @Override
-        public void onBoot(HerHostApi api) {
-            applyFromPrefs(api.prefs());
-        }
-
-        @Override
-        public void onShutdown() {
-            sCustomFont = null;
-        }
-
-        @Override
-        public void onSettingChanged(String key) {
-            if (host() != null) applyFromPrefs(host().prefs());
-        }
-
-        @Override
-        public void onActivityResumed(Activity activity, String screenName) {
-            if (activity == null || host() == null) return;
-            SharedPreferences p = host().prefs();
-            if (p.getBoolean("hide_shop_tab", false) || p.getBoolean("hide_search_pills", false)) {
-                MAIN.postDelayed(() -> declutterViewTree(activity, p), 180L);
-            }
-        }
-
-        private void applyFromPrefs(SharedPreferences p) {
-            String f = p.getString("ui_font", "default");
-            if ("serif".equals(f)) sCustomFont = Typeface.SERIF;
-            else if ("mono".equals(f)) sCustomFont = Typeface.MONOSPACE;
-            else if ("sans".equals(f)) sCustomFont = Typeface.SANS_SERIF;
-            else if ("condensed".equals(f)) sCustomFont = Typeface.create("sans-serif-condensed", Typeface.NORMAL);
-            else sCustomFont = null;
-
-            HerTokConfig.setBoolean(HerTokConfig.KEY_HIDE_DIGG, p.getBoolean("hide_like_btn", false));
-            HerTokConfig.setBoolean(HerTokConfig.KEY_HIDE_COMMENT_BTN, p.getBoolean("hide_comment_btn", false));
-            HerTokConfig.setBoolean(HerTokConfig.KEY_HIDE_FAV_BTN, p.getBoolean("hide_fav_btn", false));
-            HerTokConfig.setBoolean(HerTokConfig.KEY_HIDE_SHARE_BTN, p.getBoolean("hide_share_btn", false));
-        }
-
-        private void declutterViewTree(Activity act, SharedPreferences p) {
-            try {
-                View root = act.findViewById(android.R.id.content);
-                if (!(root instanceof ViewGroup)) return;
-                boolean hideShop = p.getBoolean("hide_shop_tab", false);
-                scanDeclutter((ViewGroup) root, hideShop, 0);
-            } catch (Throwable ignored) {
-            }
-        }
-
-        private void scanDeclutter(ViewGroup vg, boolean hideShop, int depth) {
-            if (vg == null || depth > 8) return;
-            for (int i = 0; i < vg.getChildCount(); i++) {
-                View ch = vg.getChildAt(i);
-                if (ch == null || ch.getVisibility() == View.GONE) continue;
-                CharSequence cd = ch.getContentDescription();
-                if (hideShop && cd != null) {
-                    String s = cd.toString().toLowerCase(Locale.ROOT);
-                    if (s.contains("shop") || s.contains("магазин")) {
-                        ch.setVisibility(View.GONE);
-                        continue;
-                    }
-                }
-                if (ch instanceof ViewGroup) scanDeclutter((ViewGroup) ch, hideShop, depth + 1);
-            }
-        }
-
-        @Override
-        public List<HerSettingSpec> describeSettings() {
-            return Arrays.asList(
-                    HerSettingSpec.choice("ui_font", "Шрифт Studio и оверлеев", "Применяется ко всем панелям HerTok", FONT_KEYS, FONT_LABELS, "default"),
-                    HerSettingSpec.header("Скрытие кнопок на экране"),
-                    HerSettingSpec.toggle("hide_shop_tab", "Скрыть вкладку Магазин (Shop)", "Убирает коммерческие кнопки в шапке и меню", false),
-                    HerSettingSpec.toggle("hide_like_btn", "Скрыть кнопку лайка в ленте", "Чистый экран просмотра", false),
-                    HerSettingSpec.toggle("hide_comment_btn", "Скрыть кнопку комментариев", "Убирает иконку комментариев справа", false),
-                    HerSettingSpec.toggle("hide_fav_btn", "Скрыть кнопку избранного", "Убирает закладку справа", false),
-                    HerSettingSpec.toggle("hide_share_btn", "Скрыть кнопку поделиться", "Убирает стрелку репоста справа", false));
-        }
-    }
-
-    // =========================================================================
-    // 6. Deleted DM Visual Style (Grey + Trash Icon + Archive helper)
-    // =========================================================================
-    private static final class DeletedDmVisualModule extends HerModule {
-        @Override
-        public void onBoot(HerHostApi api) {
-            sync(api.prefs());
-        }
-
-        @Override
-        public void onShutdown() {
-            sDeletedDmStyleActive = false;
-            sDeletedDmShowTrash = false;
-        }
-
-        @Override
-        public void onSettingChanged(String key) {
-            if (host() != null) sync(host().prefs());
-        }
-
-        private void sync(SharedPreferences p) {
-            sDeletedDmStyleActive = p.getBoolean("grey_style", true);
-            sDeletedDmShowTrash = p.getBoolean("trash_icon", true);
-        }
-
-        @Override
-        public void onMessageRecalled(String convId, String sender, String preview) {
-            HerHostApi api = host();
-            if (api == null) return;
-            api.log("INFO", "Спасено удалённое ЛС от " + sender + ": " + preview);
-            if (api.prefs().getBoolean("toast_on_recall", false)) {
-                api.showToast("Удалённое сообщение сохранено (" + sender + ")");
-            }
-        }
-
-        @Override
-        public List<HerSettingSpec> describeSettings() {
-            return Arrays.asList(
-                    HerSettingSpec.toggle("grey_style", "Приглушённый серый цвет в чате", "Помечает удалённые сообщения серым тоном прямо в диалоге", true),
-                    HerSettingSpec.toggle("trash_icon", "Значок корзинки рядом с текстом", "Добавляет аккуратную векторную корзинку к спасённому ЛС", true),
-                    HerSettingSpec.toggle("toast_on_recall", "Уведомлять при удалении сообщения", "Короткое уведомление когда собеседник отозвал ЛС", false),
-                    HerSettingSpec.action("view_count", "Сводка спасённых сообщений", "Показать статистику перехвата удалённых ЛС", () -> {
-                        if (host() != null) {
-                            host().showSheet("Архив удалённых ЛС", HerTokGhost.summaryStats());
-                        }
-                    }));
-        }
-    }
-
-    // =========================================================================
-    // 7. TikTok 48.0.3 Version & Device Fixer
-    // =========================================================================
-    private static final class VersionFixerModule extends HerModule {
-        @Override
-        public void onBoot(HerHostApi api) {
-            api.log("INFO", "Фиксы TikTok 48.0.3 активны");
-        }
-
-        @Override
-        public Object onFlagResolve(String key) {
-            HerHostApi api = host();
-            if (api == null || key == null) return null;
-            SharedPreferences p = api.prefs();
-            if (p.getBoolean("fix_login_onetap", true)) {
-                if ("account_login_signup_unification_experiment_new".equals(key)
-                        || "account_login_signup_unification_experiment_did".equals(key)
-                        || "google_one_tap_login_opt".equals(key)) {
-                    return 0;
-                }
-            }
-            if (p.getBoolean("fix_comments_load", true)) {
-                if ("comment_preload_opt_v2".equals(key)) return 0;
-            }
-            String customKey = p.getString("custom_flag_key", "").trim();
-            if (!customKey.isEmpty() && customKey.equals(key)) {
-                String rawVal = p.getString("custom_flag_val", "").trim();
-                if ("true".equalsIgnoreCase(rawVal)) return Boolean.TRUE;
-                if ("false".equalsIgnoreCase(rawVal)) return Boolean.FALSE;
-                try { return Integer.parseInt(rawVal); } catch (Throwable ignored) {}
-                return rawVal;
-            }
-            return null;
-        }
-
-        @Override
-        public List<HerSettingSpec> describeSettings() {
-            return Arrays.asList(
-                    HerSettingSpec.toggle("fix_login_onetap", "Фикс входа Google (откл. OneTap/Passkey)", "Направляет вход через Google в стабильный веб-профиль", true),
-                    HerSettingSpec.toggle("fix_comments_load", "Стабилизация загрузки комментариев", "Убирает зависание прелоадера комментариев в 48.0.3", true),
-                    HerSettingSpec.header("Ручное переопределение A/B-флага"),
-                    HerSettingSpec.text("custom_flag_key", "Ключ A/B-эксперимента", "Например: long_press_speed_up_lock", ""),
-                    HerSettingSpec.text("custom_flag_val", "Значение флага", "true, false, число или строка", ""));
         }
     }
 }

@@ -5,6 +5,7 @@ package xyz.dlz10.hertok.plugins;
 
 import java.util.Locale;
 import org.json.JSONObject;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.api.HerHostApi;
 
 /**
@@ -74,21 +75,21 @@ public final class HerPluginManifest {
 
     public static HerPluginManifest parseJson(String rawJson, int kind) throws IllegalArgumentException {
         if (rawJson == null || rawJson.trim().isEmpty()) {
-            throw new IllegalArgumentException("Пустой манифест плагина");
+            throw new IllegalArgumentException(HerLang.tr("Пустой манифест плагина", "Empty plugin manifest"));
         }
         if (rawJson.length() > MAX_SCRIPT_BYTES) {
-            throw new IllegalArgumentException("Файл превышает допустимый размер");
+            throw new IllegalArgumentException(HerLang.tr("Файл превышает допустимый размер", "File exceeds maximum allowed size"));
         }
         try {
             JSONObject obj = new JSONObject(rawJson);
             String id = sanitizeId(obj.optString("id", ""));
             if (id.length() < 3) {
-                throw new IllegalArgumentException("Некорректное поле id (минимум 3 символа)");
+                throw new IllegalArgumentException(HerLang.tr("Некорректное поле id (минимум 3 символа)", "Invalid id field (minimum 3 characters)"));
             }
-            String lang = Locale.getDefault().getLanguage();
+            String lang = HerLang.isEn() ? "en" : "ru";
             String name = pickLocalized(obj, "name", lang);
             if (name.isEmpty()) {
-                throw new IllegalArgumentException("Отсутствует обязательное поле name");
+                throw new IllegalArgumentException(HerLang.tr("Отсутствует обязательное поле name", "Missing required field: name"));
             }
             String version = obj.optString("version", "1.0.0").trim();
             String author = obj.optString("author", "Unknown").trim();
@@ -99,16 +100,18 @@ public final class HerPluginManifest {
 
             if (minApi > HerHostApi.API_VERSION) {
                 throw new IllegalArgumentException(
-                        "Плагин требует API v" + minApi + ", текущая версия HerTok API v" + HerHostApi.API_VERSION);
+                        HerLang.trFmt("Плагин требует API v%d, текущая версия HerTok API v%d",
+                                "Plugin requires API v%d, current HerTok API is v%d",
+                                minApi, HerHostApi.API_VERSION));
             }
             if (kind == KIND_DEX && entry.isEmpty()) {
-                throw new IllegalArgumentException("DEX-плагин должен указывать поле entry (имя класса)");
+                throw new IllegalArgumentException(HerLang.tr("DEX-плагин должен указывать поле entry (имя класса)", "DEX plugin must specify entry field (class name)"));
             }
             return new HerPluginManifest(id, name, version, author, desc, cat, entry, minApi, kind, false);
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (Throwable t) {
-            throw new IllegalArgumentException("Ошибка разбора JSON: " + t.getMessage());
+            throw new IllegalArgumentException(HerLang.tr("Ошибка разбора JSON: ", "JSON parse error: ") + t.getMessage());
         }
     }
 
@@ -117,14 +120,14 @@ public final class HerPluginManifest {
             String loc = obj.optString(baseKey + "_" + lang.toLowerCase(Locale.US), "").trim();
             if (!loc.isEmpty()) return loc;
         }
-        String ru = obj.optString(baseKey + "_ru", "").trim();
-        if (!ru.isEmpty()) return ru;
-        return obj.optString(baseKey, "").trim();
+        String base = obj.optString(baseKey, "").trim();
+        if (!base.isEmpty()) return base;
+        return obj.optString(baseKey + "_ru", "").trim();
     }
 
     public String kindBadge() {
-        if (kind == KIND_BUILTIN) return "Встроенный";
-        if (kind == KIND_SCRIPT) return "Скрипт .htjs";
+        if (kind == KIND_BUILTIN) return HerLang.tr("Встроенный", "Built-in");
+        if (kind == KIND_SCRIPT) return HerLang.tr("Скрипт .htjs", ".htjs Script");
         return "DEX .htp";
     }
 }

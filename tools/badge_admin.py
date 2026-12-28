@@ -6,18 +6,164 @@ from __future__ import annotations
 
 import argparse
 import base64
+import concurrent.futures
+import hashlib
+import http.client
 import json
+import os
 import pathlib
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
+try:
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    HAS_CRYPTOGRAPHY = True
+except ImportError:
+    HAS_CRYPTOGRAPHY = False
+
+# Pure-Python NIST P-256 (secp256r1) constants for zero-dependency fallback
+_P256_P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+_P256_A = 0xffffffff00000001000000000000000000000000fffffffffffffffffffffffc
+_P256_N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+_P256_G = (
+    0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296,
+    0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5,
+)
+
+
+def _p256_add(p1: tuple[int, int] | None, p2: tuple[int, int] | None) -> tuple[int, int] | None:
+    if p1 is None:
+        return p2
+    if p2 is None:
+        return p1
+    x1, y1 = p1
+    x2, y2 = p2
+    if x1 == x2:
+        if (y1 + y2) % _P256_P == 0:
+            return None
+        lam = ((3 * x1 * x1 + _P256_A) * pow((2 * y1) % _P256_P, _P256_P - 2, _P256_P)) % _P256_P
+    else:
+        lam = ((y2 - y1) * pow((x2 - x1) % _P256_P, _P256_P - 2, _P256_P)) % _P256_P
+    x3 = (lam * lam - x1 - x2) % _P256_P
+    y3 = (lam * (x1 - x3) - y1) % _P256_P
+    return (x3, y3)
+
+
+def _p256_mul(k: int, pt: tuple[int, int] = _P256_G) -> tuple[int, int] | None:
+    res = None
+    add: tuple[int, int] | None = pt
+    k %= _P256_N
+    while k:
+        if k & 1:
+            res = _p256_add(res, add)
+        add = _p256_add(add, add)
+        k >>= 1
+    return res
+
+
+def _der_read_tlv(data: bytes, idx: int) -> tuple[int, bytes, int]:
+    tag = data[idx]
+    idx += 1
+    ln = data[idx]
+    idx += 1
+    if ln & 0x80:
+        nb = ln & 0x7F
+        ln = int.from_bytes(data[idx:idx + nb], "big")
+        idx += nb
+    return tag, data[idx:idx + ln], idx + ln
+
+
+def _der_int(n: int) -> bytes:
+    b = n.to_bytes((n.bit_length() + 7) // 8 or 1, "big")
+    if b[0] & 0x80:
+        b = b"\x00" + b
+    return b"\x02" + bytes([len(b)]) + b
+
+
+def _parse_pkcs8_p256_priv(pkcs8_der: bytes) -> int:
+    t, seq, _ = _der_read_tlv(pkcs8_der, 0)
+    if t != 0x30:
+        raise ValueError("Invalid PKCS8 SEQUENCE")
+    _, _, pos = _der_read_tlv(seq, 0)
+    _, _, pos = _der_read_tlv(seq, pos)
+    t_os, inner, _ = _der_read_tlv(seq, pos)
+    if t_os != 0x04:
+        raise ValueError("Invalid PKCS8 OCTET STRING")
+    t2, ec_seq, _ = _der_read_tlv(inner, 0)
+    if t2 != 0x30:
+        raise ValueError("Invalid ECPrivateKey SEQUENCE")
+    _, _, p2 = _der_read_tlv(ec_seq, 0)
+    t_pk, pk_bytes, _ = _der_read_tlv(ec_seq, p2)
+    if t_pk != 0x04:
+        raise ValueError("Invalid EC private key bytes")
+    return int.from_bytes(pk_bytes, "big")
+
+
+def _parse_spki_p256_pub(spki_der: bytes) -> tuple[int, int]:
+    t, seq, _ = _der_read_tlv(spki_der, 0)
+    if t != 0x30:
+        raise ValueError("Invalid SPKI SEQUENCE")
+    _, _, pos = _der_read_tlv(seq, 0)
+    t_bs, bs, _ = _der_read_tlv(seq, pos)
+    if t_bs != 0x03 or len(bs) != 66 or bs[0] != 0 or bs[1] != 0x04:
+        raise ValueError("Invalid uncompressed P-256 SPKI point")
+    return int.from_bytes(bs[2:34], "big"), int.from_bytes(bs[34:66], "big")
+
+
+def _sign_ecdsa_sha256(priv_b64: str, payload: bytes) -> str:
+    priv_der = base64.b64decode(priv_b64)
+    if HAS_CRYPTOGRAPHY:
+        priv = serialization.load_der_private_key(priv_der, password=None)
+        return b64u_encode(priv.sign(payload, ec.ECDSA(hashes.SHA256())))
+    d = _parse_pkcs8_p256_priv(priv_der)
+    z = int.from_bytes(hashlib.sha256(payload).digest(), "big") % _P256_N
+    while True:
+        k = secrets.randbelow(_P256_N - 1) + 1
+        pt = _p256_mul(k)
+        if pt is None:
+            continue
+        r = pt[0] % _P256_N
+        if r == 0:
+            continue
+        s = (pow(k, _P256_N - 2, _P256_N) * (z + r * d)) % _P256_N
+        if s == 0:
+            continue
+        if s > _P256_N // 2:
+            s = _P256_N - s
+        body = _der_int(r) + _der_int(s)
+        return b64u_encode(b"\x30" + bytes([len(body)]) + body)
+
+
+def _verify_ecdsa_sha256(pub_b64: str, payload: bytes, sig_str: str) -> bool:
+    pub_der = base64.b64decode(pub_b64)
+    sig_der = b64u_decode(sig_str)
+    if HAS_CRYPTOGRAPHY:
+        pub = serialization.load_der_public_key(pub_der)
+        pub.verify(sig_der, payload, ec.ECDSA(hashes.SHA256()))
+        return True
+    q_pt = _parse_spki_p256_pub(pub_der)
+    t, body, end = _der_read_tlv(sig_der, 0)
+    if t != 0x30 or end != len(sig_der):
+        return False
+    tr, rb, p1 = _der_read_tlv(body, 0)
+    ts, sb, p2 = _der_read_tlv(body, p1)
+    if tr != 0x02 or ts != 0x02 or p2 != len(body):
+        return False
+    r = int.from_bytes(rb, "big")
+    s = int.from_bytes(sb, "big")
+    if not (1 <= r < _P256_N and 1 <= s < _P256_N):
+        return False
+    z = int.from_bytes(hashlib.sha256(payload).digest(), "big") % _P256_N
+    w = pow(s, _P256_N - 2, _P256_N)
+    pt = _p256_add(_p256_mul((z * w) % _P256_N), _p256_mul((r * w) % _P256_N, q_pt))
+    return pt is not None and (pt[0] % _P256_N) == r
 
 SECRET_FILE = pathlib.Path(__file__).with_name("badge_admin_secret.json")
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -121,9 +267,7 @@ def canonical_payload(uid: str, mask: int, ts: int, label: str, color: str) -> b
 
 
 def sign_grant(priv_b64: str, uid: str, mask: int, ts: int, label: str, color: str) -> str:
-    priv = serialization.load_der_private_key(base64.b64decode(priv_b64), password=None)
-    sig = priv.sign(canonical_payload(uid, mask, ts, label, color), ec.ECDSA(hashes.SHA256()))
-    return b64u_encode(sig)
+    return _sign_ecdsa_sha256(priv_b64, canonical_payload(uid, mask, ts, label, color))
 
 
 def verify_grant(pub_b64: str, uid: str, entry: dict) -> bool:
@@ -135,25 +279,80 @@ def verify_grant(pub_b64: str, uid: str, entry: dict) -> bool:
         sig_str = str(entry.get("sig", "") or "")
         if not sig_str:
             return False
-        pub = serialization.load_der_public_key(base64.b64decode(pub_b64))
-        pub.verify(b64u_decode(sig_str), canonical_payload(uid, mask, ts, label, color), ec.ECDSA(hashes.SHA256()))
-        return True
+        return _verify_ecdsa_sha256(pub_b64, canonical_payload(uid, mask, ts, label, color), sig_str)
     except Exception:
         return False
 
 
-def http_json(url: str, method: str = "GET", body: dict | None = None) -> dict | list:
+_TLS_LOCAL = threading.local()
+
+
+def _get_https_conn(host: str, port: int | None) -> http.client.HTTPSConnection:
+    conns = getattr(_TLS_LOCAL, "conns", None)
+    if conns is None:
+        conns = {}
+        _TLS_LOCAL.conns = conns
+    key = (host, port or 443)
+    conn = conns.get(key)
+    if conn is None:
+        conn = http.client.HTTPSConnection(host, port or 443, timeout=25)
+        conns[key] = conn
+    return conn
+
+
+def _drop_https_conn(host: str, port: int | None) -> None:
+    conns = getattr(_TLS_LOCAL, "conns", None)
+    if not conns:
+        return
+    conn = conns.pop((host, port or 443), None)
+    if conn is not None:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def http_json(url: str, method: str = "GET", body: dict | None = None, retries: int = 4) -> dict | list:
+    parsed = urllib.parse.urlsplit(url)
     data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={
-            "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "HerTokAdminPC/2.1",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=14) as resp:
+    headers = {
+        "Content-Type": "application/json; charset=utf-8",
+        "User-Agent": "HerTokAdminPC/2.2",
+        "Connection": "keep-alive",
+    }
+    if parsed.scheme == "https" and parsed.hostname:
+        path = parsed.path or "/"
+        if parsed.query:
+            path = f"{path}?{parsed.query}"
+        last_exc: Exception | None = None
+        for attempt in range(retries):
+            conn = _get_https_conn(parsed.hostname, parsed.port)
+            try:
+                conn.request(method, path, body=data, headers=headers)
+                resp = conn.getresponse()
+                raw_bytes = resp.read()
+                if resp.status >= 400:
+                    if resp.status in (429, 500, 502, 503, 504) and attempt + 1 < retries:
+                        _drop_https_conn(parsed.hostname, parsed.port)
+                        time.sleep(0.5 * (attempt + 1))
+                        continue
+                    raise urllib.error.HTTPError(url, resp.status, resp.reason, resp.headers, None)
+                raw = raw_bytes.decode("utf-8", errors="replace")
+                return json.loads(raw) if raw.strip() else {}
+            except urllib.error.HTTPError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                _drop_https_conn(parsed.hostname, parsed.port)
+                if attempt + 1 < retries:
+                    time.sleep(0.5 * (attempt + 1))
+                    continue
+        if last_exc is not None:
+            raise last_exc
+        return {}
+
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    with urllib.request.urlopen(req, timeout=25) as resp:
         raw = resp.read().decode("utf-8", errors="replace")
         return json.loads(raw) if raw.strip() else {}
 
@@ -311,34 +510,67 @@ def canonical_voucher_payload(cid: str, mask: int, max_uses: int, ts: int, label
 
 
 def sign_voucher(priv_b64: str, cid: str, mask: int, max_uses: int, ts: int, label: str, color: str) -> str:
-    priv = serialization.load_der_private_key(base64.b64decode(priv_b64), password=None)
-    sig = priv.sign(canonical_voucher_payload(cid, mask, max_uses, ts, label, color), ec.ECDSA(hashes.SHA256()))
-    return b64u_encode(sig)
+    return _sign_ecdsa_sha256(priv_b64, canonical_voucher_payload(cid, mask, max_uses, ts, label, color))
 
 
-def generate_complex_code(prefix: str = "SUPP", rand_len: int = 12) -> str:
+def generate_complex_code(prefix: str = "HTK", rand_len: int = 10) -> str:
     clean_prefix = re.sub(r"[^A-Z0-9]", "", prefix.upper()) or "HTK"
     body = "".join(secrets.choice(CODE_ALPHABET) for _ in range(rand_len))
     return f"{clean_prefix}_{body}"
+
+
+def verify_voucher_entry(pub_b64: str, cid: str, entry: dict) -> bool:
+    try:
+        mask = int(entry.get("m", 0))
+        max_uses = int(entry.get("max", 0))
+        ts = int(entry.get("t", 0))
+        label = str(entry.get("lb", "") or "")
+        color = str(entry.get("cl", "") or "")
+        sig_str = str(entry.get("sig", "") or "")
+        if not cid or mask <= 0 or max_uses <= 0 or not sig_str:
+            return False
+        return _verify_ecdsa_sha256(pub_b64, canonical_voucher_payload(cid, mask, max_uses, ts, label, color), sig_str)
+    except Exception:
+        return False
 
 
 def create_voucher_code(
     secret: dict,
     mask: int,
     max_uses: int = 1,
-    prefix: str = "SUPP",
+    prefix: str = "HTK",
     label: str = "",
     color: str = "",
     custom_code: str = "",
+    preset_slug: str = "",
 ) -> dict:
     if mask <= 0:
         raise ValueError("Маска значков должна быть > 0")
     if max_uses < 1 or max_uses > 500:
         raise ValueError("Число активаций должно быть от 1 до 500")
 
-    code = custom_code.strip().upper() if custom_code.strip() else generate_complex_code(prefix)
-    if not re.fullmatch(r"[A-Z0-9_-]{6,48}", code):
-        raise ValueError("Код должен содержать 6..48 символов A-Z, 0-9, _ или -")
+    rtdb = secret["firebase_rtdb"].rstrip("/")
+    ak = secret["ak"]
+
+    code = ""
+    if custom_code.strip():
+        code = custom_code.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9_-]{6,48}", code):
+            raise ValueError("Код должен содержать 6..48 символов A-Z, 0-9, _ или -")
+        existing = http_json(f"{rtdb}/codes/{urllib.parse.quote(code)}.json")
+        if isinstance(existing, dict) and existing.get("cid"):
+            raise ValueError(f"Код {code} уже существует (cid={existing.get('cid')})")
+    else:
+        for _ in range(12):
+            candidate = generate_complex_code(prefix)
+            if not re.fullmatch(r"[A-Z0-9_-]{6,48}", candidate):
+                continue
+            existing = http_json(f"{rtdb}/codes/{urllib.parse.quote(candidate)}.json")
+            if not (isinstance(existing, dict) and existing.get("cid")):
+                code = candidate
+                break
+        if not code:
+            raise RuntimeError("Не удалось подобрать свободный уникальный код — повтори попытку")
 
     cid = "v_" + "".join(secrets.choice(CODE_ALPHABET.lower()) for _ in range(14))
     ts = int(time.time())
@@ -347,8 +579,9 @@ def create_voucher_code(
     sig = sign_voucher(secret["private_key_pkcs8_b64"], cid, mask, max_uses, ts, lb, cl)
     slots = {str(i): "".join(secrets.choice(CODE_ALPHABET) for _ in range(10)) for i in range(max_uses)}
 
-    rtdb = secret["firebase_rtdb"].rstrip("/")
-    ak = secret["ak"]
+    presets_tag = (preset_slug or ",".join(code_name for bit, code_name, _ in BADGE_CATALOG if mask & bit) or "supporter")
+    titles_list = [title for bit, _code_name, title in BADGE_CATALOG if mask & bit]
+    title_ru = " + ".join(titles_list[:3]) if titles_list else "Саппортер"
 
     vmeta = {"m": mask, "max": max_uses, "t": ts, "sig": sig, "ak": ak, "code_tag": code[:6] + "***"}
     if lb:
@@ -366,6 +599,10 @@ def create_voucher_code(
         "sig": sig,
         "s": slots,
         "ak": ak,
+        "presets": presets_tag,
+        "title_ru": title_ru,
+        "revoked": False,
+        "createdAt": ts * 1000,
     }
     if lb:
         code_doc["lb"] = lb
@@ -373,13 +610,130 @@ def create_voucher_code(
         code_doc["cl"] = cl
     http_json(f"{rtdb}/codes/{urllib.parse.quote(code)}.json", method="PUT", body=code_doc)
 
+    # Optional dual-write if VPS /api/hertok admin credentials are explicitly configured
+    vps_base = str(secret.get("vps_hertok_api") or os.environ.get("HERTOK_VPS_API") or "").strip().rstrip("/")
+    vps_ak = str(secret.get("vps_admin_ak") or os.environ.get("HERTOK_VPS_AK") or "").strip()
+    if vps_base and vps_ak:
+        vmeta_vps = {**vmeta, "ak": vps_ak}
+        vgates_vps = {"s": slots, "ak": vps_ak}
+        code_vps = {**code_doc, "ak": vps_ak}
+        http_json(f"{vps_base}/vmeta/{urllib.parse.quote(cid)}.json", method="PUT", body=vmeta_vps)
+        http_json(f"{vps_base}/vgates/{urllib.parse.quote(cid)}.json", method="PUT", body=vgates_vps)
+        http_json(f"{vps_base}/codes/{urllib.parse.quote(code)}.json", method="PUT", body=code_vps)
+
     return {
         "code": code,
         "cid": cid,
         "mask": mask,
         "max_uses": max_uses,
+        "title_ru": title_ru,
         "app_link": f"hertok://redeem?code={code}",
-        "web_link": f"https://herstore.pages.dev/hertok?code={code}",
+        "web_link": f"https://herstore.fun/hertok?code={code}",
+    }
+
+
+def format_funpay_hertok_line(title: str, code: str) -> str:
+    return f"HerTok (TikTok) «{title}»: {code} | Настройки HerTok → Профиль и значки → Активировать код"
+
+
+def create_voucher_batch(
+    secret: dict,
+    mask: int,
+    count: int = 25,
+    max_uses: int = 1,
+    prefix: str = "HTK",
+    label: str = "",
+    color: str = "",
+    out_path: str = "",
+    plain: bool = False,
+    preset_slug: str = "",
+) -> dict:
+    if mask <= 0:
+        raise ValueError("Маска значков должна быть > 0")
+    if count < 1 or count > 200:
+        raise ValueError("Количество кодов в пачке должно быть от 1 до 200")
+    if max_uses < 1 or max_uses > 500:
+        raise ValueError("Число активаций должно быть от 1 до 500")
+
+    results: list[dict] = []
+
+    def _one(_idx: int) -> dict:
+        return create_voucher_code(
+            secret=secret,
+            mask=mask,
+            max_uses=max_uses,
+            prefix=prefix,
+            label=label,
+            color=color,
+            custom_code="",
+            preset_slug=preset_slug,
+        )
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        futs = [pool.submit(_one, i) for i in range(count)]
+        for f in futs:
+            results.append(f.result())
+
+    seen = {r["code"] for r in results}
+    while len(seen) < count:
+        extra = create_voucher_code(secret, mask, max_uses, prefix, label, color, "", preset_slug)
+        if extra["code"] not in seen:
+            seen.add(extra["code"])
+            results.append(extra)
+    results = results[:count]
+
+    title_ru = results[0]["title_ru"] if results else "Саппортер"
+    if plain:
+        lines = [r["code"] for r in results]
+    else:
+        lines = [format_funpay_hertok_line(title_ru, r["code"]) for r in results]
+
+    if not out_path:
+        slug_parts = [code_name for bit, code_name, _ in BADGE_CATALOG if mask & bit]
+        slug = "_".join(slug_parts)[:28] or "custom"
+        suffix = "30rub" if (slug == "supporter" and count == 25 and max_uses == 1) else f"{count}x"
+        out_path = str(pathlib.Path(__file__).resolve().with_name(f"funpay_hertok_{slug}_{suffix}.txt"))
+
+    target = pathlib.Path(out_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    return {
+        "count": len(results),
+        "out_path": str(target),
+        "title_ru": title_ru,
+        "mask": mask,
+        "max_uses": max_uses,
+        "codes": [r["code"] for r in results],
+        "sample_code": results[0]["code"] if results else "",
+    }
+
+
+def check_voucher_code(secret: dict, raw_code: str) -> dict:
+    code = re.sub(r"[^A-Z0-9_-]", "", raw_code.strip().upper())
+    if not re.fullmatch(r"[A-Z0-9_-]{4,64}", code):
+        raise ValueError("Некорректный формат кода")
+    rtdb = secret["firebase_rtdb"].rstrip("/")
+    doc = http_json(f"{rtdb}/codes/{urllib.parse.quote(code)}.json")
+    if not isinstance(doc, dict) or not doc.get("cid"):
+        return {"found": False, "code": code}
+    cid = str(doc["cid"])
+    sig_ok = verify_voucher_entry(secret["public_key_spki_b64"], cid, doc)
+    claims = http_json(f"{rtdb}/vclaims/{urllib.parse.quote(cid)}/s.json")
+    claimed = _iter_slots(claims)
+    mx = max(1, int(doc.get("max", 1)))
+    mask = int(doc.get("m", 0))
+    return {
+        "found": True,
+        "code": code,
+        "cid": cid,
+        "sig_ok": sig_ok,
+        "mask": mask,
+        "badges": format_mask(mask),
+        "used": len(claimed),
+        "max": mx,
+        "left": max(0, mx - len(claimed)),
+        "revoked": bool(doc.get("revoked")),
     }
 
 
@@ -398,10 +752,13 @@ def cmd_codes(secret: dict) -> None:
     if not isinstance(vmeta, dict) or not vmeta:
         print("Созданных кодов / ссылок пока нет.")
         return
-    print(f"Всего выпущенных кодов/ссылок: {len(vmeta)}")
-    for cid, meta in sorted(vmeta.items()):
-        if not isinstance(meta, dict):
-            continue
+    active = [
+        (cid, meta)
+        for cid, meta in sorted(vmeta.items())
+        if isinstance(meta, dict) and int(meta.get("m", 0)) > 0 and int(meta.get("max", 0)) > 0 and not meta.get("revoked")
+    ]
+    print(f"Всего активных выпущенных кодов/ссылок: {len(active)}")
+    for cid, meta in active:
         claims_raw = vclaims.get(cid, {}).get("s") if isinstance(vclaims, dict) else None
         claimed = _iter_slots(claims_raw)
         mx = int(meta.get("max", 1))
@@ -425,12 +782,38 @@ def interactive_loop(secret: dict) -> None:
         print("[4] Узнать UID по @username")
         print("[5] Сгенерировать сложный код и ссылку (на N активаций)")
         print("[6] Статус созданных кодов / ссылок")
+        print("[7] Пачка одноразовых кодов для FunPay (только HerTok)")
+        print("[8] Проверить конкретный код в облаке")
         print("[0] Выход")
         choice = input("Выбор> ").strip()
         if choice == "0":
             break
         try:
-            if choice == "5":
+            if choice == "7":
+                print_catalog()
+                mask_in = input("Значки (Enter = supporter [Саппортер], или напр. supporter,vip): ").strip() or "supporter"
+                mask = parse_mask(mask_in)
+                count_str = input("Сколько одноразовых кодов создать? (1..200, Enter = 25): ").strip() or "25"
+                count = int(count_str)
+                prefix = input("Префикс кода (Enter = HTK): ").strip() or "HTK"
+                lb = input("Подпись откуда (Enter = пусто): ").strip()
+                plain_in = input("Формат для FunPay с инструкцией? [Y/n]: ").strip().lower()
+                plain = plain_in == "n"
+                res = create_voucher_batch(secret, mask, count=count, max_uses=1, prefix=prefix, label=lb, plain=plain)
+                print(f"\n[ГОТОВО] Создано {res['count']} кодов ({format_mask(res['mask'])})")
+                print("  Файл FunPay (1 строка = 1 покупатель):", res["out_path"])
+                print("  Пример кода:", res["sample_code"])
+            elif choice == "8":
+                code_in = input("Введи код (напр. HTK_...): ").strip()
+                info = check_voucher_code(secret, code_in)
+                if not info["found"]:
+                    print("Код не найден:", info["code"])
+                else:
+                    print(
+                        f"OK={info['sig_ok']} | {info['code']} ({info['cid']}) | "
+                        f"использовано {info['used']}/{info['max']} (осталось {info['left']}) | {info['badges']}"
+                    )
+            elif choice == "5":
                 print_catalog()
                 mask_in = input("Значки (Enter = supporter [Саппортер], или напр. supporter,vip,#14): ").strip() or "supporter"
                 mask = parse_mask(mask_in)
@@ -499,10 +882,23 @@ def main(argv: list[str] | None = None) -> int:
     gc = sub.add_parser("gen-code", help="Generate complex redeemable badge code & link")
     gc.add_argument("--badges", default="supporter", help="Badge names/mask (default: supporter)")
     gc.add_argument("--uses", type=int, default=1, help="Max activations 1..500 (default: 1)")
-    gc.add_argument("--prefix", default="SUPP", help="Code prefix (default: SUPP)")
+    gc.add_argument("--prefix", default="HTK", help="Code prefix (default: HTK)")
     gc.add_argument("--code", default="", help="Optional exact custom code (e.g. ABCD_123FHG456)")
     gc.add_argument("--label", default="", help="Optional badge origin caption")
     gc.add_argument("--color", default="", help="Optional hex color")
+
+    bt = sub.add_parser("batch", help="Generate FunPay auto-delivery batch of single-use HerTok codes")
+    bt.add_argument("-p", "--badges", default="supporter", help="Badge names/mask (default: supporter)")
+    bt.add_argument("-n", "--count", type=int, default=25, help="Number of unique codes 1..200 (default: 25)")
+    bt.add_argument("--uses", type=int, default=1, help="Max activations per code 1..500 (default: 1)")
+    bt.add_argument("--prefix", default="HTK", help="Code prefix (default: HTK)")
+    bt.add_argument("--label", default="", help="Optional badge origin caption")
+    bt.add_argument("--color", default="", help="Optional hex color")
+    bt.add_argument("-o", "--out", default="", help="Output .txt path for FunPay (1 line = 1 buyer)")
+    bt.add_argument("--plain", action="store_true", help="Write raw codes only without activation hint")
+
+    ck = sub.add_parser("check", help="Check & verify ECDSA signature of a HerTok voucher code")
+    ck.add_argument("code", help="Voucher code (e.g. HTK_...)")
 
     sub.add_parser("codes", help="Show issued voucher codes and activation counts")
 
@@ -515,12 +911,36 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "gen-code":
         mask = parse_mask(args.badges)
-        res = create_voucher_code(secret, mask, args.uses, args.prefix, args.label, args.color, args.code)
+        res = create_voucher_code(secret, mask, args.uses, args.prefix, args.label, args.color, args.code, preset_slug=args.badges)
         print(f"CODE={res['code']}")
         print(f"APP_LINK={res['app_link']}")
         print(f"WEB_LINK={res['web_link']}")
         print(f"USES=0/{res['max_uses']} BADGES={format_mask(res['mask'])}")
         return 0
+
+    if args.cmd == "batch":
+        mask = parse_mask(args.badges)
+        res = create_voucher_batch(
+            secret,
+            mask,
+            count=args.count,
+            max_uses=args.uses,
+            prefix=args.prefix,
+            label=args.label,
+            color=args.color,
+            out_path=args.out,
+            plain=args.plain,
+            preset_slug=args.badges,
+        )
+        print(f"CREATED={res['count']} BADGES={format_mask(res['mask'])} MAX_USES={res['max_uses']}")
+        print(f"OUT={res['out_path']}")
+        print(f"SAMPLE={res['sample_code']}")
+        return 0
+
+    if args.cmd == "check":
+        info = check_voucher_code(secret, args.code)
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0 if info.get("found") and info.get("sig_ok") else 1
 
     if args.cmd == "codes":
         cmd_codes(secret)

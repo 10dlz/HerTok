@@ -28,6 +28,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import xyz.dlz10.hertok.HerAppIcons;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxShapes;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerMaxSwitch;
@@ -37,7 +38,7 @@ import xyz.dlz10.hertok.HerTokTheme;
 import xyz.dlz10.hertok.HerVectorIcons;
 
 /**
- * Modular Studio UI builders for HerTok v3.0.0:
+ * Modular Studio UI builders for HerTok v3.2.1:
  * - HerPlugins Hub (Installed / Built-in / Catalog / Logs + File & URL import + Script Editor)
  * - 8 Approved App Icon Varieties Picker
  * - Custom .htui Style Packs Carousel & Export
@@ -75,8 +76,9 @@ public final class HerPluginsHubView {
         int active = HerPluginManager.activeCount();
         int total = HerPluginManager.listAll().size();
         TextView hSub = new TextView(ctx);
-        hSub.setText("Активно модулей: " + active + " из " + total
-                + " · Поддержка .htp (DEX), .htjs (скрипты) и .htui (стили)");
+        hSub.setText(HerLang.tr("Активно модулей: ", "Active modules: ") + active
+                + HerLang.tr(" из ", " of ") + total
+                + HerLang.tr(" · Поддержка .htp (DEX), .htjs и .htui", " · Supports .htp (DEX), .htjs scripts & .htui"));
         hSub.setTextColor(theme.textSecondary);
         hSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         hSub.setPadding(0, Math.round(4 * d), 0, Math.round(12 * d));
@@ -85,11 +87,11 @@ public final class HerPluginsHubView {
         // Action row: Install file | By URL | New Script
         LinearLayout btnRow = new LinearLayout(ctx);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView bFile = HerMaxSheet.makePillBtn(ctx, theme, "Из файла", 0, v -> {
+        TextView bFile = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Из файла", "From file"), 0, v -> {
             if (hostActions != null) hostActions.pickPluginFile();
         });
-        TextView bUrl = HerMaxSheet.makePillBtn(ctx, theme, "По ссылке", 1, v -> showUrlImportDialog(act, theme, hostActions));
-        TextView bNew = HerMaxSheet.makePillBtn(ctx, theme, "+ Скрипт", 1, v -> HerPluginEditorActivity.launch(ctx, null));
+        TextView bUrl = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("По ссылке", "By URL"), 1, v -> showUrlImportDialog(act, theme, hostActions));
+        TextView bNew = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("+ Скрипт", "+ Script"), 1, v -> HerPluginEditorActivity.launch(ctx, null));
 
         LinearLayout.LayoutParams blp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         blp1.rightMargin = Math.round(6 * d);
@@ -117,7 +119,12 @@ public final class HerPluginsHubView {
         container.addView(tabBar, tblp);
         container.addView(contentHost);
 
-        final String[] tabLabels = {"Встроенные", "Мои", "Каталог", "Журнал"};
+        final String[] tabLabels = {
+                HerLang.tr("Встроенные", "Built-in"),
+                HerLang.tr("Мои", "Installed"),
+                HerLang.tr("Каталог", "Catalog"),
+                HerLang.tr("Журнал", "Logs")
+        };
         final Runnable[] renderTabs = new Runnable[1];
         renderTabs[0] = () -> {
             tabBar.removeAllViews();
@@ -159,13 +166,17 @@ public final class HerPluginsHubView {
         if (list.isEmpty()) {
             LinearLayout empty = makeCard(ctx, theme, d, 18f);
             TextView t = new TextView(ctx);
-            t.setText(isBuiltin ? "Встроенные модули не найдены" : "Сторонние плагины ещё не установлены");
+            t.setText(isBuiltin
+                    ? HerLang.tr("Встроенные модули не найдены", "No built-in modules found")
+                    : HerLang.tr("Сторонние плагины ещё не установлены", "No external plugins installed yet"));
             t.setTextColor(theme.textPrimary);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
             t.setTypeface(Typeface.DEFAULT_BOLD);
             empty.addView(t);
             TextView s = new TextView(ctx);
-            s.setText("Нажмите «Из файла», чтобы поставить .htp / .htjs, или «+ Скрипт», чтобы написать свой модуль прямо на телефоне.");
+            s.setText(HerLang.tr(
+                    "Нажмите «Из файла», чтобы поставить .htp / .htjs, или «+ Скрипт», чтобы написать свой модуль прямо на телефоне.",
+                    "Tap \"From file\" to install .htp / .htjs, or \"+ Script\" to write your own module on device."));
             s.setTextColor(theme.textSecondary);
             s.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             s.setPadding(0, Math.round(4 * d), 0, 0);
@@ -214,7 +225,9 @@ public final class HerPluginsHubView {
             title.setTypeface(Typeface.DEFAULT_BOLD);
             info.addView(title);
 
-            String statusText = lp.faulted ? "Ошибка (изолирован)" : (lp.enabled ? "Активен" : "Выключен");
+            String statusText = lp.faulted
+                    ? HerLang.tr("Ошибка (изолирован)", "Faulted (isolated)")
+                    : (lp.enabled ? HerLang.tr("Активен", "Active") : HerLang.tr("Выключен", "Disabled"));
             TextView meta = new TextView(ctx);
             meta.setText(lp.manifest.kindBadge() + " · v" + lp.manifest.version + " · " + statusText);
             meta.setTextColor(lp.faulted ? 0xFFFF6B6B : (lp.enabled ? theme.primaryAccent : theme.textSecondary));
@@ -234,9 +247,36 @@ public final class HerPluginsHubView {
 
             final HerMaxSwitch sw = new HerMaxSwitch(ctx, theme, lp.enabled);
             sw.setOnToggleListener(checked -> {
+                if (checked && lp.manifest.kind == HerPluginManifest.KIND_DEX) {
+                    Activity a = act != null ? act : HerMaxSheet.unwrapActivity(ctx);
+                    if (a != null && !a.isFinishing()) {
+                        sw.setChecked(false, false);
+                        HerMaxSheet.showMessageDialog(
+                                a, theme,
+                                HerLang.trFmt("Включить DEX-плагин «%s»?", "Enable DEX plugin \"%s\"?", lp.manifest.name),
+                                HerLang.tr(
+                                        "Модуль .htp выполняет сторонний DEX-код внутри процесса TikTok и получает те же права, что и приложение (включая доступ к сессии аккаунта, перепискам и сети).\n\nВключайте только доверенные плагины.",
+                                        "This .htp module runs third-party DEX code inside the TikTok process with full app permissions (including account session, DMs and network).\n\nEnable trusted plugins only."),
+                                HerLang.tr("Включить", "Enable"),
+                                () -> {
+                                    HerPluginManager.setEnabled(lp.manifest.id, true);
+                                    String st = lp.faulted
+                                            ? HerLang.tr("Ошибка запуска (см. Журнал)", "Launch error (see Logs)")
+                                            : (HerLang.tr("Включён: ", "Enabled: ") + lp.manifest.name);
+                                    Toast.makeText(ctx, st, Toast.LENGTH_SHORT).show();
+                                    if (hostActions != null) hostActions.refreshStudio();
+                                },
+                                HerLang.tr("Отмена", "Cancel"),
+                                null);
+                        return;
+                    }
+                }
                 HerPluginManager.setEnabled(lp.manifest.id, checked);
-                String st = lp.faulted ? "Ошибка запуска (см. Журнал)"
-                        : (checked ? "Включён: " + lp.manifest.name : "Выключен: " + lp.manifest.name);
+                String st = lp.faulted
+                        ? HerLang.tr("Ошибка запуска (см. Журнал)", "Launch error (see Logs)")
+                        : (checked
+                                ? (HerLang.tr("Включён: ", "Enabled: ") + lp.manifest.name)
+                                : (HerLang.tr("Выключен: ", "Disabled: ") + lp.manifest.name));
                 Toast.makeText(ctx, st, Toast.LENGTH_SHORT).show();
                 if (hostActions != null) hostActions.refreshStudio();
             });
@@ -266,7 +306,7 @@ public final class HerPluginsHubView {
             final HostActions hostActions) {
         LinearLayout topCard = makeCard(ctx, theme, d, 18f);
         TextView t = new TextView(ctx);
-        t.setText("Реестр плагинов HerStore");
+        t.setText(HerLang.tr("Реестр плагинов HerStore", "HerStore Plugin Registry"));
         t.setTextColor(theme.textPrimary);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -279,14 +319,14 @@ public final class HerPluginsHubView {
         urlTv.setPadding(0, Math.round(3 * d), 0, Math.round(8 * d));
         topCard.addView(urlTv);
 
-        TextView changeUrl = HerMaxSheet.makePillBtn(ctx, theme, "Сменить URL реестра", 1, v -> {
+        TextView changeUrl = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Сменить URL реестра", "Change registry URL"), 1, v -> {
             if (act == null) return;
             EditText input = HerMaxSheet.makeMaterialInput(act, theme, "https://.../plugins.json", HerPluginCatalog.getCatalogUrl());
-            HerMaxSheet.showCenterCard(act, theme, "URL каталога плагинов", input,
-                    "Сохранить", vv -> {
+            HerMaxSheet.showCenterCard(act, theme, HerLang.tr("URL каталога плагинов", "Plugin catalog URL"), input,
+                    HerLang.tr("Сохранить", "Save"), vv -> {
                         HerTokConfig.setPluginCatalogUrl(input.getText().toString().trim());
                         if (hostActions != null) hostActions.refreshStudio();
-                    }, "Сбросить", vv -> {
+                    }, HerLang.tr("Сбросить", "Reset"), vv -> {
                         HerTokConfig.setPluginCatalogUrl("");
                         if (hostActions != null) hostActions.refreshStudio();
                     }, null, null);
@@ -295,7 +335,7 @@ public final class HerPluginsHubView {
         host.addView(topCard);
 
         final TextView loading = new TextView(ctx);
-        loading.setText("Загружаю каталог плагинов...");
+        loading.setText(HerLang.tr("Загружаю каталог плагинов...", "Loading plugin catalog..."));
         loading.setTextColor(theme.textSecondary);
         loading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         loading.setPadding(Math.round(8 * d), Math.round(10 * d), Math.round(8 * d), Math.round(10 * d));
@@ -306,7 +346,7 @@ public final class HerPluginsHubView {
             if (err != null || items == null || items.isEmpty()) {
                 LinearLayout empty = makeCard(ctx, theme, d, 18f);
                 TextView et = new TextView(ctx);
-                et.setText(err != null ? err : "Каталог пока пуст");
+                et.setText(err != null ? err : HerLang.tr("Каталог пока пуст", "Catalog is empty"));
                 et.setTextColor(theme.textSecondary);
                 et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
                 empty.addView(et);
@@ -329,20 +369,39 @@ public final class HerPluginsHubView {
                 sub.setPadding(0, Math.round(3 * d), 0, Math.round(8 * d));
                 card.addView(sub);
 
-                TextView dlBtn = HerMaxSheet.makePillBtn(ctx, theme, "Установить", 0, v -> {
-                    Toast.makeText(ctx, "Скачиваю " + item.name + "...", Toast.LENGTH_SHORT).show();
-                    HerPluginManager.runOnPool("cat_install", () -> {
-                        byte[] bytes = HerPluginCatalog.httpGetBytes(item.downloadUrl, 18 * 1024 * 1024);
-                        MAIN.post(() -> {
-                            try {
-                                String msg = HerPluginManager.installAutoBytes(ctx, bytes, "." + item.format);
-                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
-                                if (hostActions != null) hostActions.refreshStudio();
-                            } catch (Throwable ex) {
-                                Toast.makeText(ctx, "Ошибка: " + ex.getMessage(), Toast.LENGTH_LONG).show();
-                            }
+                TextView dlBtn = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Установить", "Install"), 0, v -> {
+                    Runnable runCatalogInstall = () -> {
+                        Toast.makeText(ctx, HerLang.tr("Скачиваю ", "Downloading ") + item.name + "...", Toast.LENGTH_SHORT).show();
+                        HerPluginManager.runOnPool("cat_install", () -> {
+                            byte[] bytes = HerPluginCatalog.httpGetBytes(item.downloadUrl, 18 * 1024 * 1024);
+                            MAIN.post(() -> {
+                                try {
+                                    String msg = HerPluginManager.installAutoBytes(ctx, bytes, "." + item.format);
+                                    Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show();
+                                    if (hostActions != null) hostActions.refreshStudio();
+                                } catch (Throwable ex) {
+                                    xyz.dlz10.hertok.HerLog.w("PluginsHub", "Catalog install failed", ex);
+                                    Toast.makeText(ctx, HerLang.tr("Ошибка: ", "Error: ") + ex.getMessage(), Toast.LENGTH_LONG).show();
+                                }
+                            });
                         });
-                    });
+                    };
+                    if ("htp".equalsIgnoreCase(item.format)) {
+                        Activity a = act != null ? act : HerMaxSheet.unwrapActivity(ctx);
+                        if (a != null && !a.isFinishing()) {
+                            HerMaxSheet.showMessageDialog(
+                                    a, theme,
+                                    HerLang.tr("Установить DEX-плагин (.htp)?", "Install DEX plugin (.htp)?"),
+                                    HerLang.trFmt(
+                                            "Плагин «%s» (%s) содержит исполняемый DEX-код с правами процесса TikTok.\n\nПосле загрузки он будет добавлен выключенным.",
+                                            "Plugin \"%s\" (%s) contains executable DEX code running with TikTok process permissions.\n\nAfter download it will be added disabled.",
+                                            item.name, item.author),
+                                    HerLang.tr("Скачать", "Download"), runCatalogInstall,
+                                    HerLang.tr("Отмена", "Cancel"), null);
+                            return;
+                        }
+                    }
+                    runCatalogInstall.run();
                 });
                 card.addView(dlBtn);
                 host.addView(card);
@@ -357,14 +416,14 @@ public final class HerPluginsHubView {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         alp.bottomMargin = Math.round(8 * d);
 
-        TextView copyBtn = HerMaxSheet.makePillBtn(ctx, theme, "Скопировать журнал", 1, v -> {
+        TextView copyBtn = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Скопировать журнал", "Copy logs"), 1, v -> {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
             if (cm != null) {
                 cm.setPrimaryClip(ClipData.newPlainText("HerTokPluginLog", HerPluginLog.exportPlainText()));
-                Toast.makeText(ctx, "Журнал скопирован", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ctx, HerLang.tr("Журнал скопирован", "Logs copied"), Toast.LENGTH_SHORT).show();
             }
         });
-        TextView clearBtn = HerMaxSheet.makePillBtn(ctx, theme, "Очистить", 1, v -> {
+        TextView clearBtn = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Очистить", "Clear"), 1, v -> {
             HerPluginLog.clear();
             host.removeAllViews();
             renderLogTab(ctx, theme, d, host);
@@ -381,11 +440,15 @@ public final class HerPluginsHubView {
         List<HerPluginLog.Entry> entries = HerPluginLog.snapshot();
         StringBuilder sb = new StringBuilder();
         if (entries.isEmpty()) {
-            sb.append("Журнал событий пуст.");
+            sb.append(HerLang.tr("Журнал плагинов пуст.", "Plugin log is empty."));
         } else {
             for (int i = 0; i < entries.size() && i < 60; i++) {
                 sb.append(entries.get(i).formatLine()).append('\n');
             }
+        }
+        String sysDiag = xyz.dlz10.hertok.HerLog.exportText();
+        if (!HerLang.tr("Ошибок не зафиксировано.", "No errors recorded.").equals(sysDiag)) {
+            sb.append("\n--- ").append(HerLang.tr("Системный журнал HerTok", "HerTok System Log")).append(" ---\n").append(sysDiag);
         }
         TextView logTv = new TextView(ctx);
         logTv.setText(sb.toString().trim());
@@ -401,14 +464,14 @@ public final class HerPluginsHubView {
         final EditText input = HerMaxSheet.makeMaterialInput(
                 act, theme, "https://.../plugin.htp (.htjs / .htui)", "");
         HerMaxSheet.showCenterCard(
-                act, theme, "Установить по ссылке", input,
-                "Скачать и установить", v -> {
+                act, theme, HerLang.tr("Установить по ссылке", "Install by URL"), input,
+                HerLang.tr("Скачать и установить", "Download & Install"), v -> {
                     final String url = input.getText().toString().trim();
                     if (!url.startsWith("http")) {
-                        Toast.makeText(act, "Введите корректный URL (http/https)", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, HerLang.tr("Введите корректный URL (http/https)", "Enter a valid URL (http/https)"), Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    Toast.makeText(act, "Загружаю файл...", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(act, HerLang.tr("Загружаю файл...", "Downloading file..."), Toast.LENGTH_SHORT).show();
                     HerPluginManager.runOnPool("url_import", () -> {
                         byte[] data = HerPluginCatalog.httpGetBytes(url, 18 * 1024 * 1024);
                         MAIN.post(() -> {
@@ -417,12 +480,12 @@ public final class HerPluginsHubView {
                                 Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
                                 if (hostActions != null) hostActions.refreshStudio();
                             } catch (Throwable t) {
-                                Toast.makeText(act, "Ошибка: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                                Toast.makeText(act, HerLang.tr("Ошибка: ", "Error: ") + t.getMessage(), Toast.LENGTH_LONG).show();
                             }
                         });
                     });
                 },
-                "Отмена", null, null, null);
+                HerLang.tr("Отмена", "Cancel"), null, null, null);
     }
 
     // ---- Approved 8 App Icon Varieties Picker Card ----
@@ -433,14 +496,15 @@ public final class HerPluginsHubView {
         LinearLayout card = makeCard(ctx, theme, d, theme.isIosGlass() ? 22f : 20f);
 
         TextView head = new TextView(ctx);
-        head.setText("Иконка приложения (8 вариаций)");
+        head.setText(HerLang.tr("Иконка приложения (8 вариаций)", "App Icon (8 styles)"));
         head.setTextColor(theme.textPrimary);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
 
         TextView sub = new TextView(ctx);
-        sub.setText("Нажмите на вариант, чтобы установить адаптивную иконку на рабочий стол и применить в Studio");
+        sub.setText(HerLang.tr("Нажмите на вариант, чтобы установить адаптивную иконку на рабочий стол и применить в Studio",
+                "Tap any icon style to pin adaptive launcher shortcut and Studio accent"));
         sub.setTextColor(theme.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         sub.setPadding(0, Math.round(3 * d), 0, Math.round(12 * d));
@@ -518,14 +582,15 @@ public final class HerPluginsHubView {
         LinearLayout card = makeCard(ctx, theme, d, theme.isIosGlass() ? 22f : 20f);
 
         TextView head = new TextView(ctx);
-        head.setText("Свои стили интерфейса (.htui)");
+        head.setText(HerLang.tr("Свои стили интерфейса (.htui)", "Custom style packs (.htui)"));
         head.setTextColor(theme.textPrimary);
         head.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
         head.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(head);
 
         TextView sub = new TextView(ctx);
-        sub.setText("Безопасные JSON-профили стекла, скруглений и анимаций без исполняемого кода");
+        sub.setText(HerLang.tr("Безопасные JSON-профили стекла, скруглений и анимаций без исполняемого кода",
+                "Safe JSON presets for glass optics, corners and animations (no executable code)"));
         sub.setTextColor(theme.textSecondary);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         sub.setPadding(0, Math.round(3 * d), 0, Math.round(10 * d));
@@ -553,12 +618,15 @@ public final class HerPluginsHubView {
 
             row.setOnClickListener(v -> {
                 HerStylePackManager.applyPack(ctx, sel ? null : pack);
-                Toast.makeText(ctx, sel ? "Пользовательский стиль отключён" : ("Применён стиль: " + pack.name), Toast.LENGTH_SHORT).show();
+                Toast.makeText(ctx,
+                        sel ? HerLang.tr("Пользовательский стиль отключён", "Custom style disabled")
+                                : (HerLang.tr("Применён стиль: ", "Style applied: ") + pack.name),
+                        Toast.LENGTH_SHORT).show();
                 if (hostActions != null) hostActions.refreshStudio();
             });
             row.setOnLongClickListener(v -> {
                 HerStylePackManager.remove(ctx, pack.id);
-                Toast.makeText(ctx, "Стиль «" + pack.name + "» удалён", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ctx, HerLang.trFmt("Стиль «%s» удалён", "Style \"%s\" removed", pack.name), Toast.LENGTH_SHORT).show();
                 if (hostActions != null) hostActions.refreshStudio();
                 return true;
             });
@@ -570,10 +638,10 @@ public final class HerPluginsHubView {
 
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
-        TextView imp = HerMaxSheet.makePillBtn(ctx, theme, "Установить .htui", 0, v -> {
+        TextView imp = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Установить .htui", "Install .htui"), 0, v -> {
             if (hostActions != null) hostActions.pickPluginFile();
         });
-        TextView exp = HerMaxSheet.makePillBtn(ctx, theme, "Экспорт в файл", 1, v -> {
+        TextView exp = HerMaxSheet.makePillBtn(ctx, theme, HerLang.tr("Экспорт в файл", "Export to file"), 1, v -> {
             try {
                 String json = HerStylePackManager.exportCurrentAsHtuiJson("HerTok Style");
                 File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "HerTok/Styles");
@@ -582,9 +650,9 @@ public final class HerPluginsHubView {
                 try (FileOutputStream fos = new FileOutputStream(out)) {
                     fos.write(json.getBytes(StandardCharsets.UTF_8));
                 }
-                Toast.makeText(ctx, "Экспортировано: Downloads/HerTok/Styles/" + out.getName(), Toast.LENGTH_LONG).show();
+                Toast.makeText(ctx, HerLang.tr("Экспортировано: Downloads/HerTok/Styles/", "Exported: Downloads/HerTok/Styles/") + out.getName(), Toast.LENGTH_LONG).show();
             } catch (Throwable t) {
-                Toast.makeText(ctx, "Ошибка экспорта: " + t.getMessage(), Toast.LENGTH_SHORT).show();
+                Toast.makeText(ctx, HerLang.tr("Ошибка экспорта: ", "Export error: ") + t.getMessage(), Toast.LENGTH_SHORT).show();
             }
         });
         imp.setGravity(Gravity.CENTER);
@@ -606,12 +674,15 @@ public final class HerPluginsHubView {
 
         android.app.Dialog dlg = HerMaxSheet.createDialog(act, true);
         LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
-        HerMaxSheet.addHeader(sheet, theme, "Удалённые сообщения (" + items.size() + ")",
-                "Серый стиль + иконка корзинки в чате и локальная копия");
+        HerMaxSheet.addHeader(sheet, theme,
+                HerLang.trFmt("Отменённые сообщения (%d)", "Unsent messages (%d)", items.size()),
+                HerLang.tr("Стиль и иконка корзинки в чате + локальная копия", "Styled with trash icon in DMs and local archive"));
 
         if (items.isEmpty()) {
             TextView emp = new TextView(act);
-            emp.setText("Архив пуст. Когда собеседник удалит сообщение при включённом Антиудалении, текст автоматически сохранится здесь и останется в чате серым с корзинкой.");
+            emp.setText(HerLang.tr(
+                    "Архив пуст. Когда кто-то нажмёт «Отменить отправку» при включённой Анти-отмене, сообщение сохранится здесь и останется в чате со значком корзинки.",
+                    "Archive is empty. When someone unsends a DM with Anti-Unsend on, the message is saved here and stays in chat with a trash icon."));
             emp.setTextColor(theme.textSecondary);
             emp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
             emp.setPadding(0, Math.round(6 * d), 0, Math.round(14 * d));
@@ -653,7 +724,7 @@ public final class HerPluginsHubView {
                     ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) {
                         cm.setPrimaryClip(ClipData.newPlainText("DeletedDM", it.preview));
-                        Toast.makeText(act, "Текст сообщения скопирован", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, HerLang.tr("Текст сообщения скопирован", "Message text copied"), Toast.LENGTH_SHORT).show();
                     }
                 });
                 list.addView(row);
@@ -668,9 +739,9 @@ public final class HerPluginsHubView {
         foot.setGravity(Gravity.END);
         foot.setPadding(0, Math.round(10 * d), 0, 0);
         if (!items.isEmpty()) {
-            TextView clr = HerMaxSheet.makePillBtn(act, theme, "Очистить", 1, v -> {
+            TextView clr = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Очистить", "Clear"), 1, v -> {
                 HerTokGhost.clearRecalledArchive();
-                Toast.makeText(act, "Архив очищен", Toast.LENGTH_SHORT).show();
+                Toast.makeText(act, HerLang.tr("Архив очищен", "Archive cleared"), Toast.LENGTH_SHORT).show();
                 dlg.dismiss();
             });
             clr.setTextColor(0xFFFF7A7A);
@@ -679,7 +750,7 @@ public final class HerPluginsHubView {
             clp.rightMargin = Math.round(8 * d);
             foot.addView(clr, clp);
         }
-        foot.addView(HerMaxSheet.makePillBtn(act, theme, "Закрыть", 0, v -> dlg.dismiss()));
+        foot.addView(HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 0, v -> dlg.dismiss()));
         sheet.addView(foot);
         HerMaxSheet.present(dlg, sheet, true);
     }

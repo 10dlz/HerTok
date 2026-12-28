@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.widget.Toast;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerTokConfig;
 import xyz.dlz10.hertok.HerTokTheme;
@@ -36,30 +37,35 @@ public final class HerPluginImportActivity extends Activity {
             byte[] data = HerPluginManager.readUriBytes(this, uri, HerPluginManifest.MAX_DEX_BYTES + 2 * 1024 * 1024L);
             boolean isZip = data.length >= 4 && data[0] == 'P' && data[1] == 'K';
             String warning = isZip
-                    ? "Файл: " + fileName
-                            + "\n\nВнимание: плагин .htp содержит исполняемый DEX-код, который работает в процессе TikTok с правами приложения. Устанавливайте только проверенные модули.\n\nПосле установки плагин появится в списке выключенным — активировать его нужно вручную."
-                    : "Файл: " + fileName
-                            + "\n\nБудет выполнена проверка структуры и импорт в HerTok Studio.";
+                    ? HerLang.trFmt(
+                            "Файл: %s\n\nВнимание: плагин .htp содержит исполняемый DEX-код, который работает в процессе TikTok с правами приложения. Устанавливайте только проверенные модули.\n\nПосле установки плагин появится в списке выключенным — активировать его нужно вручную.",
+                            "File: %s\n\nWarning: .htp plugin contains executable DEX code running inside the TikTok process with full app permissions. Install trusted modules only.\n\nAfter installation, the plugin will appear disabled — you must enable it manually.",
+                            fileName)
+                    : HerLang.trFmt(
+                            "Файл: %s\n\nБудет выполнена проверка структуры и импорт в HerTok Studio.",
+                            "File: %s\n\nStructure will be validated and imported into HerTok Studio.",
+                            fileName);
 
             HerMaxSheet.showMessageDialog(
                     this,
                     HerTokTheme.resolve(this),
-                    isZip ? "Установить плагин HerTok (.htp)?" : "Импортировать модуль / стиль?",
+                    isZip ? HerLang.tr("Установить плагин HerTok (.htp)?", "Install HerTok plugin (.htp)?")
+                            : HerLang.tr("Импортировать модуль / стиль?", "Import module / style?"),
                     warning,
-                    "Установить",
+                    HerLang.tr("Установить", "Install"),
                     () -> {
                         try {
                             String msg = HerPluginManager.installAutoBytes(this, data, fileName);
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                         } catch (Throwable t) {
-                            Toast.makeText(this, "Ошибка установки: " + t.getMessage(), Toast.LENGTH_LONG).show();
+                            Toast.makeText(this, HerLang.tr("Ошибка установки: ", "Install error: ") + t.getMessage(), Toast.LENGTH_LONG).show();
                         }
                         finish();
                     },
-                    "Отмена",
+                    HerLang.tr("Отмена", "Cancel"),
                     this::finish);
         } catch (Throwable t) {
-            Toast.makeText(this, "Не удалось прочитать файл: " + t.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, HerLang.tr("Не удалось прочитать файл: ", "Failed to read file: ") + t.getMessage(), Toast.LENGTH_LONG).show();
             finish();
         }
     }

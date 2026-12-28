@@ -25,30 +25,30 @@ public final class HerProfileDecor {
     private HerProfileDecor() {}
 
     public static String shapeTitle(String shapeKey) {
-        if (shapeKey == null) return "Без рамки";
+        if (shapeKey == null) return HerLang.tr("Без рамки", "None");
         switch (shapeKey) {
-            case "ring": return "Кольцо";
-            case "squircle": return "Сквиркл";
-            case "hex": return "Кристалл";
-            case "wave": return "Волна";
-            case "neon": return "Неон";
-            case "prism": return "Призма";
-            case "crown": return "Корона";
-            default: return "Без рамки";
+            case "ring": return HerLang.tr("Кольцо", "Ring");
+            case "squircle": return HerLang.tr("Сквиркл", "Squircle");
+            case "hex": return HerLang.tr("Кристалл", "Crystal");
+            case "wave": return HerLang.tr("Волна", "Wave");
+            case "neon": return HerLang.tr("Неон", "Neon");
+            case "prism": return HerLang.tr("Призма", "Prism");
+            case "crown": return HerLang.tr("Корона", "Crown");
+            default: return HerLang.tr("Без рамки", "None");
         }
     }
 
     public static String colorTitle(String colorKey) {
-        if (colorKey == null || colorKey.isEmpty() || "theme".equals(colorKey)) return "Как тема";
+        if (colorKey == null || colorKey.isEmpty() || "theme".equals(colorKey)) return HerLang.tr("Как тема", "Theme");
         switch (colorKey) {
-            case "mint": return "Мята";
-            case "gold": return "Золото";
-            case "coral": return "Коралл";
-            case "cyan": return "Голубой";
-            case "violet": return "Фиолет";
-            case "rose": return "Неон-роза";
-            case "emerald": return "Изумруд";
-            case "ice": return "Лёд iOS";
+            case "mint": return HerLang.tr("Мята", "Mint");
+            case "gold": return HerLang.tr("Золото", "Gold");
+            case "coral": return HerLang.tr("Коралл", "Coral");
+            case "cyan": return HerLang.tr("Голубой", "Cyan");
+            case "violet": return HerLang.tr("Фиолет", "Violet");
+            case "rose": return HerLang.tr("Неон-роза", "Neon Rose");
+            case "emerald": return HerLang.tr("Изумруд", "Emerald");
+            case "ice": return HerLang.tr("Лёд iOS", "iOS Ice");
             default: return colorKey;
         }
     }

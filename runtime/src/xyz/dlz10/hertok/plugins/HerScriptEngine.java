@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.api.HerHostApi;
 import xyz.dlz10.hertok.api.HerModule;
 import xyz.dlz10.hertok.api.HerSettingSpec;
@@ -141,7 +142,7 @@ public final class HerScriptEngine extends HerModule {
                 for (int i = 0; i < actArr.length(); i++) {
                     JSONObject a = actArr.optJSONObject(i);
                     if (a == null) continue;
-                    String title = a.optString("title", "Действие " + (i + 1)).trim();
+                    String title = a.optString("title", HerLang.tr("Действие ", "Action ") + (i + 1)).trim();
                     String sub = a.optString("subtitle", "").trim();
                     String type = a.optString("type", "dialog").trim().toLowerCase(Locale.US);
                     String val = a.optString("value", "");
@@ -175,7 +176,7 @@ public final class HerScriptEngine extends HerModule {
                 }
             }
         } catch (Throwable t) {
-            throw new IllegalArgumentException("Неверный формат .htjs: " + t.getMessage());
+            throw new IllegalArgumentException(HerLang.tr("Неверный формат .htjs: ", "Invalid .htjs format: ") + t.getMessage());
         }
     }
 
@@ -288,7 +289,7 @@ public final class HerScriptEngine extends HerModule {
     public List<HerSettingSpec> describeSettings() {
         List<HerSettingSpec> list = new ArrayList<>(settings);
         if (!actions.isEmpty()) {
-            list.add(HerSettingSpec.header("Действия скрипта"));
+            list.add(HerSettingSpec.header(HerLang.tr("Действия скрипта", "Script actions")));
             for (final ScriptAction a : actions) {
                 list.add(HerSettingSpec.action(a.id, a.title, a.subtitle, () -> executeAction(a)));
             }
@@ -303,10 +304,10 @@ public final class HerScriptEngine extends HerModule {
             api.showToast(a.value);
         } else if ("copy".equals(a.type)) {
             api.copyText(a.value);
-            api.showToast("Скопировано в буфер обмена");
+            api.showToast(HerLang.tr("Скопировано в буфер обмена", "Copied to clipboard"));
         } else if ("log".equals(a.type)) {
             api.log("INFO", a.value);
-            api.showToast("Записано в журнал плагинов");
+            api.showToast(HerLang.tr("Записано в журнал плагинов", "Written to plugin logs"));
         } else if ("open_url".equals(a.type)) {
             api.runOnUi(() -> {
                 try {
@@ -323,11 +324,11 @@ public final class HerScriptEngine extends HerModule {
                 }
             });
         } else if ("http_get".equals(a.type)) {
-            api.showToast("Запрос...");
+            api.showToast(HerLang.tr("Запрос...", "Requesting..."));
             api.runBackground("script_http_" + a.id, () -> {
                 byte[] data = api.httpGet(a.value);
                 if (data == null) {
-                    api.showSheet(a.titleArg, "Не удалось получить ответ от сервера.");
+                    api.showSheet(a.titleArg, HerLang.tr("Не удалось получить ответ от сервера.", "Failed to receive response from server."));
                 } else {
                     String preview = new String(data, StandardCharsets.UTF_8);
                     if (preview.length() > 1400) preview = preview.substring(0, 1400) + "...";
@@ -346,10 +347,10 @@ public final class HerScriptEngine extends HerModule {
                 + "  \"version\": \"1.0.0\",\n"
                 + "  \"author\": \"HerTok User\",\n"
                 + "  \"category\": \"script\",\n"
-                + "  \"description\": \"Пользовательский скрипт-модуль HerTok (.htjs)\",\n"
+                + "  \"description\": \"" + HerLang.tr("Пользовательский скрипт-модуль HerTok (.htjs)", "Custom HerTok script module (.htjs)") + "\",\n"
                 + "  \"rules\": {\n"
                 + "    \"allow_screenshots\": false,\n"
-                + "    \"on_start_log\": \"Скрипт запущен\",\n"
+                + "    \"on_start_log\": \"" + HerLang.tr("Скрипт запущен", "Script started") + "\",\n"
                 + "    \"flags\": {},\n"
                 + "    \"block_feed_words\": [],\n"
                 + "    \"text_replace\": []\n"
@@ -357,10 +358,10 @@ public final class HerScriptEngine extends HerModule {
                 + "  \"actions\": [\n"
                 + "    {\n"
                 + "      \"id\": \"ping\",\n"
-                + "      \"title\": \"Проверить скрипт\",\n"
-                + "      \"subtitle\": \"Показать окно подтверждения\",\n"
+                + "      \"title\": \"" + HerLang.tr("Проверить скрипт", "Test script") + "\",\n"
+                + "      \"subtitle\": \"" + HerLang.tr("Показать окно подтверждения", "Show confirmation dialog") + "\",\n"
                 + "      \"type\": \"dialog\",\n"
-                + "      \"value\": \"Скрипт HerTok работает прямо на телефоне без пересборки APK.\"\n"
+                + "      \"value\": \"" + HerLang.tr("Скрипт HerTok работает прямо на телефоне без пересборки APK.", "HerTok script runs directly on device without rebuilding the APK.") + "\"\n"
                 + "    }\n"
                 + "  ]\n"
                 + "}\n";

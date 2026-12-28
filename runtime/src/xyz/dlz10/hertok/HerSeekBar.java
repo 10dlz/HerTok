@@ -29,6 +29,8 @@ public final class HerSeekBar {
     private static final Paint BUFFER_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint WAVE_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint THUMB_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint HERBLOCK_HALO_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint HERBLOCK_PAINT = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Method[] EMPTY_METHODS = new Method[0];
     private static final ConcurrentHashMap<Class<?>, Method[]> CTX_METHOD_CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Class<?>, Method[]> SEEK_METHOD_CACHE = new ConcurrentHashMap<>();
@@ -43,6 +45,7 @@ public final class HerSeekBar {
     private static volatile boolean sFriendsHasVideo = false;
     private static volatile int sFriendsTickCount = 0;
     private static volatile int sLastStableTopTy = 0;
+    private static volatile long sLastWaveInvalidateMs = 0L;
     private static volatile java.lang.ref.WeakReference<ProgressBar> sLastSeekView = new java.lang.ref.WeakReference<>(null);
 
     private static volatile int sIdsResolvedForHash = 0;
@@ -78,6 +81,12 @@ public final class HerSeekBar {
         WAVE_PAINT.setStrokeCap(Paint.Cap.ROUND);
         WAVE_PAINT.setStrokeJoin(Paint.Join.ROUND);
         THUMB_PAINT.setStyle(Paint.Style.FILL);
+        HERBLOCK_HALO_PAINT.setStyle(Paint.Style.STROKE);
+        HERBLOCK_HALO_PAINT.setStrokeCap(Paint.Cap.ROUND);
+        HERBLOCK_HALO_PAINT.setColor(0x55FF3B5C);
+        HERBLOCK_PAINT.setStyle(Paint.Style.STROKE);
+        HERBLOCK_PAINT.setStrokeCap(Paint.Cap.ROUND);
+        HERBLOCK_PAINT.setColor(0xFFFF3B5C);
     }
 
     private HerSeekBar() {}
@@ -196,7 +205,7 @@ public final class HerSeekBar {
             if (!(root instanceof ViewGroup)) return;
             float dp = act.getResources().getDisplayMetrics().density;
             boolean dockVisible = !reset && HerNavStyler.isDockCurrentlyVisible(act);
-            boolean onVideoTab = !dockVisible || shouldAllowVideoSeekBar(act);
+            boolean onVideoTab = reset || shouldAllowVideoSeekBar(act);
             int dockTop = dockVisible ? HerNavStyler.getActiveDockTopFromBottomPx(act) : 0;
 
             boolean seekActuallyVisible = false;
@@ -418,9 +427,14 @@ public final class HerSeekBar {
             int origBot = seekContainer.getTag(TAG_SEEK_ORIG_BOTTOM) instanceof Integer
                     ? (Integer) seekContainer.getTag(TAG_SEEK_ORIG_BOTTOM)
                     : Math.round(36f * dp);
-            int targetBot = (!reset && dockTop > 0)
-                    ? computeSnugSeekBottomMargin(seekContainer, origBot, dockTop, dp)
-                    : origBot;
+            int targetBot = origBot;
+            if (!reset) {
+                if (dockTop > 0) {
+                    targetBot = computeSnugSeekBottomMargin(seekContainer, origBot, dockTop, dp);
+                } else if (HerTokConfig.isWavySeek()) {
+                    targetBot = origBot + Math.round(3f * dp);
+                }
+            }
             if (reset) {
                 if (mlp.bottomMargin != origBot) {
                     mlp.bottomMargin = origBot;
@@ -658,7 +672,7 @@ public final class HerSeekBar {
     }
 
     private static boolean shouldAllowVideoSeekBar(Activity act) {
-        if (HerNavStyler.isDockCurrentlyVisible(act) && !HerNavStyler.isOnVideoFeedTab(act)) {
+        if (!HerNavStyler.isOnVideoFeedTab(act)) {
             return false;
         }
         if (HerNavStyler.isFriendsTabActive(act) && !sFriendsHasVideo) {
@@ -683,6 +697,15 @@ public final class HerSeekBar {
         if (a != null && !a.isFinishing()) {
             MAIN.post(() -> syncSeekAndFeedClearance(a, false));
         }
+    }
+
+    public static void requestRedraw() {
+        MAIN.post(() -> {
+            ProgressBar pb = sLastSeekView.get();
+            if (pb != null && pb.isAttachedToWindow()) {
+                pb.invalidate();
+            }
+        });
     }
 
     public static void notifyExternalSeek(long posMs, long durMs) {
@@ -762,6 +785,10 @@ public final class HerSeekBar {
         if (HerGlassEngine.isInLiveRoom()) return false;
         Activity hostAct = unwrapActivity(view.getContext());
         if (!shouldAllowVideoSeekBar(hostAct)) return true;
+        // Hide completely while no real video has reported duration yet (prevents dead white bar on black loading screens!)
+        if (sLastDurMs <= 0L && HerSpeedControl.getLastDurMs() <= 0L) {
+            return true;
+        }
         int w = view.getWidth();
         int h = view.getHeight();
         if (w <= 8 || h <= 4) return false;
@@ -837,6 +864,25 @@ public final class HerSeekBar {
             }
         }
 
+        // HerBlock crimson segment zones rendered directly onto the seekbar track
+        long segDurMs = sLastDurMs > 0L ? sLastDurMs : HerSpeedControl.getLastDurMs();
+        if (segDurMs > 1000L && HerTokConfig.isSponsorSkip()) {
+            java.util.List<HerSegmentSkip.Segment> segs = HerSegmentSkip.getActiveSegmentsForCurrentVideo();
+            if (segs != null && !segs.isEmpty()) {
+                HERBLOCK_HALO_PAINT.setStrokeWidth(strokeW + 3.2f * dp);
+                HERBLOCK_PAINT.setStrokeWidth(strokeW + 1.1f * dp);
+                for (int i = 0; i < segs.size(); i++) {
+                    HerSegmentSkip.Segment seg = segs.get(i);
+                    float sf = Math.max(0f, Math.min(1f, (float) seg.startMs / (float) segDurMs));
+                    float ef = Math.max(sf, Math.min(1f, (float) seg.endMs / (float) segDurMs));
+                    float sx = padL + usableW * sf;
+                    float ex = Math.min(padL + usableW, Math.max(sx + 4.5f * dp, padL + usableW * ef));
+                    canvas.drawLine(sx, cy, ex, cy, HERBLOCK_HALO_PAINT);
+                    canvas.drawLine(sx, cy, ex, cy, HERBLOCK_PAINT);
+                }
+            }
+        }
+
         if (t.isIosGlass()) {
             float knobR = Math.min(h * 0.42f, 4.6f * dp);
             canvas.drawCircle(thumbX, cy, knobR, THUMB_PAINT);
@@ -853,8 +899,13 @@ public final class HerSeekBar {
                     pillHalfW, pillHalfW, THUMB_PAINT);
         }
 
-        if (prog > 0 && prog < max && !HerTokConfig.isWeakPhoneMode()) {
-            view.postInvalidateOnAnimation();
+        if (prog > 0 && prog < max && !HerTokConfig.isWeakPhoneMode()
+                && !t.isMinimal() && !t.isIosGlass() && activeLen >= 22f * dp) {
+            long nowMs = SystemClock.uptimeMillis();
+            if (nowMs - sLastWaveInvalidateMs >= 30L) {
+                sLastWaveInvalidateMs = nowMs;
+                view.postInvalidateDelayed(32L);
+            }
         }
         return true;
     }

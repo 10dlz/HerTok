@@ -70,11 +70,40 @@ public final class HerTokHooks {
         if (feedList != null) {
             try {
                 PROFILE_FEED_LISTS.add(feedList);
+                HerProfileSort.onProfileFeedList(feedList);
                 indexItemsOnly(feedList.items);
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                HerLog.w("Hooks", "markProfileFeedList failed", t);
             }
         }
         return feedList;
+    }
+
+    /** Propagates profile-list protection across FeedItemList.clone(). */
+    public static FeedItemList markClonedProfileList(FeedItemList source, FeedItemList copy) {
+        if (copy != null && isProtectedProfileList(source)) {
+            return markProfileFeedList(copy);
+        }
+        return copy;
+    }
+
+    private static boolean isAllOwnPosts(List items) {
+        if (items == null || items.isEmpty()) return false;
+        try {
+            int n = Math.min(items.size(), 40);
+            int ownCount = 0;
+            for (int i = 0; i < n; i++) {
+                Object entry = items.get(i);
+                if (entry == null) continue;
+                Aweme a = extractAwemeReflect(entry);
+                if (a == null || !isOwnPost(a)) return false;
+                ownCount++;
+            }
+            return ownCount > 0;
+        } catch (Throwable t) {
+            HerLog.w("HerTokHooks", "isAllOwnPosts failed", t);
+            return false;
+        }
     }
 
     /**
@@ -87,6 +116,7 @@ public final class HerTokHooks {
         if (feedList == null) return null;
         try {
             PROFILE_FEED_LISTS.add(feedList);
+            HerProfileSort.trackFeedList(feedList);
             List raw = feedList.items;
             indexItemsOnly(raw);
             return raw;
@@ -103,7 +133,9 @@ public final class HerTokHooks {
             if (feedList.dataUserId != null && !feedList.dataUserId.isEmpty()) return true;
             if (feedList.loadLatestInsertCount > 0 || feedList.placeHolderRemovedCount > 0) return true;
             if (feedList.maxCursor > 100000000000L || feedList.minCursor > 100000000000L) return true;
-        } catch (Throwable ignored) {
+            if (isAllOwnPosts(feedList.items)) return true;
+        } catch (Throwable t) {
+            HerLog.w("HerTokHooks", "isProtectedProfileList failed", t);
         }
         return false;
     }
@@ -136,7 +168,7 @@ public final class HerTokHooks {
             for (int i = 0; i < copy.size(); i++) {
                 try {
                     Aweme a = copy.get(i);
-                    HerTokDownloader.indexAweme(a);
+                    HerTokDownloader.cacheAwemeQuiet(a);
                     HerTokDownloader.CapturedMedia cm = HerTokDownloader.buildMediaSnapshot(a);
                     if (cm != null && cm.videoUrls != null && !cm.videoUrls.isEmpty()) {
                         snap.add(cm);
@@ -165,7 +197,7 @@ public final class HerTokHooks {
             indexItemsOnly(items);
             return items;
         }
-        return filterFeedAdsOnly(items);
+        return filterFeedAdsAndPromo(items);
     }
 
     /**
@@ -176,6 +208,10 @@ public final class HerTokHooks {
     @SuppressWarnings("unchecked")
     public static List filterFeedItems(List items) {
         if (items == null || items.isEmpty()) return items;
+        if (isAllOwnPosts(items)) {
+            indexItemsOnly(items);
+            return items;
+        }
         if (HerPluginBus.hasActivePlugins()) {
             items = HerPluginBus.dispatchFeedPage(items);
             if (items == null || items.isEmpty()) return items;
@@ -207,7 +243,7 @@ public final class HerTokHooks {
                 if (entry == null) continue;
                 Aweme a = (entry instanceof Aweme) ? (Aweme) entry : extractAwemeReflect(entry);
                 if (a != null) {
-                    HerTokDownloader.indexAweme(a);
+                    HerTokDownloader.cacheAwemeQuiet(a);
                 }
                 if (shouldHideEntry(entry, a, adBlock, hideLive, hidePhotos, hideStories, hideReposts,
                         maxAge, minDur, maxDur, minLikes, antiRepeat, bl)) {
@@ -235,7 +271,21 @@ public final class HerTokHooks {
      */
     @SuppressWarnings("unchecked")
     public static List filterFeedAdsOnly(List items) {
+        return filterFeedAdsInternal(items, false);
+    }
+
+    @SuppressWarnings("rawtypes")
+    public static List filterFeedAdsAndPromo(List items) {
+        return filterFeedAdsInternal(items, true);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List filterFeedAdsInternal(List items, boolean checkPromoText) {
         if (items == null || items.isEmpty() || !HerTokConfig.isAdBlockEnabled()) return items;
+        if (isAllOwnPosts(items)) {
+            indexItemsOnly(items);
+            return items;
+        }
         List<Object> kept = null;
         int blocked = 0;
         try {
@@ -243,10 +293,13 @@ public final class HerTokHooks {
             for (int i = 0; i < n; i++) {
                 Object item = items.get(i);
                 Object post = (item instanceof Aweme) ? item : reflectInvoke0(item, "getAweme");
-                boolean adCard = !(item instanceof Aweme)
+                boolean own = isOwnPostObj(post);
+                boolean adCard = !own && !(item instanceof Aweme)
                         && (reflectInvoke0(item, "getPreciseAd") != null
                                 || reflectInvoke0(item, "getAiAdCard") != null);
-                if (isExplicitAd(post) || adCard) {
+                boolean hidden = !own && (isExplicitAd(post) || adCard
+                        || (checkPromoText && isPromoAdSpam(post)));
+                if (hidden) {
                     if (kept == null) {
                         kept = new ArrayList<>(n);
                         kept.addAll(items.subList(0, i));
@@ -276,6 +329,10 @@ public final class HerTokHooks {
     }
 
     public static List rawFeedItems(List items) {
+        if (isAllOwnPosts(items)) {
+            indexItemsOnly(items);
+            return items;
+        }
         return filterFeedAdsOnly(items);
     }
 
@@ -306,8 +363,8 @@ public final class HerTokHooks {
             return false;
         }
         try {
-            if (adBlock && isExplicitAd(a)) return true;
             if (isOwnPost(a)) return false;
+            if (adBlock && (isExplicitAd(a) || isPromoAdSpam(a))) return true;
 
             boolean live = isLiveRoom(a);
             if (hideLive && live) return true;
@@ -364,11 +421,94 @@ public final class HerTokHooks {
         return false;
     }
 
+    private static boolean isOwnPostObj(Object post) {
+        return (post instanceof Aweme) && isOwnPost((Aweme) post);
+    }
+
+    private static final String[] PROMO_SPAM_NEEDLES = {
+        "erid:", "erid=", "#реклама", "#sponsored", "#paidpartnership",
+        "1win", "1xbet", "melbet", "mostbet", "fonbet", "betboom",
+        "vavada", "pin-up", "joycasino", "catcasino",
+        "dragonmoney", "bc.game", "roobet",
+        "фриспин", "бездепозит", "казино бонус", "занос в слот"
+    };
+
+    private static boolean isPromoAdSpam(Object post) {
+        if (!(post instanceof Aweme)) return false;
+        Aweme a = (Aweme) post;
+        try {
+            String desc = a.getDesc();
+            User u = a.getAuthor();
+            String uid = u != null ? u.getUniqueId() : null;
+            String nick = u != null ? u.getNickname() : null;
+            if ((desc == null || desc.isEmpty()) && (uid == null || uid.isEmpty()) && (nick == null || nick.isEmpty())) {
+                return false;
+            }
+            if (desc != null && !desc.isEmpty()) {
+                String dl = desc.toLowerCase(java.util.Locale.ROOT);
+                for (String needle : PROMO_SPAM_NEEDLES) {
+                    if (dl.contains(needle)) return true;
+                }
+                if (hasHashtagToken(dl, "#ad") || hasHashtagToken(dl, "#promo")) return true;
+            }
+            if (uid != null && !uid.isEmpty()) {
+                String ul = uid.toLowerCase(java.util.Locale.ROOT);
+                for (String needle : PROMO_SPAM_NEEDLES) {
+                    if (ul.contains(needle)) return true;
+                }
+            }
+            if (nick != null && !nick.isEmpty()) {
+                String nl = nick.toLowerCase(java.util.Locale.ROOT);
+                for (String needle : PROMO_SPAM_NEEDLES) {
+                    if (nl.contains(needle)) return true;
+                }
+            }
+            return false;
+        } catch (Throwable t) {
+            HerLog.w("HerTokHooks", "isPromoAdSpam failed", t);
+            return false;
+        }
+    }
+
+    private static boolean hasHashtagToken(String lower, String tag) {
+        int idx = lower.indexOf(tag);
+        while (idx >= 0) {
+            int end = idx + tag.length();
+            boolean startOk = (idx == 0) || Character.isWhitespace(lower.charAt(idx - 1));
+            boolean endOk = (end >= lower.length()) || !Character.isLetterOrDigit(lower.charAt(end));
+            if (startOk && endOk) return true;
+            idx = lower.indexOf(tag, end);
+        }
+        return false;
+    }
+
     private static boolean isExplicitAd(Object post) {
         if (!(post instanceof Aweme)) return false;
         Aweme a = (Aweme) post;
         if (a.isAd()) return true;
-        return Boolean.TRUE.equals(reflectField(a, "_isAd"));
+        if (Boolean.TRUE.equals(reflectField(a, "_isAd"))) return true;
+        if (Boolean.TRUE.equals(reflectField(a, "_isSoftAd"))) return true;
+        if (Boolean.TRUE.equals(reflectBoolNoArgs(a, "isSoftAd"))) return true;
+        if (Boolean.TRUE.equals(reflectBoolNoArgs(a, "isPseudoAd"))) return true;
+        if (reflectObjNoArgs(a, "getAwemeRawAd") != null) return true;
+        if (reflectObjNoArgs(a, "getLinkAdData") != null) return true;
+        Object pm = reflectObjNoArgs(a, "getPromoteModel");
+        if (pm != null && Boolean.TRUE.equals(reflectField(pm, "isPromoteAdLabel"))) return true;
+        return false;
+    }
+
+    private static Boolean reflectBoolNoArgs(Object target, String method) {
+        Object res = reflectObjNoArgs(target, method);
+        return res instanceof Boolean ? (Boolean) res : null;
+    }
+
+    private static Object reflectObjNoArgs(Object target, String method) {
+        if (target == null || method == null) return null;
+        try {
+            return target.getClass().getMethod(method).invoke(target);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 
     private static boolean isLiveRoom(Aweme a) {
@@ -1091,6 +1231,7 @@ public final class HerTokHooks {
     }
 
     public static void onPlayerResumed(Object playerController, String aid) {
+        HerTokDownloader.markAidActive(aid);
         HerGlassEngine.onPlayerResumed(playerController, aid);
         HerSpeedControl.onPlaying(playerController, aid);
     }
@@ -1226,6 +1367,27 @@ public final class HerTokHooks {
         HerTokGhost.recordRecallSuppressed(updater, serverMsgId, recallUid, messageBody);
     }
 
+    public static boolean shouldSuppressExtRecall(
+            Object updater, Object extMap, Object dJg, long version, Object messageBody) {
+        return HerTokGhost.shouldSuppressExtRecall(updater, extMap, dJg, version, messageBody);
+    }
+
+    public static void recordRecalledMsgObj(Object feature, Object dJg, String tag) {
+        HerTokGhost.recordRecalledMsgObj(feature, dJg, tag);
+    }
+
+    public static void recordSenderRecalledMsgObj(Object feature, Object dJg, String tag) {
+        HerTokGhost.recordSenderRecalledMsgObj(feature, dJg, tag);
+    }
+
+    public static void onChatBubbleBind(Object assem, Object item) {
+        try {
+            HerTokGhost.onChatBubbleBind(assem, item);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "onChatBubbleBind error", t);
+        }
+    }
+
     public static Object observeStreak(String convId, Object streakData) {
         return HerTokStreaks.observeStreak(convId, streakData);
     }
@@ -1311,13 +1473,15 @@ public final class HerTokHooks {
 
     public static void setText(android.widget.TextView tv, CharSequence text) {
         if (tv == null) return;
-        tv.setText(HerTokBadges.processText(tv, text));
+        CharSequence out = HerTokGhost.decorateRecalledText(tv, text);
+        tv.setText(HerTokBadges.processText(tv, out));
     }
 
     public static void setText(
             android.widget.TextView tv, CharSequence text, android.widget.TextView.BufferType type) {
         if (tv == null) return;
-        tv.setText(HerTokBadges.processText(tv, text), type);
+        CharSequence out = HerTokGhost.decorateRecalledText(tv, text);
+        tv.setText(HerTokBadges.processText(tv, out), type);
     }
 
     public static String safeGetString(android.content.Context ctx, int resId) {
@@ -1327,7 +1491,7 @@ public final class HerTokHooks {
             } catch (Throwable ignored) {
             }
         }
-        return resId == 0x7f1140b9 ? "\u041e\u0442\u0432\u0435\u0442\u0438\u0442\u044c" : "OK";
+        return resId == 0x7f1140b9 ? HerLang.tr("Ответить", "Reply") : "OK";
     }
 
     // ---- Stage 6 Material You Avatar Shapes & Native Settings Tab ----
@@ -1603,5 +1767,71 @@ public final class HerTokHooks {
         } catch (Throwable ignored) {
         }
         return guiObj;
+    }
+
+    public static void onImMessagePersisted(Object msgDao, Object msgObj) {
+        try {
+            if (msgDao != null) {
+                HerDmFeed.cacheImMsgDao(msgDao);
+                HerTokGhost.cacheImMsgDao(msgDao);
+            }
+            if (msgObj != null) {
+                HerTokGhost.interceptRecalledPersistence(msgDao, msgObj);
+                HerDmFeed.observeMessageObjectAsync(msgObj);
+                xyz.dlz10.hertok.plugins.builtin.HerBuiltinModules.observeChatMediaMessage(msgObj);
+            }
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "onImMessagePersisted error", t);
+        }
+    }
+
+    public static void onMainTabStripUpdated(Object strip) {
+        try {
+            HerTopBarStyler.onMainTabStripUpdated(strip);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "onMainTabStripUpdated failed", t);
+        }
+    }
+
+    public static void onProfileBioBound(Object bioComp) {
+        try {
+            HerProfilePro.onProfileBioBound(bioComp);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "onProfileBioBound failed", t);
+        }
+    }
+
+    public static void enhanceProfileSortPopup(
+            Object popupHolder, View rootView, Context ctx, Object pagerVm) {
+        try {
+            HerProfileSort.enhancePopup(popupHolder, rootView, ctx, pagerVm);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "enhanceProfileSortPopup failed", t);
+        }
+    }
+
+    public static boolean drawCustomLoader(View view, Canvas canvas) {
+        try {
+            return HerLoadingRenderer.drawCustomLoader(view, canvas);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "drawCustomLoader failed", t);
+            return false;
+        }
+    }
+
+    public static void syncDiggHeartBind(Object assem, Object videoItemParams) {
+        try {
+            HerTokAccent.syncDiggHeartBind(assem, videoItemParams);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "syncDiggHeartBind failed", t);
+        }
+    }
+
+    public static void syncDiggHeartToggle(Object assem, boolean unusedFlag) {
+        try {
+            HerTokAccent.syncDiggHeartToggle(assem);
+        } catch (Throwable t) {
+            HerLog.w("Hooks", "syncDiggHeartToggle failed", t);
+        }
     }
 }

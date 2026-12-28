@@ -14,6 +14,8 @@ build/
 # Tooling binaries & local admin secret
 tools/*.jar
 tools/badge_admin_secret.json
+tools/funpay_*
+tools/hertok_supporter_cardinal.py
 
 # Python / OS caches
 __pycache__/

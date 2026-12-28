@@ -78,14 +78,16 @@ public final class HerTokComments {
             try {
                 Field f = orig.getClass().getField("urlList");
                 f.set(orig, cleanUrls);
-            } catch (Throwable ignored) {
+            } catch (Throwable t1) {
                 try {
                     urls.clear();
                     urls.addAll(cleanUrls);
-                } catch (Throwable ignored2) {
+                } catch (Throwable t2) {
+                    HerLog.w("HerTokComments", "cleanCommentImageUrl fallback failed", t2);
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "cleanCommentImageUrl failed", t);
         }
         return orig;
     }
@@ -109,6 +111,7 @@ public final class HerTokComments {
                 synchronized (BOUND_CELLS) {
                     BOUND_CELLS.put(itemView, new WeakReference<>(cell));
                 }
+                HerGlassEngine.onCommentCellBound(itemView);
                 if (!boundUid.isEmpty() && itemView instanceof ViewGroup) {
                     bindAuthorBadgeInCommentView(cell, (ViewGroup) itemView, boundUid, boundHandle, boundNick);
                 }
@@ -123,7 +126,8 @@ public final class HerTokComments {
                     if ("LLJLLL".equals(fn)) break;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "bindCommentCell failed", t);
         }
     }
 
@@ -149,7 +153,8 @@ public final class HerTokComments {
             if (match != null) {
                 HerTokBadges.bindUidToView(match, uid, handle, nick);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "bindAuthorBadgeInCommentView failed", t);
         }
     }
 
@@ -240,7 +245,8 @@ public final class HerTokComments {
                     if (res != null) return res;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "resolveCommentObject reflection failed", t);
         }
         return null;
     }
@@ -319,7 +325,7 @@ public final class HerTokComments {
         TextView nameTv = new TextView(act);
         String dispName = !authorNick.isEmpty()
                 ? (authorHandle.isEmpty() ? authorNick : (authorNick + " · @" + authorHandle))
-                : (!authorHandle.isEmpty() ? ("@" + authorHandle) : "Инспектор комментария");
+                : (!authorHandle.isEmpty() ? ("@" + authorHandle) : HerLang.tr("Инспектор комментария", "Comment inspector"));
         nameTv.setText(dispName);
         nameTv.setTextSize(14f);
         nameTv.setSingleLine(true);
@@ -335,15 +341,15 @@ public final class HerTokComments {
         }
         if (diggCount > 0L) {
             if (metaLine.length() > 0) metaLine.append(" · ");
-            metaLine.append(diggCount).append(" лайков");
+            metaLine.append(diggCount).append(HerLang.tr(" лайков", " likes"));
         }
         if (!imageUrls.isEmpty()) {
             if (metaLine.length() > 0) metaLine.append(" · ");
-            metaLine.append(imageUrls.size()).append(" фото");
+            metaLine.append(imageUrls.size()).append(HerLang.tr(" фото", " photos"));
         }
         if (!stickerUrl.isEmpty()) {
             if (metaLine.length() > 0) metaLine.append(" · ");
-            metaLine.append("Стикер");
+            metaLine.append(HerLang.tr("Стикер", "Sticker"));
         }
         if (metaLine.length() > 0) {
             TextView metaTv = new TextView(act);
@@ -395,7 +401,9 @@ public final class HerTokComments {
 
             final boolean mostlyCyr = isMostlyCyrillic(text);
             final String targetLang = mostlyCyr ? "en" : "ru";
-            final String btnInitial = mostlyCyr ? "Перевести на English" : "Перевести на русский";
+            final String btnInitial = mostlyCyr
+                    ? HerLang.tr("Перевести на English", "Translate to English")
+                    : HerLang.tr("Перевести на русский", "Translate to Russian");
 
             LinearLayout pillBar = new LinearLayout(act);
             pillBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -416,10 +424,10 @@ public final class HerTokComments {
             transBtn.setOnClickListener(v -> {
                 HerMotion.hapticTick(v);
                 if (!translatedHolder[0].isEmpty()) {
-                    copyClip(act, "translation", translatedHolder[0], "Перевод скопирован");
+                    copyClip(act, "translation", translatedHolder[0], HerLang.tr("Перевод скопирован", "Translation copied"));
                     return;
                 }
-                transBtn.setText("Переводим...");
+                transBtn.setText(HerLang.tr("Переводим...", "Translating..."));
                 transBtn.setAlpha(0.7f);
                 translateTextAsync(text, targetLang, (ok, translated, srcLang) -> {
                     if (!dlg.isShowing() || act.isFinishing()) return;
@@ -428,14 +436,16 @@ public final class HerTokComments {
                         translatedHolder[0] = translated;
                         String srcTag = (srcLang == null || srcLang.isEmpty())
                                 ? "AUTO" : srcLang.toUpperCase(Locale.ROOT);
-                        transMetaTv.setText("ПЕРЕВОД · " + srcTag + " -> " + targetLang.toUpperCase(Locale.ROOT));
+                        transMetaTv.setText(HerLang.tr("ПЕРЕВОД · ", "TRANSLATION · ") + srcTag + " -> " + targetLang.toUpperCase(Locale.ROOT));
                         transBodyTv.setText(translated);
                         transBox.setVisibility(View.VISIBLE);
-                        transBtn.setText("Копировать перевод");
+                        transBtn.setText(HerLang.tr("Копировать перевод", "Copy translation"));
                     } else {
-                        transBtn.setText("Повторить перевод");
-                        HerMaxSheet.showFloatingBanner(act, "Не удалось перевести",
-                                "Проверь подключение к сети", HerMaxShapes.GlyphDrawable.ICON_INFO, -1);
+                        transBtn.setText(HerLang.tr("Повторить перевод", "Retry translation"));
+                        HerMaxSheet.showFloatingBanner(act,
+                                HerLang.tr("Не удалось перевести", "Translation failed"),
+                                HerLang.tr("Проверь подключение к сети", "Check your network connection"),
+                                HerMaxShapes.GlyphDrawable.ICON_INFO, -1);
                     }
                 });
             });
@@ -460,11 +470,11 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_COPY,
                     theme.categoryBg[0], theme.categoryFg[0],
-                    "Копировать текст комментария",
+                    HerLang.tr("Копировать текст комментария", "Copy comment text"),
                     text.length() > 54 ? (text.substring(0, 54) + "...") : text,
                     () -> {
                         dlg.dismiss();
-                        copyClip(act, "comment", text, "Текст комментария скопирован");
+                        copyClip(act, "comment", text, HerLang.tr("Текст комментария скопирован", "Comment text copied"));
                     }));
         }
         if (HerTokConfig.isCommentCopy() && !authorHandle.isEmpty()) {
@@ -473,11 +483,11 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_FRIENDS,
                     theme.categoryBg[1], theme.categoryFg[1],
-                    "Копировать @ник автора",
+                    HerLang.tr("Копировать @ник автора", "Copy author @handle"),
                     authorNick.isEmpty() ? h : (h + " · " + authorNick),
                     () -> {
                         dlg.dismiss();
-                        copyClip(act, "handle", h, "Скопировано: " + h);
+                        copyClip(act, "handle", h, HerLang.tr("Скопировано: ", "Copied: ") + h);
                     }));
         }
         if (!imageUrls.isEmpty()) {
@@ -486,8 +496,10 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_LAYERS,
                     theme.categoryBg[2], theme.categoryFg[2],
-                    imageUrls.size() > 1 ? ("Сохранить все фото (" + imageUrls.size() + " шт.)") : "Сохранить фото без знака",
-                    "Оригинальное качество без водяного знака TikTok",
+                    imageUrls.size() > 1
+                            ? HerLang.trFmt("Сохранить все фото (%d шт.)", "Save all photos (%d)", imageUrls.size())
+                            : HerLang.tr("Сохранить фото без знака", "Save photo without watermark"),
+                    HerLang.tr("Оригинальное качество без водяного знака TikTok", "Original quality without TikTok watermark"),
                     () -> {
                         dlg.dismiss();
                         for (String u : imageUrls) {
@@ -501,8 +513,8 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_SPARK,
                     theme.categoryBg[3], theme.categoryFg[3],
-                    "Сохранить стикер",
-                    "Скачать стикер в оригинальном формате в галерею",
+                    HerLang.tr("Сохранить стикер", "Save sticker"),
+                    HerLang.tr("Скачать стикер в оригинальном формате в галерею", "Save original sticker to gallery"),
                     () -> {
                         dlg.dismiss();
                         HerTokDownloader.downloadImageAsync(act, stickerUrl, slug, null);
@@ -514,8 +526,8 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD,
                     theme.categoryBg[4], theme.categoryFg[4],
-                    "Скачать HD аватар автора",
-                    "Сохранить аватар профиля в высоком разрешении",
+                    HerLang.tr("Скачать HD аватар автора", "Save author HD avatar"),
+                    HerLang.tr("Сохранить аватар профиля в высоком разрешении", "Save profile avatar in high resolution"),
                     () -> {
                         dlg.dismiss();
                         HerTokDownloader.downloadImageAsync(act, avatarUrl, slug, null);
@@ -526,8 +538,8 @@ public final class HerTokComments {
                     act, theme,
                     HerMaxShapes.GlyphDrawable.ICON_TUNE,
                     theme.categoryBg[5], theme.categoryFg[5],
-                    "Стандартное меню TikTok",
-                    "Ответить видео, пожаловаться, в избранное и др.",
+                    HerLang.tr("Стандартное меню TikTok", "Default TikTok menu"),
+                    HerLang.tr("Ответить видео, пожаловаться, в избранное и др.", "Reply with video, report, favorite, etc."),
                     () -> {
                         dlg.dismiss();
                         orig.onLongClick(anchor);
@@ -556,7 +568,7 @@ public final class HerTokComments {
         svLp.bottomMargin = Math.round(10 * d);
         sheet.addView(sv, svLp);
 
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
         sheet.addView(closeBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -655,7 +667,8 @@ public final class HerTokComments {
                     String s = cs != null ? cs.toString().trim() : "";
                     if (!s.isEmpty()) return s;
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                HerLog.w("HerTokComments", "findFallbackBodyText failed", t);
             }
         }
         return "";
@@ -707,7 +720,8 @@ public final class HerTokComments {
                     if (!u.isEmpty()) return u;
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "firstUrlFromStickerHolder failed", t);
         }
         return "";
     }
@@ -720,7 +734,8 @@ public final class HerTokComments {
                 HerMaxSheet.showFloatingBanner(ctx, toast, text.length() > 48 ? (text.substring(0, 48) + "...") : text,
                         HerMaxShapes.GlyphDrawable.ICON_CHECK, 100);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokComments", "copyClip failed", t);
         }
     }
 

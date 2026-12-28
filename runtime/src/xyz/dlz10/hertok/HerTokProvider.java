@@ -18,7 +18,7 @@ import xyz.dlz10.hertok.plugins.HerPluginBus;
 import xyz.dlz10.hertok.plugins.HerPluginManager;
 
 /**
- * Process-startup initializer for HerTok v3.0.0:
+ * Process-startup initializer for HerTok v3.2.1:
  * boots HerTokConfig, HerPluginManager (clean-room plugins), badges, streaks,
  * auth-screen safe login guard, and Activity lifecycle dispatch.
  */
@@ -32,6 +32,7 @@ public final class HerTokProvider extends ContentProvider implements Application
     public boolean onCreate() {
         Context ctx = getContext();
         if (ctx != null && INITIALIZED.compareAndSet(false, true)) {
+            HerLog.installUncaughtHandler(ctx);
             HerTokConfig.init(ctx);
             HerPluginManager.boot(ctx);
             HerTokBadges.initAndStartAutoSync(ctx);
@@ -107,6 +108,8 @@ public final class HerTokProvider extends ContentProvider implements Application
         }
         HerFeedGestures.onActivityResumed(activity);
         HerTokStreaks.onActivityResumed(activity);
+        HerDmFeed.onActivityResumed(activity);
+        HerMusicHub.onActivityResumed(activity);
         if (!isLive && (screenName.contains("MainActivity") || screenName.contains("DetailActivity") || screenName.contains("Aweme"))) {
             HerTokWellbeing.onFeedResumed();
         }
@@ -115,6 +118,7 @@ public final class HerTokProvider extends ContentProvider implements Application
             HerTokEntryRow.attachIfEnabled(activity);
         } else if (!isLive && (screenName.contains("MainActivity") || screenName.contains("SplashActivity"))) {
             HerNavStyler.attachToMainActivity(activity);
+            HerTopBarStyler.onActivityResumed(activity);
             if (!sOnAuthScreen) {
                 HerTokUpdater.maybeCheckAndPromptOnStartup(activity);
             }
@@ -124,6 +128,7 @@ public final class HerTokProvider extends ContentProvider implements Application
     @Override
     public void onActivityDestroyed(Activity activity) {
         HerCatPlayground.onActivityDestroyed(activity);
+        HerGlassEngine.unregisterPrimaryHost(activity);
         if (sCurrentActivity.get() == activity) {
             sCurrentActivity.clear();
         }
@@ -135,6 +140,7 @@ public final class HerTokProvider extends ContentProvider implements Application
             String cls = activity.getClass().getName();
             if (isAuthActivityName(cls)) sOnAuthScreen = true;
             HerGlassEngine.setLiveScreen(HerGlassEngine.isLiveActivityName(cls));
+            HerBackgroundAudio.onActivityStarted(activity);
         }
     }
 
@@ -144,6 +150,7 @@ public final class HerTokProvider extends ContentProvider implements Application
             String screenName = activity.getClass().getName();
             HerPluginBus.dispatchActivityPaused(activity, screenName);
             HerCatPlayground.onActivityPaused(activity);
+            HerBackgroundAudio.onActivityPaused(activity);
             boolean isLive = HerGlassEngine.isLiveActivityName(screenName);
             HerGlassEngine.onActivityTransition(isLive);
             HerNavStyler.onActivityPaused(activity);
@@ -153,7 +160,12 @@ public final class HerTokProvider extends ContentProvider implements Application
         }
     }
 
-    @Override public void onActivityStopped(Activity activity) {}
+    @Override
+    public void onActivityStopped(Activity activity) {
+        if (activity != null) {
+            HerBackgroundAudio.onActivityStopped(activity);
+        }
+    }
     @Override public void onActivitySaveInstanceState(Activity activity, Bundle outState) {}
 
     @Override public Cursor query(Uri u, String[] p, String s, String[] sa, String so) { return null; }

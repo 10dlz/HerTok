@@ -75,8 +75,9 @@ public final class HerStreakAlarmReceiver extends BroadcastReceiver {
             if (nm == null) return;
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationChannel ch = new NotificationChannel(
-                        CHANNEL_ID, "Авто-огоньки HerTok", NotificationManager.IMPORTANCE_DEFAULT);
-                ch.setDescription("Отчёты об автоматической отправке огоньков по расписанию");
+                        CHANNEL_ID, HerLang.tr("Авто-огоньки HerTok", "HerTok Auto-Streaks"), NotificationManager.IMPORTANCE_DEFAULT);
+                ch.setDescription(HerLang.tr("Отчёты об автоматической отправке огоньков по расписанию",
+                        "Reports for scheduled Auto-Streak deliveries"));
                 nm.createNotificationChannel(ch);
             }
             Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
@@ -85,7 +86,7 @@ public final class HerStreakAlarmReceiver extends BroadcastReceiver {
             int smallIcon = ctx.getApplicationInfo() != null ? ctx.getApplicationInfo().icon : 0;
             if (smallIcon == 0) smallIcon = android.R.drawable.ic_dialog_info;
             Notification n = b.setSmallIcon(smallIcon)
-                    .setContentTitle("HerTok · Авто-огоньки")
+                    .setContentTitle(HerLang.tr("HerTok · Авто-огоньки", "HerTok · Auto-Streaks"))
                     .setContentText(body)
                     .setAutoCancel(true)
                     .build();

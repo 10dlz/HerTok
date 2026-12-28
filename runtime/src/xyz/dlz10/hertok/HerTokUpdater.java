@@ -55,15 +55,16 @@ import org.json.JSONObject;
  * updates via Android PackageInstaller.Session (avoiding OEM MediaStore URI errors).
  */
 public final class HerTokUpdater {
-    public static final String CURRENT_VERSION = "3.1.2";
+    public static final String CURRENT_VERSION = "3.2.1";
     private static final String PREFS_OTA = "hertok_ota_prefs";
     private static final String KEY_LAST_CHECK_MS = "last_auto_check_ms";
     private static final String KEY_SKIPPED_VER = "skipped_version";
     private static final long AUTO_CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L;
     private static volatile boolean sAutoCheckDoneThisProcess = false;
     private static final String RELEASE_API = "https://api.github.com/repos/10dlz/HerTok/releases/latest";
-    private static final String HERSTORE_JSON = "https://herstore.pages.dev/hertok/version.json";
-    private static final String FALLBACK_SITE = "https://herstore.pages.dev";
+    private static final String HERSTORE_JSON = "https://herstore.fun/hertok/version.json";
+    private static final String FALLBACK_SITE = "https://herstore.fun";
+    private static final String VPS_MIRROR_APK = "https://api.herstore.fun/dl/HerTok.apk";
 
     private static final ExecutorService EXEC = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -161,10 +162,10 @@ public final class HerTokUpdater {
             final LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
             String meta = (!res.sizeMb.isEmpty() ? res.sizeMb : "APK")
-                    + (!res.sha256.isEmpty() ? " · SHA-256 проверен" : "");
+                    + (!res.sha256.isEmpty() ? HerLang.tr(" · SHA-256 проверен", " · SHA-256 verified") : "");
             HerMaxSheet.addHeader(sheet, theme,
-                    "Доступен HerTok v" + res.latestVersion,
-                    "У тебя v" + CURRENT_VERSION + " · " + meta);
+                    HerLang.trFmt("Доступен HerTok v%s", "HerTok v%s available", res.latestVersion),
+                    HerLang.tr("У тебя v", "Installed v") + CURRENT_VERSION + " · " + meta);
 
             String summary = res.notes;
             if (!res.changelogItems.isEmpty()) {
@@ -192,7 +193,7 @@ public final class HerTokUpdater {
             }
 
             TextView updateBtn = HerMaxSheet.makePillBtn(act, theme,
-                    "Обновить до v" + res.latestVersion, 1, v -> {
+                    HerLang.trFmt("Обновить до v%s", "Update to v%s", res.latestVersion), 1, v -> {
                         dlg.dismiss();
                         showUpdateSheet(act);
                     });
@@ -203,7 +204,7 @@ public final class HerTokUpdater {
 
             LinearLayout secRow = new LinearLayout(act);
             secRow.setOrientation(LinearLayout.HORIZONTAL);
-            TextView skipBtn = HerMaxSheet.makePillBtn(act, theme, "Пропустить", 0, v -> {
+            TextView skipBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Пропустить", "Skip"), 0, v -> {
                 sp.edit().putString(KEY_SKIPPED_VER, res.latestVersion).apply();
                 dlg.dismiss();
             });
@@ -211,13 +212,14 @@ public final class HerTokUpdater {
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             slp.rightMargin = Math.round(8 * d);
             secRow.addView(skipBtn, slp);
-            secRow.addView(HerMaxSheet.makePillBtn(act, theme, "Позже", 2, v -> dlg.dismiss()),
+            secRow.addView(HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Позже", "Later"), 2, v -> dlg.dismiss()),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             sheet.addView(secRow);
 
             HerMotion.rise(sheet);
             HerMaxSheet.present(dlg, sheet, true);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("Updater", "showStartupUpdatePrompt failed", t);
         }
     }
 
@@ -238,7 +240,8 @@ public final class HerTokUpdater {
                     return new UpdateResult(true, newer, CURRENT_VERSION, ver, notes, url, sha, sizeMb, pubAt, items, "");
                 }
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("Updater", "HerStore update manifest check failed", t);
         }
         try {
             String raw = httpGet(RELEASE_API);
@@ -261,7 +264,7 @@ public final class HerTokUpdater {
                             sha = cleanSha(a.optString("digest", ""));
                             long bytes = a.optLong("size", 0L);
                             if (bytes > 0L) {
-                                sizeMb = String.format(Locale.US, "%.1f МБ", bytes / 1048576.0);
+                                sizeMb = HerLang.trFmt("%.1f МБ", "%.1f MB", bytes / 1048576.0);
                             }
                             break;
                         }
@@ -275,15 +278,26 @@ public final class HerTokUpdater {
             }
         } catch (Throwable t) {
             return new UpdateResult(false, false, CURRENT_VERSION, CURRENT_VERSION,
-                    "", FALLBACK_SITE, "", "", "", Collections.emptyList(), "Нет соединения с сервером обновлений");
+                    "", FALLBACK_SITE, "", "", "", Collections.emptyList(),
+                    HerLang.tr("Нет соединения с сервером обновлений", "Cannot reach update server"));
         }
         return new UpdateResult(true, false, CURRENT_VERSION, CURRENT_VERSION,
-                "", FALLBACK_SITE, "", "", "", Collections.emptyList(), "");
+                "", VPS_MIRROR_APK, "", "", "", Collections.emptyList(), "");
     }
 
     public static void downloadAndVerifyApkAsync(Context ctx, UpdateResult res, DownloadProgressCb cb) {
         if (ctx == null || res == null || res.downloadUrl.isEmpty()) {
-            if (cb != null) MAIN.post(() -> cb.onDone(false, "Некорректная ссылка на обновление", null, ""));
+            if (cb != null) MAIN.post(() -> cb.onDone(false,
+                    HerLang.tr("Некорректная ссылка на обновление", "Invalid update URL"), null, ""));
+            return;
+        }
+        if (!isValidSha256(res.sha256)) {
+            HerLog.w("Updater", "Rejected OTA update without valid 64-hex SHA-256", null);
+            if (cb != null) {
+                MAIN.post(() -> cb.onDone(false,
+                        HerLang.tr("Обновление отклонено: сервер не передал SHA-256 для проверки пакета",
+                                "Update rejected: server did not provide a SHA-256 checksum"), null, ""));
+            }
             return;
         }
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
@@ -293,7 +307,7 @@ public final class HerTokUpdater {
             File partialFile = null;
             try {
                 MAIN.post(() -> {
-                    if (cb != null) cb.onProgress(0, "Подключение к серверу...");
+                    if (cb != null) cb.onProgress(0, HerLang.tr("Подключение к серверу...", "Connecting to server..."));
                 });
                 conn = openFollowRedirects(res.downloadUrl, 5);
                 int code = conn.getResponseCode();
@@ -302,11 +316,11 @@ public final class HerTokUpdater {
                 }
                 String ctype = conn.getContentType();
                 if (ctype != null && ctype.toLowerCase(Locale.ROOT).contains("text/html")) {
-                    throw new IllegalStateException("Сервер вернул HTML-страницу вместо APK");
+                    throw new IllegalStateException(HerLang.tr("Сервер вернул HTML-страницу вместо APK", "Server returned HTML instead of an APK"));
                 }
                 long total = conn.getContentLengthLong();
                 if (total > 0L && total < 10_000_000L) {
-                    throw new IllegalStateException("Файл слишком мал для APK (" + (total / 1024L) + " КБ)");
+                    throw new IllegalStateException(HerLang.trFmt("Файл слишком мал для APK (%d КБ)", "File too small for an APK (%d KB)", (total / 1024L)));
                 }
 
                 String fileName = "HerTok-v" + res.latestVersion + ".apk";
@@ -319,7 +333,7 @@ public final class HerTokUpdater {
                     byte[] magic = new byte[4];
                     int mr = in.read(magic);
                     if (mr < 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
-                        throw new IllegalStateException("Полученный файл не является валидным APK/ZIP-пакетом");
+                        throw new IllegalStateException(HerLang.tr("Полученный файл не является валидным APK/ZIP-пакетом", "Downloaded file is not a valid APK/ZIP package"));
                     }
                     in.reset();
 
@@ -358,21 +372,23 @@ public final class HerTokUpdater {
                 byte[] digest = md.digest();
                 String actualSha = bytesToHex(digest);
                 String expectedSha = res.sha256;
-                if (!expectedSha.isEmpty() && !expectedSha.equalsIgnoreCase(actualSha)) {
+                if (!isValidSha256(expectedSha) || !expectedSha.equalsIgnoreCase(actualSha)) {
                     safeDeleteDownload(app, outUri);
+                    final String errMsg = !isValidSha256(expectedSha)
+                            ? HerLang.tr("Обновление отклонено: отсутствует валидный SHA-256 (файл удалён)",
+                                    "Update rejected: missing valid SHA-256 (file deleted)")
+                            : HerLang.trFmt("SHA-256 не совпал (файл удалён)!\nОжидался: %s\nСкачано: %s",
+                                    "SHA-256 mismatch (file deleted)!\nExpected: %s\nActual: %s",
+                                    expectedSha, actualSha);
+                    HerLog.w("Updater", errMsg, null);
                     MAIN.post(() -> {
-                        if (cb != null) {
-                            cb.onDone(false,
-                                    "SHA-256 не совпал (файл удалён)!\nОжидался: " + expectedSha + "\nСкачано: " + actualSha,
-                                    null, actualSha);
-                        }
+                        if (cb != null) cb.onDone(false, errMsg, null, actualSha);
                     });
                     return;
                 }
 
-                String okMsg = expectedSha.isEmpty()
-                        ? "APK скачан в Download/HerTok\nSHA-256: " + actualSha.substring(0, 16) + "..."
-                        : "SHA-256 подтверждён · пакет цел (" + actualSha.substring(0, 14) + "...)";
+                String okMsg = HerLang.trFmt("SHA-256 подтверждён · пакет цел (%s...)",
+                        "SHA-256 verified · package intact (%s...)", actualSha.substring(0, 14));
                 final Uri readyUri = outUri;
                 MAIN.post(() -> {
                     if (cb != null) cb.onDone(true, okMsg, readyUri, actualSha);
@@ -383,7 +399,7 @@ public final class HerTokUpdater {
                     try { partialFile.delete(); } catch (Throwable ignored) {}
                 }
                 MAIN.post(() -> {
-                    if (cb != null) cb.onDone(false, "Ошибка загрузки: " + t.getMessage(), null, "");
+                    if (cb != null) cb.onDone(false, HerLang.tr("Ошибка загрузки: ", "Download failed: ") + t.getMessage(), null, "");
                 });
             } finally {
                 if (conn != null) conn.disconnect();
@@ -405,14 +421,14 @@ public final class HerTokUpdater {
                 String loc = conn.getHeaderField("Location");
                 conn.disconnect();
                 if (loc == null || loc.trim().isEmpty()) {
-                    throw new IllegalStateException("Пустой редирект HTTP " + code);
+                    throw new IllegalStateException(HerLang.tr("Пустой редирект HTTP ", "Empty redirect HTTP ") + code);
                 }
                 current = new URL(new URL(current), loc.trim()).toString();
                 continue;
             }
             return conn;
         }
-        throw new IllegalStateException("Слишком много редиректов при скачивании APK");
+        throw new IllegalStateException(HerLang.tr("Слишком много редиректов при скачивании APK", "Too many redirects downloading APK"));
     }
 
     private static void safeDeleteDownload(Context app, Uri uri) {
@@ -445,7 +461,9 @@ public final class HerTokUpdater {
                         long mbDone = read / 1048576L;
                         long mbTot = Math.max(1L, total / 1048576L);
                         MAIN.post(() -> {
-                            if (cb != null) cb.onProgress(pct, "Загрузка: " + pct + "% (" + mbDone + "/" + mbTot + " МБ)");
+                            if (cb != null) {
+                                cb.onProgress(pct, HerLang.tr("Загрузка: ", "Downloading: ") + pct + "% (" + mbDone + "/" + mbTot + HerLang.tr(" МБ)", " MB)"));
+                            }
                         });
                     }
                 }
@@ -453,10 +471,10 @@ public final class HerTokUpdater {
         }
         out.flush();
         if (total > 0L && read != total) {
-            throw new IllegalStateException("Загрузка оборвалась: " + (read / 1048576L) + " / " + (total / 1048576L) + " МБ");
+            throw new IllegalStateException(HerLang.trFmt("Загрузка оборвалась: %d / %d МБ", "Download interrupted: %d / %d MB", (read / 1048576L), (total / 1048576L)));
         }
         if (read < 10_000_000L) {
-            throw new IllegalStateException("Неполный APK (" + (read / 1024L) + " КБ)");
+            throw new IllegalStateException(HerLang.trFmt("Неполный APK (%d КБ)", "Incomplete APK (%d KB)", (read / 1024L)));
         }
     }
 
@@ -471,7 +489,7 @@ public final class HerTokUpdater {
             return;
         }
         final Context app = ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx;
-        MAIN.post(() -> Toast.makeText(app, "Подготовка системного установщика...", Toast.LENGTH_SHORT).show());
+        MAIN.post(() -> Toast.makeText(app, HerLang.tr("Подготовка системного установщика...", "Preparing system installer..."), Toast.LENGTH_SHORT).show());
         EXEC.execute(() -> {
             PackageInstaller.Session session = null;
             try {
@@ -515,21 +533,24 @@ public final class HerTokUpdater {
                                         app.startActivity(confirm);
                                     }
                                     return;
-                                } catch (Throwable ignored) {
+                                } catch (Throwable tConfirm) {
+                                    HerLog.w("HerTokUpdater", "confirm install launch failed", tConfirm);
                                 }
                             }
                         }
                         try {
                             app.unregisterReceiver(this);
-                        } catch (Throwable ignored) {
+                        } catch (Throwable tRx) {
+                            HerLog.w("HerTokUpdater", "unregisterReceiver failed", tRx);
                         }
                         if (status == PackageInstaller.STATUS_SUCCESS) {
-                            MAIN.post(() -> Toast.makeText(app, "HerTok обновлён!", Toast.LENGTH_SHORT).show());
+                            MAIN.post(() -> Toast.makeText(app, HerLang.tr("HerTok обновлён!", "HerTok updated!"), Toast.LENGTH_SHORT).show());
                         } else if (status != PackageInstaller.STATUS_FAILURE_ABORTED) {
                             String err = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                             String msg = (err != null && !err.isEmpty())
-                                    ? ("Ошибка установки: " + err)
-                                    : "Откройте Download/HerTok в Проводнике для установки";
+                                    ? (HerLang.tr("Ошибка установки: ", "Install error: ") + err)
+                                    : HerLang.tr("Откройте Download/HerTok в Проводнике для установки",
+                                            "Open Download/HerTok in Files to install");
                             MAIN.post(() -> Toast.makeText(app, msg, Toast.LENGTH_LONG).show());
                         }
                     }
@@ -542,8 +563,9 @@ public final class HerTokUpdater {
                 PendingIntent piSender = PendingIntent.getBroadcast(app, sessionId, callbackIntent, flags);
                 session.commit(piSender.getIntentSender());
             } catch (Throwable t) {
+                HerLog.w("HerTokUpdater", "PackageInstaller session failed", t);
                 if (session != null) {
-                    try { session.abandon(); } catch (Throwable ignored) {}
+                    try { session.abandon(); } catch (Throwable tAb) { HerLog.w("HerTokUpdater", "session.abandon failed", tAb); }
                 }
                 MAIN.post(() -> fallbackActionViewOrBrowser(app, apkUri, fallbackUrl));
             }
@@ -558,7 +580,8 @@ public final class HerTokUpdater {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 ctx.startActivity(i);
                 return;
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                HerLog.w("HerTokUpdater", "fallbackActionView apk launch failed", t);
             }
         }
         openDownloadUrl(ctx, fallbackUrl);
@@ -580,7 +603,8 @@ public final class HerTokUpdater {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokUpdater", "openDownloadUrl failed: " + target, t);
         }
     }
 
@@ -596,8 +620,9 @@ public final class HerTokUpdater {
         final Dialog dlg = HerMaxSheet.createDialog(act, true);
         final LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
-        HerMaxSheet.addHeader(sheet, theme, "Центр обновлений HerTok",
-                "Проверка HerStore и GitHub Releases с защитой SHA-256");
+        HerMaxSheet.addHeader(sheet, theme, HerLang.tr("Центр обновлений HerTok", "HerTok Update Center"),
+                HerLang.tr("Проверка HerStore и GitHub Releases с защитой SHA-256",
+                        "Checks HerStore & GitHub Releases with SHA-256 verification"));
 
         // Hero version status card
         float cardRad = theme.isMinimal() ? 12 * d : (theme.isIosGlass() ? 18 * d : 22 * d);
@@ -646,7 +671,7 @@ public final class HerTokUpdater {
         verCol.addView(stateTitle);
 
         final TextView stateSub = new TextView(act);
-        stateSub.setText("Проверяем наличие новой сборки на сервере...");
+        stateSub.setText(HerLang.tr("Проверяем наличие новой сборки на сервере...", "Checking server for a newer build..."));
         stateSub.setTextSize(12.5f);
         stateSub.setTextColor(theme.textSecondary);
         stateSub.setPadding(0, Math.round(2 * d), 0, 0);
@@ -704,11 +729,11 @@ public final class HerTokUpdater {
             progressBar.setVisibility(View.VISIBLE);
             progressBar.update(0.22f, theme.primaryAccent, (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
             stateTitle.setText("HerTok v" + CURRENT_VERSION + " · TikTok 48.0.3");
-            stateSub.setText("Связываемся с HerStore и GitHub Releases...");
-            pillTag.setText("ПОИСК");
+            stateSub.setText(HerLang.tr("Связываемся с HerStore и GitHub Releases...", "Contacting HerStore & GitHub Releases..."));
+            pillTag.setText(HerLang.tr("ПОИСК", "CHECK"));
             pillTag.setTextColor(theme.primaryAccent);
 
-            TextView closeOnly = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+            TextView closeOnly = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
             actionsRow.addView(closeOnly, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -719,12 +744,14 @@ public final class HerTokUpdater {
 
                 if (!res.ok) {
                     progressBar.setVisibility(View.GONE);
-                    stateTitle.setText("Сервер обновлений недоступен");
-                    stateSub.setText(res.error.isEmpty() ? "Проверь интернет-соединение и попробуй снова" : res.error);
-                    pillTag.setText("ОФЛАЙН");
+                    stateTitle.setText(HerLang.tr("Сервер обновлений недоступен", "Update server unreachable"));
+                    stateSub.setText(res.error.isEmpty()
+                            ? HerLang.tr("Проверь интернет-соединение и попробуй снова", "Check your internet connection and try again")
+                            : res.error);
+                    pillTag.setText(HerLang.tr("ОФЛАЙН", "OFFLINE"));
                     pillTag.setTextColor(0xFFEF4444);
 
-                    TextView retryBtn = HerMaxSheet.makePillBtn(act, theme, "Повторить проверку", 1,
+                    TextView retryBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Повторить проверку", "Retry check"), 1,
                             v -> runCheckHolder[0].run());
                     LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -733,13 +760,13 @@ public final class HerTokUpdater {
 
                     LinearLayout subBtns = new LinearLayout(act);
                     subBtns.setOrientation(LinearLayout.HORIZONTAL);
-                    TextView webBtn = HerMaxSheet.makePillBtn(act, theme, "Открыть HerStore", 0,
+                    TextView webBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Открыть HerStore", "Open HerStore"), 0,
                             v -> openDownloadUrl(act, FALLBACK_SITE));
                     LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                     wlp.rightMargin = Math.round(8 * d);
                     subBtns.addView(webBtn, wlp);
-                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss()),
+                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss()),
                             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     actionsRow.addView(subBtns);
                     return;
@@ -749,20 +776,21 @@ public final class HerTokUpdater {
                     int okColor = theme.isIosGlass() ? 0xFF34C759 : 0xFF22C55E;
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.update(1f, okColor, (okColor & 0x00FFFFFF) | 0x22000000);
-                    stateTitle.setText("Установлена последняя версия");
-                    stateSub.setText("HerTok v" + CURRENT_VERSION + " актуален · обновлений не требуется");
-                    pillTag.setText("АКТУАЛЬНО");
+                    stateTitle.setText(HerLang.tr("Установлена последняя версия", "You're up to date"));
+                    stateSub.setText(HerLang.trFmt("HerTok v%s актуален · обновлений не требуется",
+                            "HerTok v%s is the latest · no updates needed", CURRENT_VERSION));
+                    pillTag.setText(HerLang.tr("АКТУАЛЬНО", "LATEST"));
                     pillTag.setTextColor(okColor);
 
                     LinearLayout subBtns = new LinearLayout(act);
                     subBtns.setOrientation(LinearLayout.HORIZONTAL);
-                    TextView recheck = HerMaxSheet.makePillBtn(act, theme, "Проверить ещё", 0,
+                    TextView recheck = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Проверить ещё", "Check again"), 0,
                             v -> runCheckHolder[0].run());
                     LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                             0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                     wlp.rightMargin = Math.round(8 * d);
                     subBtns.addView(recheck, wlp);
-                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, "Готово", 1, v -> dlg.dismiss()),
+                    subBtns.addView(HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Готово", "Done"), 1, v -> dlg.dismiss()),
                             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     actionsRow.addView(subBtns);
                     return;
@@ -773,9 +801,9 @@ public final class HerTokUpdater {
                 String meta = (!res.sizeMb.isEmpty() ? res.sizeMb : "APK")
                         + (!res.publishedAt.isEmpty() ? (" · " + res.publishedAt) : "")
                         + (!res.sha256.isEmpty() ? " · SHA-256" : "");
-                stateTitle.setText("Доступен HerTok v" + res.latestVersion);
-                stateSub.setText("Текущая v" + CURRENT_VERSION + " -> v" + res.latestVersion + " · " + meta);
-                pillTag.setText("НОВАЯ");
+                stateTitle.setText(HerLang.trFmt("Доступен HerTok v%s", "HerTok v%s available", res.latestVersion));
+                stateSub.setText(HerLang.tr("Текущая v", "Current v") + CURRENT_VERSION + " -> v" + res.latestVersion + " · " + meta);
+                pillTag.setText(HerLang.tr("НОВАЯ", "NEW"));
                 pillTag.setTextColor(theme.primaryAccent);
 
                 List<String> bullets = new ArrayList<>(res.changelogItems);
@@ -788,7 +816,7 @@ public final class HerTokUpdater {
                 }
                 if (!bullets.isEmpty()) {
                     TextView nh = new TextView(act);
-                    nh.setText("Что нового в v" + res.latestVersion);
+                    nh.setText(HerLang.trFmt("Что нового в v%s", "What's new in v%s", res.latestVersion));
                     nh.setTextSize(13f);
                     nh.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                     nh.setTextColor(theme.textPrimary);
@@ -821,8 +849,13 @@ public final class HerTokUpdater {
                     notesScroll.setVisibility(View.VISIBLE);
                 }
 
+                final boolean hasValidSha = isValidSha256(res.sha256);
                 final TextView dlBtn = HerMaxSheet.makePillBtn(
-                        act, theme, "Скачать и установить v" + res.latestVersion, 1, null);
+                        act, theme,
+                        hasValidSha
+                                ? HerLang.trFmt("Скачать и установить v%s", "Download & Install v%s", res.latestVersion)
+                                : HerLang.tr("ОTA недоступен (нет SHA-256)", "OTA unavailable (missing SHA-256)"),
+                        hasValidSha ? 1 : 2, null);
                 LinearLayout.LayoutParams dlLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 dlLp.bottomMargin = Math.round(8 * d);
@@ -830,13 +863,13 @@ public final class HerTokUpdater {
 
                 LinearLayout secRow = new LinearLayout(act);
                 secRow.setOrientation(LinearLayout.HORIZONTAL);
-                TextView browserBtn = HerMaxSheet.makePillBtn(act, theme, "Через браузер", 0,
+                TextView browserBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Через браузер", "Open in browser"), 0,
                         v -> openDownloadUrl(act, res.downloadUrl));
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 blp.rightMargin = Math.round(8 * d);
                 secRow.addView(browserBtn, blp);
-                secRow.addView(HerMaxSheet.makePillBtn(act, theme, "Позже", 2, v -> dlg.dismiss()),
+                secRow.addView(HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Позже", "Later"), 2, v -> dlg.dismiss()),
                         new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 actionsRow.addView(secRow);
 
@@ -851,11 +884,11 @@ public final class HerTokUpdater {
                     if (busy[0]) return;
                     busy[0] = true;
                     dlBtn.setAlpha(0.65f);
-                    dlBtn.setText("Загрузка пакета...");
+                    dlBtn.setText(HerLang.tr("Загрузка пакета...", "Downloading package..."));
                     progressBar.setVisibility(View.VISIBLE);
                     progressBar.update(0.02f, theme.primaryAccent, (theme.textSecondary & 0x00FFFFFF) | 0x24000000);
-                    HerMaxSheet.showFloatingBanner(act, "Обновление HerTok v" + res.latestVersion,
-                            "Подключение к серверу...", HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, 1);
+                    HerMaxSheet.showFloatingBanner(act, HerLang.tr("Обновление HerTok v", "Updating HerTok v") + res.latestVersion,
+                            HerLang.tr("Подключение к серверу...", "Connecting to server..."), HerMaxShapes.GlyphDrawable.ICON_DOWNLOAD, 1);
 
                     downloadAndVerifyApkAsync(act, res, new DownloadProgressCb() {
                         @Override
@@ -874,7 +907,8 @@ public final class HerTokUpdater {
                         public void onDone(boolean ok, String message, Uri apkUri, String computedSha) {
                             busy[0] = false;
                             HerMaxSheet.showFloatingBanner(act,
-                                    ok ? ("HerTok v" + res.latestVersion + " готов к установке") : "Ошибка обновления",
+                                    ok ? HerLang.trFmt("HerTok v%s готов к установке", "HerTok v%s ready to install", res.latestVersion)
+                                            : HerLang.tr("Ошибка обновления", "Update error"),
                                     message,
                                     ok ? HerMaxShapes.GlyphDrawable.ICON_CHECK : HerMaxShapes.GlyphDrawable.ICON_CLOSE,
                                     ok ? 100 : -1);
@@ -885,16 +919,16 @@ public final class HerTokUpdater {
                                     int okCol = theme.isIosGlass() ? 0xFF34C759 : 0xFF22C55E;
                                     progressBar.update(1f, okCol, (okCol & 0x00FFFFFF) | 0x24000000);
                                     stateSub.setText(message);
-                                    pillTag.setText("ГОТОВО");
+                                    pillTag.setText(HerLang.tr("ГОТОВО", "READY"));
                                     pillTag.setTextColor(okCol);
-                                    dlBtn.setText("Установить HerTok v" + res.latestVersion);
+                                    dlBtn.setText(HerLang.trFmt("Установить HerTok v%s", "Install HerTok v%s", res.latestVersion));
                                     launchApkInstaller(act, apkUri, res.downloadUrl);
                                 } else {
                                     progressBar.setVisibility(View.GONE);
                                     stateSub.setText(message);
-                                    pillTag.setText("СБОЙ");
+                                    pillTag.setText(HerLang.tr("СБОЙ", "FAILED"));
                                     pillTag.setTextColor(0xFFEF4444);
-                                    dlBtn.setText("Повторить скачивание");
+                                    dlBtn.setText(HerLang.tr("Повторить скачивание", "Retry download"));
                                 }
                             } else if (ok && apkUri != null) {
                                 launchApkInstaller(act, apkUri, res.downloadUrl);
@@ -925,6 +959,16 @@ public final class HerTokUpdater {
         String t = raw.trim().toLowerCase(Locale.US);
         if (t.startsWith("sha256:")) t = t.substring(7).trim();
         return t;
+    }
+
+    public static boolean isValidSha256(String sha) {
+        if (sha == null || sha.length() != 64) return false;
+        for (int i = 0; i < 64; i++) {
+            char c = sha.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!hex) return false;
+        }
+        return true;
     }
 
     private static String bytesToHex(byte[] raw) {

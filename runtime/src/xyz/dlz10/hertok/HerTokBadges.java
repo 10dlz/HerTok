@@ -97,37 +97,80 @@ public final class HerTokBadges {
         "poop", "clown", "skull", "toxic", "bot", "boom", "devil", "lightning"
     };
 
+    public static String badgeTitle(int idx) {
+        switch (idx) {
+            case 0: return HerLang.tr("Создатель", "Owner");
+            case 1: return HerLang.tr("Верификация", "Verified");
+            case 2: return "HerTok";
+            case 3: return HerLang.tr("Друг", "Friend");
+            case 4: return "VIP";
+            case 5: return HerLang.tr("Саппортер", "Supporter");
+            case 6: return HerLang.tr("Разработчик", "Developer");
+            case 7: return "HerMax";
+            case 8: return HerLang.tr("Модератор", "Moderator");
+            case 9: return HerLang.tr("Огонёк", "Streak");
+            case 10: return HerLang.tr("Китик", "Kitty");
+            case 11: return HerLang.tr("Любимчик", "Sweetheart");
+            case 12: return HerLang.tr("Меломан", "Music Lover");
+            case 13: return HerLang.tr("Звезда", "Star");
+            case 14: return HerLang.tr("Призрак", "Ghost");
+            case 15: return HerLang.tr("Легенда", "Legend");
+            case 16: return HerLang.tr("Какашка", "Poop");
+            case 17: return HerLang.tr("Клоун", "Clown");
+            case 18: return HerLang.tr("Череп", "Skull");
+            case 19: return HerLang.tr("Токсик", "Toxic");
+            case 20: return HerLang.tr("Бот", "Bot");
+            case 21: return HerLang.tr("Бомба", "Bomb");
+            case 22: return HerLang.tr("Демон", "Devil");
+            case 23: return HerLang.tr("Молния", "Lightning");
+            default: return "";
+        }
+    }
+
+    public static String badgeDescription(int idx) {
+        switch (idx) {
+            case 0: return HerLang.tr("Основатель и владелец проекта HerTok", "Founder and owner of HerTok");
+            case 1: return HerLang.tr("Подтверждённый аккаунт сообщества", "Verified community account");
+            case 2: return HerLang.tr("Участник официальной сборки HerTok", "Official HerTok build member");
+            case 3: return HerLang.tr("Близкий друг команды проекта", "Close friend of the project team");
+            case 4: return HerLang.tr("Особый VIP-статус в экосистеме", "Special VIP status in the ecosystem");
+            case 5: return HerLang.tr("Поддержал развитие HerTok донатом", "Supported HerTok development");
+            case 6: return HerLang.tr("Участвовал в разработке и улучшении кода", "Contributed to code and development");
+            case 7: return HerLang.tr("Участник экосистемы HerMax / HerGram", "HerMax / HerGram ecosystem member");
+            case 8: return HerLang.tr("Следит за порядком в сообществе", "Keeps order in the community");
+            case 9: return HerLang.tr("Мастер длинных серий и активности в ЛС", "Master of long streaks and DM activity");
+            case 10: return HerLang.tr("Любимец и милашка комьюнити", "Community cutie and favorite");
+            case 11: return HerLang.tr("Особая симпатия и тёплый вайб", "Special warmth and good vibes");
+            case 12: return HerLang.tr("Делится треками и любит музыку", "Shares tracks and loves music");
+            case 13: return HerLang.tr("Яркая звезда сообщества", "Bright star of the community");
+            case 14: return HerLang.tr("Мастер приватности и режима призрака", "Master of privacy and Ghost Mode");
+            case 15: return HerLang.tr("Легендарный статус за заслуги", "Legendary status for achievements");
+            case 16: return HerLang.tr("Шутливый и мемный трофей", "Playful meme trophy");
+            case 17: return HerLang.tr("Король юмора и приколов в комментах", "King of jokes and comment humor");
+            case 18: return HerLang.tr("Смертельно смешной или мрачный вайб", "Deadly funny or dark vibe");
+            case 19: return HerLang.tr("Дерзкий, едкий и токсичный характер", "Bold, sharp, and toxic attitude");
+            case 20: return HerLang.tr("Железный разум, ИИ или бот-душа", "Iron mind, AI, or bot soul");
+            case 21: return HerLang.tr("Взрывной контент и сумасшедшая энергия", "Explosive content and wild energy");
+            case 22: return HerLang.tr("Харизма, рожки и дерзкий характер", "Charisma, horns, and fierce energy");
+            case 23: return HerLang.tr("Молниеносная активность и реакция", "Lightning-fast activity and reaction");
+            default: return "";
+        }
+    }
+
     public static final String[] BADGE_TITLES = {
-        "Создатель", "Верификация", "HerTok", "Друг", "VIP", "Саппортер", "Разработчик", "HerMax",
-        "Модератор", "Огонёк", "Китик", "Любимчик", "Меломан", "Звезда", "Призрак", "Легенда",
-        "Какашка", "Клоун", "Череп", "Токсик", "Бот", "Бомба", "Демон", "Молния"
+        badgeTitle(0), badgeTitle(1), badgeTitle(2), badgeTitle(3), badgeTitle(4), badgeTitle(5),
+        badgeTitle(6), badgeTitle(7), badgeTitle(8), badgeTitle(9), badgeTitle(10), badgeTitle(11),
+        badgeTitle(12), badgeTitle(13), badgeTitle(14), badgeTitle(15), badgeTitle(16), badgeTitle(17),
+        badgeTitle(18), badgeTitle(19), badgeTitle(20), badgeTitle(21), badgeTitle(22), badgeTitle(23)
     };
 
     public static final String[] BADGE_DESCRIPTIONS = {
-        "Основатель и владелец проекта HerTok",
-        "Подтверждённый аккаунт сообщества",
-        "Участник официальной сборки HerTok",
-        "Близкий друг команды проекта",
-        "Особый VIP-статус в экосистеме",
-        "Поддержал развитие HerTok донатом",
-        "Участвовал в разработке и улучшении кода",
-        "Участник экосистемы HerMax / HerGram",
-        "Следит за порядком в сообществе",
-        "Мастер длинных серий и активности в ЛС",
-        "Любимец и милашка комьюнити",
-        "Особая симпатия и тёплый вайб",
-        "Делится треками и любит музыку",
-        "Яркая звезда сообщества",
-        "Мастер приватности и режима призрака",
-        "Легендарный статус за заслуги",
-        "Шутливый и мемный трофей",
-        "Король юмора и приколов в комментах",
-        "Смертельно смешной или мрачный вайб",
-        "Дерзкий, едкий и токсичный характер",
-        "Железный разум, ИИ или бот-душа",
-        "Взрывной контент и сумасшедшая энергия",
-        "Харизма, рожки и дерзкий характер",
-        "Молниеносная активность и реакция"
+        badgeDescription(0), badgeDescription(1), badgeDescription(2), badgeDescription(3),
+        badgeDescription(4), badgeDescription(5), badgeDescription(6), badgeDescription(7),
+        badgeDescription(8), badgeDescription(9), badgeDescription(10), badgeDescription(11),
+        badgeDescription(12), badgeDescription(13), badgeDescription(14), badgeDescription(15),
+        badgeDescription(16), badgeDescription(17), badgeDescription(18), badgeDescription(19),
+        badgeDescription(20), badgeDescription(21), badgeDescription(22), badgeDescription(23)
     };
 
     public static final String[] BADGE_COLORS = {
@@ -164,7 +207,26 @@ public final class HerTokBadges {
 
     private static volatile PublicKey sPublicKey;
     private static volatile long sLastSyncMs = 0L;
-    private static volatile String sLastSyncSummary = "Ожидание синхронизации...";
+    private static volatile int sSyncState = 0; // 0=waiting, 1=cached, 2=offline, 3=ok, 4=partial
+    private static volatile String sLastSyncSummary = "";
+
+    private static String buildSyncSummary() {
+        switch (sSyncState) {
+            case 1:
+                return HerLang.tr("В кэше: ", "Cached: ") + activeHoldersCount() + HerLang.tr(" акк.", " acc.");
+            case 2:
+                return HerLang.tr("Офлайн · в кэше: ", "Offline · cached: ") + activeHoldersCount();
+            case 3:
+                return HerLang.tr("Синк ОК · ", "Sync OK · ") + activeHoldersCount()
+                        + HerLang.tr(" акк. (", " acc. (") + formatClock(sLastSyncMs) + ")";
+            case 4:
+                return HerLang.tr("Частичный синк · ", "Partial sync · ") + activeHoldersCount()
+                        + HerLang.tr(" акк. (", " acc. (") + formatClock(sLastSyncMs) + ")";
+            case 0:
+            default:
+                return HerLang.tr("Ожидание синхронизации...", "Waiting for sync...");
+        }
+    }
 
     private static final int TAG_RAW_NICK = 0x7A104401;
     private static final int TAG_APPLIED_SIG = 0x7A104402;
@@ -196,8 +258,13 @@ public final class HerTokBadges {
         public final String colorHex;
         public final String sig;
         public final String sourceTag;
+        private final int sourceKind;
 
         GrantRecord(String uid, String handle, long mask, long ts, String label, String colorHex, String sig, String sourceTag) {
+            this(uid, handle, mask, ts, label, colorHex, sig, sourceTag, sourceTag == null ? 1 : 0);
+        }
+
+        GrantRecord(String uid, String handle, long mask, long ts, String label, String colorHex, String sig, String sourceTag, int sourceKind) {
             this.uid = uid;
             this.handle = handle == null ? "" : handle;
             this.mask = mask;
@@ -205,7 +272,18 @@ public final class HerTokBadges {
             this.label = label == null ? "" : label;
             this.colorHex = colorHex == null ? "" : colorHex;
             this.sig = sig == null ? "" : sig;
-            this.sourceTag = sourceTag == null ? "Выдан в облаке HerTok" : sourceTag;
+            this.sourceKind = sourceKind;
+            this.sourceTag = sourceTag == null ? HerLang.tr("Выдан в облаке HerTok", "Issued in HerTok Cloud") : sourceTag;
+        }
+
+        public String localizedSourceTag() {
+            switch (sourceKind) {
+                case 1: return HerLang.tr("Выдан в облаке HerTok", "Issued in HerTok Cloud");
+                case 2: return HerLang.tr("Выдан напрямую админом HerTok", "Issued directly by HerTok admin");
+                case 3: return HerLang.tr("Активирован по коду/ссылке", "Redeemed via code/link");
+                case 4: return HerLang.tr("Выдан напрямую админом HerTok + код", "Issued directly by HerTok admin + code");
+                default: return sourceTag;
+            }
         }
     }
 
@@ -217,9 +295,18 @@ public final class HerTokBadges {
         public final String frame;
         public final String frameColor;
         public final String vibe;
+        public final String anthemTitle;
+        public final String anthemAuthor;
+        public final String anthemUrl;
+        public final String anthemCover;
         public final long ts;
 
         StyleRecord(String uid, String handle, String nickFont, String nickColor, String frame, String frameColor, String vibe, long ts) {
+            this(uid, handle, nickFont, nickColor, frame, frameColor, vibe, "", "", "", "", ts);
+        }
+
+        StyleRecord(String uid, String handle, String nickFont, String nickColor, String frame, String frameColor,
+                    String vibe, String anthemTitle, String anthemAuthor, String anthemUrl, String anthemCover, long ts) {
             this.uid = uid;
             this.handle = handle == null ? "" : handle;
             this.nickFont = nickFont == null ? "normal" : nickFont;
@@ -227,6 +314,10 @@ public final class HerTokBadges {
             this.frame = frame == null ? "none" : frame;
             this.frameColor = frameColor == null ? "theme" : frameColor;
             this.vibe = vibe == null ? "" : vibe;
+            this.anthemTitle = anthemTitle == null ? "" : anthemTitle;
+            this.anthemAuthor = anthemAuthor == null ? "" : anthemAuthor;
+            this.anthemUrl = anthemUrl == null ? "" : anthemUrl;
+            this.anthemCover = anthemCover == null ? "" : anthemCover;
             this.ts = ts;
         }
     }
@@ -306,7 +397,8 @@ public final class HerTokBadges {
             } catch (Throwable ignored) {
             }
             if (!LIVE_GRANTS.isEmpty()) {
-                sLastSyncSummary = "В кэше: " + activeHoldersCount() + " акк.";
+                sSyncState = 1;
+                sLastSyncSummary = buildSyncSummary();
             }
         } catch (Throwable ignored) {
         }
@@ -333,7 +425,9 @@ public final class HerTokBadges {
         ensureLoaded();
         if (!HerTokConfig.isBadgesEnabled()) {
             if (callback != null) {
-                MAIN.post(() -> callback.onComplete(false, "Значки отключены в настройках", Collections.emptyList()));
+                MAIN.post(() -> callback.onComplete(false,
+                        HerLang.tr("Значки отключены в настройках", "Badges are disabled in settings"),
+                        Collections.emptyList()));
             }
             return;
         }
@@ -348,8 +442,18 @@ public final class HerTokBadges {
                 String vclaimsRaw = httpGetTextWithRetry(base + "/vclaims.json", 3);
                 String stylesRaw = httpGetTextWithRetry(base + "/styles.json", 3);
 
+                if (grantsRaw == null && vmetaRaw == null && vclaimsRaw == null && stylesRaw == null
+                        && !base.equals(HerTokConfig.LEGACY_RTDB_BASE)) {
+                    String fb = HerTokConfig.LEGACY_RTDB_BASE;
+                    grantsRaw = httpGetTextWithRetry(fb + "/grants.json", 1);
+                    vmetaRaw = httpGetTextWithRetry(fb + "/vmeta.json", 1);
+                    vclaimsRaw = httpGetTextWithRetry(fb + "/vclaims.json", 1);
+                    stylesRaw = httpGetTextWithRetry(fb + "/styles.json", 1);
+                }
+
                 if (grantsRaw == null && vmetaRaw == null && vclaimsRaw == null && stylesRaw == null) {
-                    sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
+                    sSyncState = 2;
+                    sLastSyncSummary = buildSyncSummary();
                     if (callback != null) {
                         MAIN.post(() -> callback.onComplete(false, sLastSyncSummary, getCachedBadges()));
                     }
@@ -369,8 +473,8 @@ public final class HerTokBadges {
 
                 boolean allNodesFetched = grantsRaw != null && vmetaRaw != null && vclaimsRaw != null;
                 boolean changed = applyCombinedCacheObject(cacheObj, allNodesFetched);
-                sLastSyncSummary = (allNodesFetched ? "Синк ОК · " : "Частичный синк · ")
-                        + activeHoldersCount() + " акк. (" + formatClock(sLastSyncMs) + ")";
+                sSyncState = allNodesFetched ? 3 : 4;
+                sLastSyncSummary = buildSyncSummary();
                 if (changed) {
                     MAIN.post(HerTokBadges::refreshTrackedViews);
                 }
@@ -378,7 +482,8 @@ public final class HerTokBadges {
                     MAIN.post(() -> callback.onComplete(allNodesFetched, sLastSyncSummary, getCachedBadges()));
                 }
             } catch (Throwable t) {
-                sLastSyncSummary = "Офлайн · в кэше: " + activeHoldersCount();
+                sSyncState = 2;
+                sLastSyncSummary = buildSyncSummary();
                 if (callback != null) {
                     MAIN.post(() -> callback.onComplete(false, sLastSyncSummary, getCachedBadges()));
                 }
@@ -392,7 +497,8 @@ public final class HerTokBadges {
         AccountSnapshot me = resolveCurrentAccount();
         String uid = me.uid != null ? me.uid.trim() : "";
         if (uid.isEmpty() || "0".equals(uid)) {
-            if (callback != null) MAIN.post(() -> callback.onResult(false, "Открой свой профиль TikTok один раз", ""));
+            if (callback != null) MAIN.post(() -> callback.onResult(false,
+                    HerLang.tr("Открой свой профиль TikTok один раз", "Open your TikTok profile once"), ""));
             return;
         }
         final String handle = me.handle == null ? "" : me.handle.trim();
@@ -401,9 +507,14 @@ public final class HerTokBadges {
         final String frame = HerTokConfig.getProfFrame();
         final String frameColor = HerTokConfig.getProfFrameColor();
         final String vibe = HerTokConfig.getProfVibe();
+        final HerMusicHub.MusicTrack anthem = HerMusicHub.getOwnProfileAnthem();
+        final String at = anthem != null ? anthem.title : "";
+        final String aa = anthem != null ? anthem.author : "";
+        final String au = anthem != null ? anthem.audioUrl : "";
+        final String ac = anthem != null ? anthem.coverUrl : "";
         final long ts = System.currentTimeMillis() / 1000L;
 
-        LIVE_STYLES.put(uid, new StyleRecord(uid, handle, font, nickColor, frame, frameColor, vibe, ts));
+        LIVE_STYLES.put(uid, new StyleRecord(uid, handle, font, nickColor, frame, frameColor, vibe, at, aa, au, ac, ts));
         MAIN.post(HerTokBadges::refreshTrackedViews);
 
         NET.execute(() -> {
@@ -416,20 +527,31 @@ public final class HerTokBadges {
                 if (!nickColor.isEmpty()) body.put("nc", nickColor);
                 if (!vibe.isEmpty()) body.put("v", vibe.length() > 48 ? vibe.substring(0, 48) : vibe);
                 if (!handle.isEmpty()) body.put("h", handle);
+                if (!au.isEmpty()) {
+                    body.put("at", at.length() > 64 ? at.substring(0, 64) : at);
+                    body.put("aa", aa.length() > 48 ? aa.substring(0, 48) : aa);
+                    body.put("au", au);
+                    if (!ac.isEmpty()) body.put("ac", ac);
+                }
                 int code = httpPutJson(getRtdbBase() + "/styles/" + URLEncoder.encode(uid, "UTF-8") + ".json", body.toString());
                 if (callback != null) {
                     MAIN.post(() -> callback.onResult(code >= 200 && code < 300,
-                            code >= 200 && code < 300 ? "Стиль профиля обновлён в облаке" : "HTTP " + code, uid));
+                            code >= 200 && code < 300
+                                    ? HerLang.tr("Стиль профиля обновлён в облаке", "Profile style updated in cloud")
+                                    : "HTTP " + code,
+                            uid));
                 }
             } catch (Throwable t) {
-                if (callback != null) MAIN.post(() -> callback.onResult(false, "Ошибка сети: " + t.getMessage(), uid));
+                if (callback != null) MAIN.post(() -> callback.onResult(false,
+                        HerLang.tr("Ошибка сети: ", "Network error: ") + t.getMessage(), uid));
             }
         });
     }
 
     private static String getRtdbBase() {
         String base = HerTokConfig.getString(HerTokConfig.KEY_BADGE_SERVER, HerTokConfig.RTDB_BASE);
-        if (base.isEmpty() || base.contains("vercel.app")) {
+        if (base.isEmpty() || base.contains("vercel.app")
+                || base.contains("firebasedatabase.app") || base.contains("pages.dev")) {
             base = HerTokConfig.RTDB_BASE;
         }
         if (base.endsWith("/")) base = base.substring(0, base.length() - 1);
@@ -546,7 +668,8 @@ public final class HerTokBadges {
                     String color = obj.optString("cl", "");
                     String sig = obj.optString("sig", "");
                     if (!verifyGrantSignature(uid, mask, ts, label, color, sig)) continue;
-                    verified.put(uid, new GrantRecord(uid, handle, mask, ts, label, color, sig, "Выдан напрямую админом HerTok"));
+                    verified.put(uid, new GrantRecord(uid, handle, mask, ts, label, color, sig,
+                            HerLang.tr("Выдан напрямую админом HerTok", "Issued directly by HerTok admin"), 2));
                     if (!handle.isEmpty()) observeHandleUid(handle, uid);
                 }
             }
@@ -588,11 +711,16 @@ public final class HerTokBadges {
 
                         GrantRecord existing = verified.get(uid);
                         if (existing == null) {
-                            verified.put(uid, new GrantRecord(uid, handle, vMask, claimTs, vLb, vCl, vSig, "Активирован по коду/ссылке"));
+                            verified.put(uid, new GrantRecord(uid, handle, vMask, claimTs, vLb, vCl, vSig,
+                                    HerLang.tr("Активирован по коду/ссылке", "Redeemed via code/link"), 3));
                         } else if (existing.mask > 0L) {
                             String mergedHandle = existing.handle.isEmpty() ? handle : existing.handle;
                             String mergedLb = existing.label.isEmpty() ? vLb : existing.label;
                             String mergedCl = existing.colorHex.isEmpty() ? vCl : existing.colorHex;
+                            int mergedKind = (existing.sourceKind == 2) ? 4 : 0;
+                            String mergedTag = (existing.sourceKind == 2)
+                                    ? HerLang.tr("Выдан напрямую админом HerTok + код", "Issued directly by HerTok admin + code")
+                                    : (existing.localizedSourceTag() + HerLang.tr(" + код", " + code"));
                             verified.put(uid, new GrantRecord(
                                     uid,
                                     mergedHandle,
@@ -601,7 +729,8 @@ public final class HerTokBadges {
                                     mergedLb,
                                     mergedCl,
                                     existing.sig,
-                                    existing.sourceTag + " + код"));
+                                    mergedTag,
+                                    mergedKind));
                         }
                     }
                 }
@@ -626,6 +755,10 @@ public final class HerTokBadges {
                             o.optString("fr", "none"),
                             o.optString("fc", "theme"),
                             o.optString("v", ""),
+                            o.optString("at", ""),
+                            o.optString("aa", ""),
+                            o.optString("au", ""),
+                            o.optString("ac", ""),
                             o.optLong("t", 0L)));
                 }
                 styleChanged = !stylesEqual(LIVE_STYLES, parsedStyles);
@@ -654,7 +787,8 @@ public final class HerTokBadges {
                     || !mine.nickColor.equals(other.nickColor)
                     || !mine.frame.equals(other.frame)
                     || !mine.frameColor.equals(other.frameColor)
-                    || !mine.vibe.equals(other.vibe)) {
+                    || !mine.vibe.equals(other.vibe)
+                    || !mine.anthemUrl.equals(other.anthemUrl)) {
                 return false;
             }
         }
@@ -756,7 +890,7 @@ public final class HerTokBadges {
 
     public static String getLastSyncSummary() {
         ensureLoaded();
-        return sLastSyncSummary;
+        return buildSyncSummary();
     }
 
     public static List<BadgeItem> getBadgeItemsForTarget(String uidOrHandle) {
@@ -768,7 +902,7 @@ public final class HerTokBadges {
     public static List<BadgeItem> getAllCatalogBadges() {
         List<BadgeItem> out = new ArrayList<>(BADGE_COUNT);
         for (int i = 0; i < BADGE_COUNT; i++) {
-            out.add(new BadgeItem(i, 1L << i, BADGE_CODES[i], BADGE_TITLES[i], BADGE_COLORS[i], BADGE_DESCRIPTIONS[i]));
+            out.add(new BadgeItem(i, 1L << i, BADGE_CODES[i], badgeTitle(i), BADGE_COLORS[i], badgeDescription(i)));
         }
         return out;
     }
@@ -789,7 +923,7 @@ public final class HerTokBadges {
             long bit = 1L << i;
             if ((g.mask & bit) != 0L) {
                 String color = !g.colorHex.isEmpty() ? g.colorHex : BADGE_COLORS[i];
-                out.add(new BadgeItem(i, bit, BADGE_CODES[i], BADGE_TITLES[i], color, BADGE_DESCRIPTIONS[i]));
+                out.add(new BadgeItem(i, bit, BADGE_CODES[i], badgeTitle(i), color, badgeDescription(i)));
             }
         }
         return out;
@@ -800,10 +934,10 @@ public final class HerTokBadges {
         for (int i = 0; i < BADGE_COUNT; i++) {
             if ((mask & (1L << i)) != 0L) {
                 if (sb.length() > 0) sb.append(" · ");
-                sb.append(BADGE_TITLES[i]);
+                sb.append(badgeTitle(i));
             }
         }
-        return sb.length() == 0 ? "нет значков" : sb.toString();
+        return sb.length() == 0 ? HerLang.tr("нет значков", "no badges") : sb.toString();
     }
 
     public static AccountSnapshot resolveCurrentAccount() {
@@ -1137,11 +1271,13 @@ public final class HerTokBadges {
             if (tv != null) {
                 bindUidToView(tv, uid, handle, nick);
                 applyProfileAvatarDecorNear(tv, uid);
+                HerProfilePro.attachNearProfileView(tv, uid, handle);
                 MAIN.post(() -> {
                     TextView lateTv = findProfileNicknameTextView(protocol);
                     if (lateTv != null) {
                         bindUidToView(lateTv, uid, handle, nick);
                         applyProfileAvatarDecorNear(lateTv, uid);
+                        HerProfilePro.attachNearProfileView(lateTv, uid, handle);
                     }
                 });
             }
@@ -1403,17 +1539,34 @@ public final class HerTokBadges {
 
     // ---- Inline TextView / TuxTextView Span + Accurate Badge Click Interceptor ----
 
+    private static final int TAG_TRACKED_BADGE_VIEW = 0x7A10B4E1;
+
     public static CharSequence processText(Object viewObj, CharSequence input) {
-        if (input == null || !(viewObj instanceof TextView)) return input;
+        if (input == null || input.length() == 0 || !(viewObj instanceof TextView)) return input;
         TextView tv = (TextView) viewObj;
 
         if (tv instanceof EditText) {
             return containsSessionMarker(input) ? stripMarkers(input.toString()) : input;
         }
 
+        final boolean hasBadges = containsSessionMarker(input);
+        if (!hasBadges) {
+            int len = input.length();
+            if (len < 2 || len > 72 || !hasAnyLetterFast(input)) {
+                return input;
+            }
+        }
+
         ensureLoaded();
-        boolean hasBadges = containsSessionMarker(input);
-        String cleanText = extractVisibleNicknameText(input).trim();
+        if (!hasBadges && tv.getTag(TAG_BOUND_UID) == null
+                && NICK_TO_UID.isEmpty() && NICK_LOW_TO_UID.isEmpty()
+                && HANDLE_TO_UID.isEmpty() && LIVE_STYLES.isEmpty()) {
+            return input;
+        }
+
+        String cleanText = hasBadges
+                ? extractVisibleNicknameText(input).trim()
+                : input.toString().trim();
 
         if (!hasBadges && (cleanText.isEmpty() || cleanText.length() > 64)) {
             return input;
@@ -1505,6 +1658,14 @@ public final class HerTokBadges {
             }
         }
         return hasLetter;
+    }
+
+    private static boolean hasAnyLetterFast(CharSequence cs) {
+        int n = cs.length();
+        for (int i = 0; i < n; i++) {
+            if (Character.isLetter(cs.charAt(i))) return true;
+        }
+        return false;
     }
 
     private static String resolveUidByText(String cleanText) {
@@ -1645,6 +1806,8 @@ public final class HerTokBadges {
 
     private static void trackView(TextView tv) {
         if (tv == null) return;
+        if (Boolean.TRUE.equals(tv.getTag(TAG_TRACKED_BADGE_VIEW))) return;
+        tv.setTag(TAG_TRACKED_BADGE_VIEW, Boolean.TRUE);
         int cap = HerTokConfig.isWeakPhoneMode() ? 60 : 160;
         synchronized (TRACK_LOCK) {
             for (int i = TRACKED_VIEWS.size() - 1; i >= 0; i--) {
@@ -1802,7 +1965,7 @@ public final class HerTokBadges {
         hero.setBackground(HerMaxShapes.squircleCard(theme.surfaceElevated, theme.strokeSubtle, cardRad));
 
         TextView eyebrow = new TextView(act);
-        eyebrow.setText("ПРОФИЛЬ ЗНАЧКОВ HERTOK");
+        eyebrow.setText(HerLang.tr("ПРОФИЛЬ ЗНАЧКОВ HERTOK", "HERTOK BADGE PROFILE"));
         eyebrow.setTextSize(10f);
         eyebrow.setLetterSpacing(0.06f);
         eyebrow.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
@@ -1831,7 +1994,7 @@ public final class HerTokBadges {
             metaChips.setPadding(0, Math.round(8 * d), 0, 0);
             if (!style.vibe.isEmpty()) {
                 TextView vibeChip = new TextView(act);
-                vibeChip.setText("Вайб: " + style.vibe);
+                vibeChip.setText(HerLang.tr("Вайб: ", "Vibe: ") + style.vibe);
                 vibeChip.setTextSize(11.5f);
                 vibeChip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 vibeChip.setTextColor(theme.primaryAccent);
@@ -1846,7 +2009,7 @@ public final class HerTokBadges {
             }
             if (!"none".equals(style.frame)) {
                 TextView frChip = new TextView(act);
-                frChip.setText("Рамка: " + HerProfileDecor.shapeTitle(style.frame));
+                frChip.setText(HerLang.tr("Рамка: ", "Frame: ") + HerProfileDecor.shapeTitle(style.frame));
                 frChip.setTextSize(11.5f);
                 frChip.setTextColor(theme.textPrimary);
                 frChip.setPadding(Math.round(10 * d), Math.round(5 * d), Math.round(10 * d), Math.round(5 * d));
@@ -1861,7 +2024,7 @@ public final class HerTokBadges {
             String dateStr = rec.timestampSec > 0L
                     ? new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault()).format(new Date(rec.timestampSec * 1000L))
                     : "";
-            String originText = "Выдача: " + (rec.label.isEmpty() ? rec.sourceTag : rec.label);
+            String originText = HerLang.tr("Выдача: ", "Issued: ") + (rec.label.isEmpty() ? rec.localizedSourceTag() : rec.label);
             if (!dateStr.isEmpty()) originText += " · " + dateStr;
             TextView origTv = new TextView(act);
             origTv.setText(originText);
@@ -1925,7 +2088,7 @@ public final class HerTokBadges {
                 clp.leftMargin = Math.round(12 * d);
 
                 TextView tTv = new TextView(act);
-                tTv.setText(item.title + (isHighlighted ? " · выбран" : ""));
+                tTv.setText(item.title + (isHighlighted ? HerLang.tr(" · выбран", " · selected") : ""));
                 tTv.setTextSize(14.5f);
                 tTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 tTv.setTextColor(isHighlighted ? theme.primaryAccent : theme.textPrimary);
@@ -1945,7 +2108,8 @@ public final class HerTokBadges {
             }
         } else {
             TextView empty = new TextView(act);
-            empty.setText("Активных значков пока нет. Активируй промокод или открой каталог всех значков.");
+            empty.setText(HerLang.tr("Активных значков пока нет. Активируй промокод или открой каталог всех значков.",
+                    "No active badges yet. Redeem a promo code or open the full badge catalog."));
             empty.setTextSize(13.5f);
             empty.setTextColor(theme.textSecondary);
             empty.setPadding(Math.round(4 * d), Math.round(8 * d), Math.round(4 * d), Math.round(8 * d));
@@ -1962,12 +2126,12 @@ public final class HerTokBadges {
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
         clp.rightMargin = Math.round(6 * d);
         actions.addView(closeBtn, clp);
 
-        TextView catBtn = HerMaxSheet.makePillBtn(act, theme, "Все (24)", 0, v -> {
+        TextView catBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Все (24)", "All (24)"), 0, v -> {
             dlg.dismiss();
             showBadgeCatalogSheet(act);
         });
@@ -1975,7 +2139,7 @@ public final class HerTokBadges {
         catLp.rightMargin = Math.round(6 * d);
         actions.addView(catBtn, catLp);
 
-        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, "Ввести код", 1, v -> {
+        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Ввести код", "Redeem code"), 1, v -> {
             dlg.dismiss();
             showRedeemCodeDialog(act, null);
         });
@@ -1993,10 +2157,11 @@ public final class HerTokBadges {
         final Dialog dlg = HerMaxSheet.createDialog(act, true);
         LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
-        HerMaxSheet.addHeader(sheet, theme, "Владельцы значков HerTok",
-                getLastSyncSummary() + " · активных: " + activeHoldersCount());
+        HerMaxSheet.addHeader(sheet, theme, HerLang.tr("Владельцы значков HerTok", "HerTok Badge Holders"),
+                getLastSyncSummary() + HerLang.tr(" · активных: ", " · active: ") + activeHoldersCount());
 
-        final EditText searchEt = HerMaxSheet.makeMaterialInput(act, theme, "Поиск по @нику, UID или описанию...", "");
+        final EditText searchEt = HerMaxSheet.makeMaterialInput(act, theme,
+                HerLang.tr("Поиск по @нику, UID или описанию...", "Search by @handle, UID or label..."), "");
         searchEt.setSingleLine(true);
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2024,8 +2189,9 @@ public final class HerTokBadges {
             if (filtered.isEmpty()) {
                 TextView empty = new TextView(act);
                 empty.setText(raw.isEmpty()
-                        ? "Список пока пуст. Проверь сеть и нажми «Обновить из облака»."
-                        : "Никто не найден по запросу «" + q + "»");
+                        ? HerLang.tr("Список пока пуст. Проверь сеть и нажми «Обновить из облака».",
+                                "List is empty. Check connection and tap \"Sync from cloud\".")
+                        : (HerLang.tr("Никто не найден по запросу «", "No matches for \"") + q + HerLang.tr("»", "\"")));
                 empty.setTextSize(13.5f);
                 empty.setTextColor(theme.textSecondary);
                 empty.setPadding(Math.round(4 * d), Math.round(12 * d), Math.round(4 * d), Math.round(12 * d));
@@ -2061,7 +2227,7 @@ public final class HerTokBadges {
                 StringBuilder detail = new StringBuilder("UID: ").append(rec.uid);
                 if (!rec.label.isEmpty()) detail.append(" · ").append(rec.label);
                 if (st != null && !"none".equals(st.frame)) {
-                    detail.append(" · Рамка: ").append(HerProfileDecor.shapeTitle(st.frame));
+                    detail.append(HerLang.tr(" · Рамка: ", " · Frame: ")).append(HerProfileDecor.shapeTitle(st.frame));
                 }
                 TextView subTv = new TextView(act);
                 subTv.setText(detail.toString());
@@ -2101,21 +2267,22 @@ public final class HerTokBadges {
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f);
         clp.rightMargin = Math.round(8 * d);
         actions.addView(closeBtn, clp);
 
-        final TextView syncBtn = HerMaxSheet.makePillBtn(act, theme, "Обновить из облака", 1, null);
+        final TextView syncBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Обновить из облака", "Sync from cloud"), 1, null);
         syncBtn.setOnClickListener(v -> {
-            syncBtn.setText("Синхронизация...");
+            syncBtn.setText(HerLang.tr("Синхронизация...", "Syncing..."));
             syncBtn.setAlpha(0.7f);
             syncFromCloudAsync(true, (ok, msg, b) -> {
                 if (!dlg.isShowing() || act.isFinishing()) return;
                 syncBtn.setAlpha(1f);
-                syncBtn.setText("Обновить из облака");
+                syncBtn.setText(HerLang.tr("Обновить из облака", "Sync from cloud"));
                 rebuildList.run();
-                HerMaxSheet.showFloatingBanner(act, ok ? "Значки обновлены" : "Ошибка синка",
+                HerMaxSheet.showFloatingBanner(act,
+                        ok ? HerLang.tr("Значки обновлены", "Badges updated") : HerLang.tr("Ошибка синка", "Sync failed"),
                         msg, ok ? HerMaxShapes.GlyphDrawable.ICON_CHECK : HerMaxShapes.GlyphDrawable.ICON_INFO,
                         ok ? 100 : -1);
             });
@@ -2143,8 +2310,8 @@ public final class HerTokBadges {
         LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
 
         int myOwned = Long.bitCount(myMask & ((1L << BADGE_COUNT) - 1L));
-        HerMaxSheet.addHeader(sheet, theme, "Каталог 24 значков HerTok",
-                "У тебя открыто: " + myOwned + " из " + BADGE_COUNT + " векторных бейджей");
+        HerMaxSheet.addHeader(sheet, theme, HerLang.tr("Каталог 24 значков HerTok", "24 HerTok Badges Catalog"),
+                HerLang.trFmt("У тебя открыто: %d из %d векторных бейджей", "Unlocked: %d of %d vector badges", myOwned, BADGE_COUNT));
 
         final int[] filterTab = {0}; // 0=all, 1=owned
         LinearLayout tabsRow = new LinearLayout(act);
@@ -2162,7 +2329,10 @@ public final class HerTokBadges {
         final Runnable styleTabsAndBuild = () -> {
             float rad = theme.isMinimal() ? 8 * d : 999f;
             TextView[] tabs = {tabAll, tabOwned};
-            String[] lbls = {"Все значки (" + BADGE_COUNT + ")", "Мои (" + myOwned + ")"};
+            String[] lbls = {
+                    HerLang.tr("Все значки (", "All badges (") + BADGE_COUNT + ")",
+                    HerLang.tr("Мои (", "Mine (") + myOwned + ")"
+            };
             for (int ti = 0; ti < 2; ti++) {
                 boolean active = filterTab[0] == ti;
                 tabs[ti].setText(lbls[ti]);
@@ -2185,7 +2355,8 @@ public final class HerTokBadges {
             }
             if (shown.isEmpty()) {
                 TextView empty = new TextView(act);
-                empty.setText("На этом аккаунте пока нет активированных значков. Активируй промокод в HerTok!");
+                empty.setText(HerLang.tr("На этом аккаунте пока нет активированных значков. Активируй промокод в HerTok!",
+                        "This account has no unlocked badges yet. Redeem a promo code in HerTok!"));
                 empty.setTextSize(13.5f);
                 empty.setTextColor(theme.textSecondary);
                 empty.setPadding(Math.round(4 * d), Math.round(14 * d), Math.round(4 * d), Math.round(14 * d));
@@ -2241,7 +2412,7 @@ public final class HerTokBadges {
                 row.addView(col, clp);
 
                 TextView stPill = new TextView(act);
-                stPill.setText(owned ? "Открыт" : "Код");
+                stPill.setText(owned ? HerLang.tr("Открыт", "Owned") : HerLang.tr("Код", "Code"));
                 stPill.setTextSize(11f);
                 stPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
                 stPill.setTextColor(owned ? (theme.isIosGlass() ? 0xFF34C759 : 0xFF16A34A) : theme.textSecondary);
@@ -2288,12 +2459,12 @@ public final class HerTokBadges {
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f);
         clp.rightMargin = Math.round(8 * d);
         actions.addView(closeBtn, clp);
 
-        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, "Активировать код", 1, v -> {
+        TextView codeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Активировать код", "Redeem code"), 1, v -> {
             dlg.dismiss();
             showRedeemCodeDialog(act, null);
         });
@@ -2387,11 +2558,12 @@ public final class HerTokBadges {
         final float d = act.getResources().getDisplayMetrics().density;
         final Dialog dlg = HerMaxSheet.createDialog(act, true);
         LinearLayout sheet = HerMaxSheet.makeSheetSurface(act, theme, true);
-        HerMaxSheet.addHeader(sheet, theme, "Активация кода или ссылки",
-                "Вставь код или диплинк (например, значок Саппортера или создателя)");
+        HerMaxSheet.addHeader(sheet, theme, HerLang.tr("Активация кода или ссылки", "Redeem Code or Link"),
+                HerLang.tr("Вставь код или диплинк (например, значок Саппортера или создателя)",
+                        "Paste a promo code or deep link (e.g. Supporter or Owner badge)"));
 
         final EditText inputEt = HerMaxSheet.makeMaterialInput(
-                act, theme, "Код (напр. ABCD_123FHG456) или ссылка", prefill);
+                act, theme, HerLang.tr("Код (напр. ABCD_123FHG456) или ссылка", "Code (e.g. ABCD_123FHG456) or link"), prefill);
         inputEt.setSingleLine(true);
         LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2409,7 +2581,7 @@ public final class HerTokBadges {
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        TextView pasteBtn = HerMaxSheet.makePillBtn(act, theme, "Вставить", 2, v -> {
+        TextView pasteBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Вставить", "Paste"), 2, v -> {
             try {
                 ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
@@ -2428,15 +2600,15 @@ public final class HerTokBadges {
         actions.addView(pasteBtn, pLp);
 
         final boolean[] busy = {false};
-        final TextView applyBtn = HerMaxSheet.makePillBtn(act, theme, "Активировать", 1, null);
+        final TextView applyBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Активировать", "Redeem"), 1, null);
         applyBtn.setOnClickListener(v -> {
             if (busy[0]) return;
             String raw = inputEt.getText() != null ? inputEt.getText().toString() : "";
             busy[0] = true;
-            applyBtn.setText("Проверяем...");
+            applyBtn.setText(HerLang.tr("Проверяем...", "Verifying..."));
             applyBtn.setAlpha(0.7f);
             feedbackTv.setVisibility(View.VISIBLE);
-            feedbackTv.setText("Проверка подписи ECDSA и облачного слота...");
+            feedbackTv.setText(HerLang.tr("Проверка подписи ECDSA и облачного слота...", "Checking ECDSA signature & cloud slot..."));
             feedbackTv.setTextColor(theme.textSecondary);
             feedbackTv.setBackground(HerMaxShapes.squircleCard(
                     theme.surfaceElevated, theme.strokeSubtle, theme.isMinimal() ? 8 * d : 14 * d));
@@ -2445,10 +2617,10 @@ public final class HerTokBadges {
                 if (!dlg.isShowing() || act.isFinishing()) return;
                 busy[0] = false;
                 applyBtn.setAlpha(1f);
-                applyBtn.setText("Активировать");
+                applyBtn.setText(HerLang.tr("Активировать", "Redeem"));
                 if (ok) {
                     dlg.dismiss();
-                    HerMaxSheet.showFloatingBanner(act, "Значок активирован", msg,
+                    HerMaxSheet.showFloatingBanner(act, HerLang.tr("Значок активирован", "Badge redeemed"), msg,
                             HerMaxShapes.GlyphDrawable.ICON_BADGE, 100);
                     if (onRedeemed != null) onRedeemed.run();
                 } else {
@@ -2464,7 +2636,7 @@ public final class HerTokBadges {
         actions.addView(applyBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f));
         sheet.addView(actions);
 
-        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, "Закрыть", 2, v -> dlg.dismiss());
+        TextView closeBtn = HerMaxSheet.makePillBtn(act, theme, HerLang.tr("Закрыть", "Close"), 2, v -> dlg.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Math.round(8 * d);
@@ -2477,14 +2649,16 @@ public final class HerTokBadges {
     public static void redeemCodeOrLinkAsync(String rawInput, PushCallback callback) {
         String code = extractRedeemCode(rawInput);
         if (code.length() < 6 || !code.matches("[A-Z0-9_-]{6,48}")) {
-            MAIN.post(() -> callback.onResult(false, "Неверный формат кода", ""));
+            MAIN.post(() -> callback.onResult(false, HerLang.tr("Неверный формат кода", "Invalid code format"), ""));
             return;
         }
         AccountSnapshot me = resolveCurrentAccount();
         String myUid = me.uid != null ? me.uid.trim() : "";
         String myHandle = me.handle != null ? me.handle.trim() : "";
         if (myUid.isEmpty() || "0".equals(myUid)) {
-            MAIN.post(() -> callback.onResult(false, "Открой свой профиль в TikTok один раз чтобы определился UID", ""));
+            MAIN.post(() -> callback.onResult(false,
+                    HerLang.tr("Открой свой профиль в TikTok один раз чтобы определился UID",
+                            "Open your TikTok profile once to detect your UID"), ""));
             return;
         }
 
@@ -2493,7 +2667,8 @@ public final class HerTokBadges {
                 String base = getRtdbBase();
                 String rawCode = httpGetText(base + "/codes/" + URLEncoder.encode(code, "UTF-8") + ".json");
                 if (rawCode == null || rawCode.trim().isEmpty() || "null".equals(rawCode.trim())) {
-                    MAIN.post(() -> callback.onResult(false, "Код не найден или уже удалён", myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.tr("Код не найден или уже удалён", "Code not found or expired"), myUid));
                     return;
                 }
                 JSONObject codeObj = new JSONObject(rawCode);
@@ -2505,7 +2680,8 @@ public final class HerTokBadges {
                 String cl = codeObj.optString("cl", "");
                 String sig = codeObj.optString("sig", "");
                 if (!verifyVoucherSignature(cid, mask, maxUses, ts, lb, cl, sig)) {
-                    MAIN.post(() -> callback.onResult(false, "Подпись кода недействительна", myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.tr("Подпись кода недействительна", "Invalid code signature"), myUid));
                     return;
                 }
 
@@ -2520,7 +2696,8 @@ public final class HerTokBadges {
                             if (slot != null) {
                                 taken[i] = true;
                                 if (myUid.equals(slot.optString("u", ""))) {
-                                    MAIN.post(() -> callback.onResult(false, "Ты уже активировал этот код!", myUid));
+                                    MAIN.post(() -> callback.onResult(false,
+                                            HerLang.tr("Ты уже активировал этот код!", "You have already redeemed this code!"), myUid));
                                     return;
                                 }
                             }
@@ -2532,7 +2709,8 @@ public final class HerTokBadges {
                             if (slot != null) {
                                 taken[i] = true;
                                 if (myUid.equals(slot.optString("u", ""))) {
-                                    MAIN.post(() -> callback.onResult(false, "Ты уже активировал этот код!", myUid));
+                                    MAIN.post(() -> callback.onResult(false,
+                                            HerLang.tr("Ты уже активировал этот код!", "You have already redeemed this code!"), myUid));
                                     return;
                                 }
                             }
@@ -2548,7 +2726,8 @@ public final class HerTokBadges {
                     }
                 }
                 if (freeSlot < 0) {
-                    MAIN.post(() -> callback.onResult(false, "Лимит активаций исчерпан (" + maxUses + "/" + maxUses + ")", myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.trFmt("Лимит активаций исчерпан (%d/%d)", "Redemption limit reached (%d/%d)", maxUses, maxUses), myUid));
                     return;
                 }
 
@@ -2560,7 +2739,8 @@ public final class HerTokBadges {
                     slotSecret = ((JSONArray) secretsRaw).optString(freeSlot, "");
                 }
                 if (slotSecret.isEmpty()) {
-                    MAIN.post(() -> callback.onResult(false, "Секрет слота повреждён", myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.tr("Секрет слота повреждён", "Slot secret corrupted"), myUid));
                     return;
                 }
 
@@ -2568,7 +2748,8 @@ public final class HerTokBadges {
                 String proofUrl = base + "/vproofs/" + encCid + "/" + freeSlot + ".json";
                 int pCode = httpPutJson(proofUrl, JSONObject.quote(slotSecret));
                 if (pCode < 200 || pCode >= 300) {
-                    MAIN.post(() -> callback.onResult(false, "Слот уже заняли — попробуй ещё раз (HTTP " + pCode + ")", myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.trFmt("Слот уже заняли — попробуй ещё раз (HTTP %d)", "Slot was just taken — please retry (HTTP %d)", pCode), myUid));
                     return;
                 }
 
@@ -2581,17 +2762,21 @@ public final class HerTokBadges {
                 if (cCode >= 200 && cCode < 300) {
                     GrantRecord prev = LIVE_GRANTS.get(myUid);
                     long mergedMask = prev != null ? (prev.mask | mask) : mask;
-                    LIVE_GRANTS.put(myUid, new GrantRecord(myUid, myHandle, mergedMask, System.currentTimeMillis() / 1000L, lb, cl, sig, "Активирован по коду/ссылке"));
+                    LIVE_GRANTS.put(myUid, new GrantRecord(myUid, myHandle, mergedMask, System.currentTimeMillis() / 1000L, lb, cl, sig,
+                            HerLang.tr("Активирован по коду/ссылке", "Redeemed via code/link"), 3));
                     MAIN.post(() -> {
                         refreshTrackedViews();
                         syncFromCloudAsync(true, null);
-                        callback.onResult(true, "Активировано! Получены значки: " + formatMaskRussian(mask), myUid);
+                        callback.onResult(true,
+                                HerLang.tr("Активировано! Получены значки: ", "Redeemed! Unlocked badges: ") + formatMaskRussian(mask), myUid);
                     });
                 } else {
-                    MAIN.post(() -> callback.onResult(false, "Не удалось завершить активацию HTTP " + cCode, myUid));
+                    MAIN.post(() -> callback.onResult(false,
+                            HerLang.tr("Не удалось завершить активацию HTTP ", "Failed to finalize redemption HTTP ") + cCode, myUid));
                 }
             } catch (Throwable t) {
-                MAIN.post(() -> callback.onResult(false, "Ошибка активации: " + t.getMessage(), myUid));
+                MAIN.post(() -> callback.onResult(false,
+                        HerLang.tr("Ошибка активации: ", "Redemption error: ") + t.getMessage(), myUid));
             }
         });
     }

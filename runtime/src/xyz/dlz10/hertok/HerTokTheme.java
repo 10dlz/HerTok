@@ -63,8 +63,19 @@ public final class HerTokTheme {
         "ocean", "coral", "mint", "amber", "crimson", "teal", "indigo", "mono"
     };
     public static final String[] PRESET_NAMES = {
-        "System You", "Pixel Blue", "Шалфей", "Сакура", "Фиолет", "Лаванда",
-        "Океан", "Коралл", "Мята", "Янтарь", "Рубин", "Бирюза", "Индиго", "Моно"
+        "System You", "Pixel Blue",
+        HerLang.tr("Шалфей", "Sage"),
+        HerLang.tr("Сакура", "Blossom"),
+        HerLang.tr("Фиолет", "Violet"),
+        HerLang.tr("Лаванда", "Lavender"),
+        HerLang.tr("Океан", "Ocean"),
+        HerLang.tr("Коралл", "Coral"),
+        HerLang.tr("Мята", "Mint"),
+        HerLang.tr("Янтарь", "Amber"),
+        HerLang.tr("Рубин", "Crimson"),
+        HerLang.tr("Бирюза", "Teal"),
+        HerLang.tr("Индиго", "Indigo"),
+        HerLang.tr("Моно", "Mono")
     };
     public static final int[] PRESET_SWATCHES = {
         0xFF6750A4, 0xFF4C8DF6, 0xFF57A773, 0xFFE06D94, 0xFF9B7BFF, 0xFFB69DF8,
@@ -234,7 +245,7 @@ public final class HerTokTheme {
 
         String cacheKey = preset + "|" + mode + "|" + dark + "|" + customAccent + "|" + customSurf
                 + "|" + customTxt + "|" + seekClr + "|" + contrast + "|" + totalGlass + "|" + glassAlpha
-                + "|" + sysSeed + "|" + uiStyle + "|" + packId;
+                + "|" + sysSeed + "|" + uiStyle + "|" + packId + "|" + HerLang.isEn();
         HerTokTheme cached = sCachedTheme;
         if (cached != null && cacheKey.equals(sCacheKey)) {
             return cached;
@@ -244,21 +255,21 @@ public final class HerTokTheme {
         boolean iosDefaultSeed = "ios_glass".equals(uiStyle) && customAccent == 0
                 && ("system".equals(preset) || "pixel".equals(preset) || preset.isEmpty());
         if (customAccent != 0 && "custom".equals(preset)) {
-            base = fromAccentSeed("custom", "Свой цвет", customAccent, dark);
+            base = fromAccentSeed("custom", HerLang.tr("Свой цвет", "Custom"), customAccent, dark);
         } else if (iosDefaultSeed) {
             base = fromAccentSeed("pixel", "iOS Blue", dark ? 0xFF0A84FF : 0xFF007AFF, dark);
         } else if ("system".equals(preset)) {
             base = fromSystemMonet(ctx, sysSeed, dark);
         } else if ("coral".equals(preset)) {
-            base = fromAccentSeed("coral", "Коралл", 0xFFFF6F61, dark);
+            base = fromAccentSeed("coral", HerLang.tr("Коралл", "Coral"), 0xFFFF6F61, dark);
         } else if ("mint".equals(preset)) {
-            base = fromAccentSeed("mint", "Мята", 0xFF2EC4B6, dark);
+            base = fromAccentSeed("mint", HerLang.tr("Мята", "Mint"), 0xFF2EC4B6, dark);
         } else if ("crimson".equals(preset)) {
-            base = fromAccentSeed("crimson", "Рубин", 0xFFE63946, dark);
+            base = fromAccentSeed("crimson", HerLang.tr("Рубин", "Crimson"), 0xFFE63946, dark);
         } else if ("teal".equals(preset)) {
-            base = fromAccentSeed("teal", "Бирюза", 0xFF009688, dark);
+            base = fromAccentSeed("teal", HerLang.tr("Бирюза", "Teal"), 0xFF009688, dark);
         } else if ("indigo".equals(preset)) {
-            base = fromAccentSeed("indigo", "Индиго", 0xFF5C6BC0, dark);
+            base = fromAccentSeed("indigo", HerLang.tr("Индиго", "Indigo"), 0xFF5C6BC0, dark);
         } else if ("herstore".equals(preset)) {
             base = fromAccentSeed("pixel", "Pixel Blue", 0xFF4C8DF6, dark);
         } else if ("blossom".equals(preset) || "rose".equals(preset)) {
@@ -295,6 +306,8 @@ public final class HerTokTheme {
             bg = 0xFF000000;
             card = 0xFF101114;
             elev = 0xFF1B1D22;
+        } else if (dark && "material_you".equals(uiStyle)) {
+            bg = 0xFF000000;
         }
 
         int txtPri = base.textPrimary;
@@ -311,27 +324,19 @@ public final class HerTokTheme {
         if ("ios_glass".equals(uiStyle)) {
             if (customSurf == 0) {
                 bg = dark ? 0xFF000000 : 0xFFF2F2F7;
-                int baseCard = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
-                int baseElev = dark ? 0xFF2C2C2E : 0xFFE9E9EE;
-                if (totalGlass) {
-                    int cAlpha = Math.min(242, Math.max(120, Math.round(glassAlpha * 2.55f) + 46));
-                    card = (baseCard & 0x00FFFFFF) | (cAlpha << 24);
-                    elev = (baseElev & 0x00FFFFFF) | (Math.min(246, cAlpha + 12) << 24);
-                } else {
-                    card = baseCard;
-                    elev = baseElev;
-                }
+                card = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
+                elev = dark ? 0xFF2C2C2E : 0xFFE9E9EE;
             }
-            stroke = dark ? 0x20FFFFFF : 0x10000000;
-            divider = dark ? 0x3D545458 : 0x293C3C43;
+            stroke = dark ? 0x26FFFFFF : 0x12000000;
+            divider = dark ? 0x3D545458 : 0x263C3C43;
             int[] appleTiles = {
                 0xFFAF52DE, // Purple (Badges/Profile)
-                0xFF007AFF, // System Blue (Palette/System)
-                0xFF5856D6, // Indigo (Dock/Editor)
+                0xFF0A84FF, // System Blue (Palette/System)
+                0xFF5E5CE6, // Indigo (Dock/Editor)
                 0xFF32ADE6, // Cyan (Feed/Globe)
-                0xFFFF2D55, // Pink (Player/Sound)
-                0xFFFF9500, // Orange (Streaks/Cats)
-                0xFF34C759, // System Green (Privacy/Shield)
+                0xFFFF375F, // Pink (Player/Sound)
+                0xFFFF9F0A, // Orange (Streaks/Cats)
+                0xFF30D158, // System Green (Privacy/Shield)
                 0xFF30B0C7  // Teal (Extras)
             };
             for (int i = 0; i < catBg.length; i++) {
@@ -364,12 +369,6 @@ public final class HerTokTheme {
                 elev = blend(elev, dark ? 0xFFFFFFFF : 0xFF000000, 0.08f);
                 stroke = (base.primaryAccent & 0x00FFFFFF) | (dark ? 0x44000000 : 0x38000000);
             }
-        }
-
-        if (totalGlass && !"ios_glass".equals(uiStyle)) {
-            int alphaByte = Math.round(glassAlpha * 2.55f);
-            card = (card & 0x00FFFFFF) | (Math.min(238, Math.max(96, alphaByte + 42)) << 24);
-            elev = (elev & 0x00FFFFFF) | (Math.min(242, Math.max(115, alphaByte + 58)) << 24);
         }
 
         HerTokTheme built = new HerTokTheme(
@@ -787,7 +786,7 @@ public final class HerTokTheme {
         }
         int onAcc = luminance(acc) > 0.54f ? 0xFF141612 : 0xFFFFFFFF;
         return new HerTokTheme(
-                "system", "Material You (Обои)",
+                "system", HerLang.tr("Material You (Обои)", "Material You (Wallpaper)"),
                 bg, card, elev,
                 cont, acc, onAcc, base.secondarySoft,
                 base.textPrimary, base.textSecondary,

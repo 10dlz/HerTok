@@ -751,7 +751,7 @@ public final class HerTokFeedUI {
                 if (!meta.handle.isEmpty()) msg.append(" (@").append(meta.handle).append(")");
             }
             if (!meta.regionIso.isEmpty()) {
-                msg.append("\nРегион: ").append(HerTokConfig.flagEmoji(meta.regionIso)).append(" \u00b7 ")
+                msg.append(HerLang.tr("\nРегион: ", "\nRegion: ")).append(HerTokConfig.flagEmoji(meta.regionIso)).append(" \u00b7 ")
                         .append(HerTokConfig.localizedCountryName(meta.regionIso, meta.regionIso));
             }
             if (!meta.aid.isEmpty()) msg.append("\nID: ").append(meta.aid);
@@ -759,11 +759,11 @@ public final class HerTokFeedUI {
                 HerMaxSheet.showMessageDialog(
                         act,
                         HerTokTheme.resolve(act),
-                        "Дата публикации",
+                        HerLang.tr("Дата публикации", "Published date"),
                         msg.toString(),
-                        "Меню ролика",
+                        HerLang.tr("Меню ролика", "Video menu"),
                         () -> HerFeedGestures.showVideoActionSheet(act),
-                        "Закрыть",
+                        HerLang.tr("Закрыть", "Close"),
                         null);
             }
         } catch (Throwable ignored) {
@@ -914,20 +914,162 @@ public final class HerTokFeedUI {
 
     // ---- Feed Right Rail Visibility ----
 
-    public static void bindRailView(Object target, int slotKind) {
-        View view = target instanceof View ? (View) target : (callZero(target, "jc") instanceof View ? (View) callZero(target, "jc") : null);
-        if (view == null) return;
-        boolean firstAttach = view.getTag(TAG_RAIL_SLOT) == null;
-        view.setTag(TAG_RAIL_SLOT, slotKind);
-        if (firstAttach) {
-            view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-                Object tag = v.getTag(TAG_RAIL_SLOT);
-                if (tag instanceof Integer && shouldHideSlot((Integer) tag) && v.getVisibility() != View.GONE) {
-                    v.setVisibility(View.GONE);
+    private static final WeakHashMap<View, Boolean> RAIL_VIEWS = new WeakHashMap<>();
+
+    private static final int TAG_RAIL_GLASS_POSTED = 0x4854524D;
+
+    public static void refreshRailOrbGlass() {
+        synchronized (RAIL_VIEWS) {
+            for (View v : RAIL_VIEWS.keySet()) {
+                if (v != null && v.isAttachedToWindow()) {
+                    applyRailGlassForView(v);
                 }
-            });
+            }
         }
-        if (shouldHideSlot(slotKind)) view.setVisibility(View.GONE);
+    }
+
+    public static void bindRailView(Object target, int slotKind) {
+        try {
+            View view = target instanceof View ? (View) target : (callZero(target, "jc") instanceof View ? (View) callZero(target, "jc") : null);
+            if (view == null) return;
+            synchronized (RAIL_VIEWS) {
+                RAIL_VIEWS.put(view, Boolean.TRUE);
+            }
+            boolean firstAttach = view.getTag(TAG_RAIL_SLOT) == null;
+            view.setTag(TAG_RAIL_SLOT, slotKind);
+            if (firstAttach) {
+                view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+                    try {
+                        Object tag = v.getTag(TAG_RAIL_SLOT);
+                        if (tag instanceof Integer && shouldHideSlot((Integer) tag)) {
+                            if (v.getVisibility() != View.GONE) v.setVisibility(View.GONE);
+                            return;
+                        }
+                        scheduleRailGlassPost(v);
+                    } catch (Throwable err) {
+                        HerLog.w("HerTokFeedUI", "rail layout listener failed", err);
+                    }
+                });
+            }
+            if (shouldHideSlot(slotKind)) {
+                view.setVisibility(View.GONE);
+            } else {
+                scheduleRailGlassPost(view);
+            }
+        } catch (Throwable t) {
+            HerLog.w("HerTokFeedUI", "bindRailView failed", t);
+        }
+    }
+
+    private static void scheduleRailGlassPost(View v) {
+        if (v == null || v.getTag(TAG_RAIL_GLASS_POSTED) != null) return;
+        v.setTag(TAG_RAIL_GLASS_POSTED, Boolean.TRUE);
+        v.post(() -> {
+            v.setTag(TAG_RAIL_GLASS_POSTED, null);
+            try {
+                if (!v.isAttachedToWindow() || v.getVisibility() != View.VISIBLE) return;
+                if (v.getWidth() < 12 || v.getHeight() < 12) return;
+                applyRailGlassForView(v);
+            } catch (Throwable t) {
+                HerLog.w("HerTokFeedUI", "post applyRailGlassForView failed", t);
+            }
+        });
+    }
+
+    private static void applyRailGlassForView(View railRoot) {
+        if (railRoot == null) return;
+        Context ctx = railRoot.getContext();
+        float d = ctx != null ? ctx.getResources().getDisplayMetrics().density : 3f;
+        boolean wantGlass = HerTokConfig.isLiquidGlassActive()
+                && HerTokConfig.isGlassTabHomeEnabled()
+                && HerTokConfig.isGlassFeedOrbsEnabled()
+                && !HerGlassEngine.isInLiveRoom();
+        android.widget.ImageView icon = findRailIconLeaf(railRoot, d);
+        if (icon == null) return;
+        View orbHost = resolveOrbHostForIcon(railRoot, icon, d);
+        Object tag = railRoot.getTag(TAG_RAIL_SLOT);
+        int slotKind = (tag instanceof Integer) ? (Integer) tag : 0;
+        if (slotKind >= SLOT_DIGG && slotKind <= SLOT_SHARE) {
+            if (orbHost != null && orbHost != icon) {
+                HerGlassEngine.applyLightOrbGlass(orbHost, icon, false);
+            }
+            HerGlassEngine.applyRailIconGlass(railRoot, icon, slotKind, wantGlass);
+        } else {
+            HerGlassEngine.applyLightOrbGlass(orbHost, icon, wantGlass);
+            if (orbHost != icon) {
+                HerGlassEngine.applyLightOrbGlass(icon, icon, false);
+            }
+        }
+    }
+
+    private static View resolveOrbHostForIcon(View railRoot, android.widget.ImageView icon, float d) {
+        if (icon == null) return null;
+        int iw = icon.getWidth();
+        int ih = icon.getHeight();
+        if (iw >= Math.round(40 * d) && ih >= Math.round(40 * d)) {
+            return icon;
+        }
+        android.view.ViewParent p = icon.getParent();
+        if (p instanceof ViewGroup && p != railRoot) {
+            ViewGroup parent = (ViewGroup) p;
+            if (parent.getVisibility() == View.VISIBLE
+                    && parent.getWidth() >= Math.round(32 * d) && parent.getWidth() <= Math.round(64 * d)
+                    && parent.getHeight() >= Math.round(32 * d) && parent.getHeight() <= Math.round(64 * d)
+                    && !containsVisibleTextView(parent, 0)) {
+                return parent;
+            }
+        }
+        return icon;
+    }
+
+    private static boolean containsVisibleTextView(View v, int depth) {
+        if (v == null || depth > 3 || v.getVisibility() != View.VISIBLE) return false;
+        if (v instanceof TextView) return true;
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (containsVisibleTextView(vg.getChildAt(i), depth + 1)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static android.widget.ImageView findRailIconLeaf(View root, float d) {
+        android.widget.ImageView[] best = new android.widget.ImageView[1];
+        int[] bestScore = new int[]{0};
+        scanRailIconLeaf(root, d, 0, best, bestScore);
+        return best[0];
+    }
+
+    private static void scanRailIconLeaf(
+            View v, float d, int depth, android.widget.ImageView[] best, int[] bestScore) {
+        if (v == null || depth > 6 || v.getVisibility() != View.VISIBLE) return;
+        if (v instanceof android.widget.ImageView) {
+            android.widget.ImageView iv = (android.widget.ImageView) v;
+            int w = iv.getWidth();
+            int h = iv.getHeight();
+            int minPx = Math.round(20 * d);
+            int maxPx = Math.round(60 * d);
+            if (w >= minPx && w <= maxPx && h >= minPx && h <= maxPx && iv.getDrawable() != null) {
+                int cw = Math.max(1, w - iv.getPaddingLeft() - iv.getPaddingRight());
+                int ch = Math.max(1, h - iv.getPaddingTop() - iv.getPaddingBottom());
+                int area = cw * ch;
+                String cls = iv.getClass().getName().toLowerCase(Locale.ROOT);
+                int bonus = cls.contains("tuxicon") ? 10000 : 0;
+                int score = area + bonus;
+                if (score > bestScore[0]) {
+                    bestScore[0] = score;
+                    best[0] = iv;
+                }
+            }
+            return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                scanRailIconLeaf(vg.getChildAt(i), d, depth + 1, best, bestScore);
+            }
+        }
     }
 
     private static boolean shouldHideSlot(int slot) {
@@ -970,7 +1112,8 @@ public final class HerTokFeedUI {
             view.setOutlineProvider(ROUNDED_CARD_PROVIDER);
             view.setClipToOutline(true);
             view.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> v.invalidateOutline());
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokFeedUI", "applyCardCorners failed", t);
         }
     }
 

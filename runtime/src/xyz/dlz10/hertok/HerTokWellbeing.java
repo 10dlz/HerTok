@@ -187,15 +187,17 @@ public final class HerTokWellbeing {
                 HerMaxSheet.showMessageDialog(
                         act,
                         theme,
-                        "Цифровое благополучие",
-                        "Непрерывный просмотр уже " + mins + " мин (за сегодня: " + getTodayMinutes(act) + " мин · "
-                                + getTodayVideos(act) + " видео).\n\nСделать короткий перерыв?",
-                        "Сбросить таймер", () -> {
+                        HerLang.tr("Цифровое благополучие", "Digital Wellbeing"),
+                        HerLang.trFmt(
+                                "Непрерывный просмотр уже %d мин (за сегодня: %d мин · %d видео).\n\nСделать короткий перерыв?",
+                                "Continuous watching for %d min (today: %d min · %d videos).\n\nTake a short break?",
+                                mins, getTodayMinutes(act), getTodayVideos(act)),
+                        HerLang.tr("Сбросить таймер", "Reset timer"), () -> {
                             sSessionWatchMs = 0L;
                             sSnoozeUntilMs = 0L;
                             sBreakDialogShowing = false;
                         },
-                        "Ещё 10 мин", () -> {
+                        HerLang.tr("Ещё 10 мин", "Snooze 10 min"), () -> {
                             sSnoozeUntilMs = SystemClock.uptimeMillis() + 10 * 60_000L;
                             sBreakDialogShowing = false;
                         });
@@ -259,7 +261,7 @@ public final class HerTokWellbeing {
             addVids = tk.equals(sPendingKey) ? sPendingVideos : 0;
         }
         SimpleDateFormat fmtKey = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-        SimpleDateFormat fmtLbl = new SimpleDateFormat("EE", new Locale("ru"));
+        SimpleDateFormat fmtLbl = new SimpleDateFormat("EE", HerLang.isEn() ? Locale.US : new Locale("ru"));
         Calendar cal = Calendar.getInstance();
         cal.add(Calendar.DAY_OF_YEAR, -6);
         for (int i = 0; i < 7; i++) {
@@ -280,9 +282,11 @@ public final class HerTokWellbeing {
     }
 
     public static String formatMinutesLabel(int mins) {
-        if (mins < 60) return mins + " мин";
+        if (mins < 60) return mins + HerLang.tr(" мин", " min");
         int h = mins / 60;
         int m = mins % 60;
-        return m == 0 ? (h + " ч") : (h + " ч " + m + " мин");
+        return m == 0
+                ? (h + HerLang.tr(" ч", " h"))
+                : (h + HerLang.tr(" ч ", " h ") + m + HerLang.tr(" мин", " min"));
     }
 }

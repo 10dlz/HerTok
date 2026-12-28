@@ -80,8 +80,11 @@ MODEL_TARGET_CLASSES = {
     "LX/0GLH;": "ghost_read",
     "LX/0ome;": "ghost_read",
     "LX/0owE;": "ghost_recall",
+    "LX/0ouo;": "ghost_ext_recall",
+    "LX/0GIl;": "ghost_recall_db",
     "Lcom/ss/android/ugc/profile/platform/base/viewmodel/ProfilePlatformViewModel;": "ghost_profile",
     "Lcom/ss/android/ugc/aweme/feed/api/AwemeStatsApi;": "ghost_story",
+    "LX/0Exa;": "im_msg_dao",
     "Lcom/bytedance/tux/icon/TuxIconView;": "tux_icon_accent",
     "Lcom/bytedance/lobby/google/GoogleAuth;": "google_auth",
     "Lcom/bytedance/tux/input/TuxTextView;": "tux_text_view",
@@ -117,7 +120,16 @@ MODEL_TARGET_CLASSES = {
     "Lcom/ss/android/ugc/aweme/im/contacts/api/model/IMUserBizInfo;": "im_user_biz_info",
     "LX/0IA4;": "im_conv_feature_proto",
     "LX/090B;": "profile_post_api",
+    "LX/091S;": "profile_cache_consumer",
     "LX/0PNY;": "profile_aweme_model",
+    "Lcom/ss/android/ugc/profile/platform/business/header/business/bio/container/ProfileHeaderBioBaseComponent;": "profile_bio",
+    "Lcom/ss/android/ugc/aweme/homepage/ui/view/tab/top/MainTabStrip;": "top_tab_strip",
+    "LX/0je4;": "profile_sort_popup",
+    "LX/07SV;": "loading_dual_ball",
+    "Lcom/ss/android/ugc/tools/view/widget/DoubleColorBallAnimationView;": "loading_dual_ball",
+    "Lcom/bytedance/tux/status/loading/TuxSpinner;": "loading_tux_spinner",
+    "Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/IMSkeletonLayoutReusedUISlotAssem;": "im_chat_bubble",
+    "Lcom/ss/android/ugc/aweme/im/sdk/chat/messagelist/skeleton/cell/SkeletonLayoutReusedUISlotAssem;": "im_chat_bubble",
 }
 
 TARGET_FIELDS = {
@@ -416,6 +428,12 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         "double_tap_seek": 0,
         "unlock_calls_groups": 0,
         "profile_feed_guard": 0,
+        "profile_bio": 0,
+        "top_tab_strip": 0,
+        "profile_sort_popup": 0,
+        "im_msg_dao": 0,
+        "loading_view": 0,
+        "im_chat_bubble": 0,
     }
 
     # 1. Defining model & A/B flag classes
@@ -466,7 +484,7 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
             patched, n = patch_post_date_smali(raw)
             counts["desc_dates"] += n
         elif role == "rail_digg":
-            patched, n = patch_rail_assem_smali(raw, "bindRailDigg")
+            patched, n = patch_rail_digg_smali(raw)
             counts["feed_rail"] += n
         elif role == "rail_comment":
             patched, n = patch_rail_assem_smali(raw, "bindRailComment")
@@ -513,12 +531,21 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "ghost_recall":
             patched, n = patch_ghost_recall_smali(raw)
             counts["ghost_privacy"] += n
+        elif role == "ghost_ext_recall":
+            patched, n = patch_ghost_ext_recall_smali(raw)
+            counts["ghost_privacy"] += n
+        elif role == "ghost_recall_db":
+            patched, n = patch_ghost_recall_db_smali(raw)
+            counts["ghost_privacy"] += n
         elif role == "ghost_profile":
             patched, n = patch_ghost_profile_smali(raw)
             counts["ghost_privacy"] += n
         elif role == "ghost_story":
             patched, n = patch_ghost_story_smali(raw)
             counts["ghost_privacy"] += n
+        elif role == "im_msg_dao":
+            patched, n = patch_im_msg_dao_smali(raw)
+            counts["im_msg_dao"] += n
         elif role == "tux_icon_accent":
             patched, n = patch_tux_icon_accent_smali(raw)
             counts["accent"] += n
@@ -588,9 +615,27 @@ def patch_smali_directory(smali_dir: Path, targets: dict[str, object]) -> dict[s
         elif role == "profile_post_api":
             patched, n = patch_profile_post_api_smali(raw)
             counts["profile_feed_guard"] += n
+        elif role == "profile_cache_consumer":
+            patched, n = patch_profile_cache_consumer_smali(raw)
+            counts["profile_feed_guard"] += n
         elif role == "profile_aweme_model":
             patched, n = patch_profile_aweme_model_smali(raw)
             counts["profile_feed_guard"] += n
+        elif role == "profile_bio":
+            patched, n = patch_profile_bio_smali(raw)
+            counts["profile_bio"] += n
+        elif role == "top_tab_strip":
+            patched, n = patch_top_tab_strip_smali(raw)
+            counts["top_tab_strip"] += n
+        elif role == "profile_sort_popup":
+            patched, n = patch_profile_sort_popup_smali(raw)
+            counts["profile_sort_popup"] += n
+        elif role in ("loading_dual_ball", "loading_tux_spinner"):
+            patched, n = patch_loading_view_smali(raw)
+            counts["loading_view"] += n
+        elif role == "im_chat_bubble":
+            patched, n = patch_im_chat_bubble_smali(raw)
+            counts["im_chat_bubble"] += n
 
         if patched != raw:
             sp.write_text(patched, encoding="utf-8")
@@ -876,7 +921,24 @@ def patch_feed_item_list_smali(text: str) -> tuple[str, int]:
                 out_lines.append(lines[i])
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
-    return "\n".join(out_lines) + trailing, total
+    out_text = "\n".join(out_lines) + trailing
+    out_text, n3 = _inject_before_return(
+        out_text,
+        method_sig="clone()Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->markClonedProfileList("
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;"
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;)"
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    total += n3
+    return out_text, total
 
 
 _FEED_GET_ITEMS_RE = re.compile(
@@ -918,6 +980,45 @@ def patch_profile_post_api_smali(text: str) -> tuple[str, int]:
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
 
+_PROFILE_CACHE_SPUT_RE = re.compile(
+    r"^(\s*)sput-object\s+([vp]\d+),\s+LX/0919;->LIZJ:Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;\s*$"
+)
+
+
+def patch_profile_cache_consumer_smali(text: str) -> tuple[str, int]:
+    """Tag cached profile FeedItemList objects stored into LX/0919.LIZJ so For-You filters never drop own videos."""
+    lines = text.splitlines()
+    out: list[str] = []
+    hits = 0
+    for idx, line in enumerate(lines):
+        m = _PROFILE_CACHE_SPUT_RE.match(line)
+        if m and (idx == 0 or "->markProfileFeedList(" not in lines[idx - 1]):
+            indent, reg = m.groups()
+            out.append(
+                f"{indent}invoke-static/range {{{reg} .. {reg}}}, {HERTOK_HOOKS_DESC}->markProfileFeedList("
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;)"
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;"
+            )
+            out.append(f"{indent}move-result-object {reg}")
+            hits += 1
+        out.append(line)
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
+
+def patch_loading_view_smali(text: str) -> tuple[str, int]:
+    """Route TikTok TuxDualBallView / DoubleColorBallAnimationView / TuxSpinner onDraw through HerLoadingRenderer."""
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=("onDraw(Landroid/graphics/Canvas;)V",),
+        check_invoke=f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->drawCustomLoader(Landroid/view/View;Landroid/graphics/Canvas;)Z",
+        return_insns=["    return-void"],
+        label_prefix="ht_loader_orig",
+        marker="->drawCustomLoader(",
+        min_regs=3,
+        max_regs=None,
+    )
+
 
 def patch_profile_aweme_model_smali(text: str) -> tuple[str, int]:
     """Ensure LX/0PNY (Profile posts, Locate/JustWatched, Publish merge) always gets raw mutable backing lists."""
@@ -938,6 +1039,7 @@ def patch_profile_aweme_model_smali(text: str) -> tuple[str, int]:
             out.append(line)
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_acl_common_share_smali(text: str) -> tuple[str, int]:
@@ -1149,6 +1251,7 @@ def patch_tux_text_view_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_textview_settext_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -1167,6 +1270,7 @@ def patch_textview_settext_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_user_smali(text: str) -> tuple[str, int]:
@@ -1408,6 +1512,7 @@ def patch_download_factory_smali(text: str) -> tuple[str, int]:
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
 
+
 def patch_player_controller_smali(text: str) -> tuple[str, int]:
     total = 0
     out, n1 = _inject_before_return(
@@ -1474,7 +1579,24 @@ def patch_player_controller_smali(text: str) -> tuple[str, int]:
                 out_lines.append(lines[i])
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
-    return "\n".join(out_lines) + trailing, total
+    out_text = "\n".join(out_lines) + trailing
+    out_text, n3 = _inject_before_return(
+        out_text,
+        method_sig="clone()Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;",
+        hook_fn=lambda reg, total_regs: (
+            [
+                f"    invoke-static {{p0, {reg}}}, {HERTOK_HOOKS_DESC}->markClonedProfileList("
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;"
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;)"
+                "Lcom/ss/android/ugc/aweme/feed/model/FeedItemList;",
+                f"    move-result-object {reg}",
+            ]
+            if (total_regs <= 16 and reg and reg != "p0")
+            else []
+        ),
+    )
+    total += n3
+    return out_text, total
 
 
 def patch_edge_speedup_smali(text: str) -> tuple[str, int]:
@@ -1710,6 +1832,108 @@ def patch_ghost_recall_smali(text: str) -> tuple[str, int]:
     )
 
 
+def patch_ghost_ext_recall_smali(text: str) -> tuple[str, int]:
+    """Intercept MessageExtUpdater (LX/0ouo;->LJFF) when incoming ext carries recall flags."""
+    return _inject_early_return_guard(
+        text,
+        sig_suffixes=(
+            "LJFF(Ljava/util/Map;LX/0DJg;JLcom/bytedance/im/core/proto/MessageBody;)LX/0owP;",
+        ),
+        check_invoke=(
+            f"    invoke-static/range {{p0 .. p5}}, {HERTOK_HOOKS_DESC}->shouldSuppressExtRecall("
+            "Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/Object;JLjava/lang/Object;)Z"
+        ),
+        return_insns=[
+            "    const/4 v1, 0x0",
+            "    new-instance v0, LX/0otl;",
+            "    invoke-direct {v0, v1}, LX/0otl;-><init>(Ljava/lang/Integer;)V",
+            "    return-object v0",
+        ],
+        label_prefix="ht_ext_recall_allow",
+        marker="->shouldSuppressExtRecall(",
+        min_regs=8,
+        max_regs=24,
+    )
+
+
+def patch_ghost_recall_db_smali(text: str) -> tuple[str, int]:
+    """Intercept RecallMsgUseCase (LX/0GIl;) DB recall state updates and content wipes."""
+    out, n1 = _inject_early_return_guard(
+        text,
+        sig_suffixes=("LJIIIIZZ(LX/0DJg;Ljava/lang/String;LX/03CM;)Ljava/lang/Object;",),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldKeepRecalled()Z",
+        return_insns=[
+            (
+                f"    invoke-static {{p0, p1, p2}}, {HERTOK_HOOKS_DESC}->recordRecalledMsgObj("
+                "Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;)V"
+            ),
+            "    sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;",
+            "    new-instance v0, Lkotlin/Pair;",
+            "    invoke-direct {v0, p1, v1}, Lkotlin/Pair;-><init>(Ljava/lang/Object;Ljava/lang/Object;)V",
+            "    return-object v0",
+        ],
+        label_prefix="ht_recall_db_allow",
+        marker="->recordRecalledMsgObj(",
+        min_regs=5,
+        max_regs=15,
+    )
+    out, n2 = _inject_early_return_guard(
+        out,
+        sig_suffixes=("LIZLLL(Ljava/lang/String;LX/03CM;)Ljava/lang/Object;",),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldKeepRecalled()Z",
+        return_insns=[
+            "    sget-object v0, Lkotlin/Unit;->LIZ:Lkotlin/Unit;",
+            "    return-object v0",
+        ],
+        label_prefix="ht_recall_wipe_allow",
+        marker="->shouldKeepRecalled(",
+        min_regs=4,
+        max_regs=15,
+    )
+    out, n3 = _inject_early_return_guard(
+        out,
+        sig_suffixes=("LIZJ(LX/0DJg;Ljava/lang/String;LX/03CM;)Ljava/lang/Object;",),
+        check_invoke=f"    invoke-static {{}}, {HERTOK_HOOKS_DESC}->shouldKeepRecalled()Z",
+        return_insns=[
+            (
+                f"    invoke-static {{p0, p1, p2}}, {HERTOK_HOOKS_DESC}->recordSenderRecalledMsgObj("
+                "Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;)V"
+            ),
+            "    sget-object v1, Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;",
+            "    new-instance v0, Lkotlin/Pair;",
+            "    invoke-direct {v0, p1, v1}, Lkotlin/Pair;-><init>(Ljava/lang/Object;Ljava/lang/Object;)V",
+            "    return-object v0",
+        ],
+        label_prefix="ht_recall_sender_allow",
+        marker="->recordSenderRecalledMsgObj(",
+        min_regs=5,
+        max_regs=15,
+    )
+    return out, n1 + n2 + n3
+
+
+def patch_im_chat_bubble_smali(text: str) -> tuple[str, int]:
+    """Hook TikTok DM message bubble Assem bind methods for unsent trash UI."""
+    total = 0
+    out = text
+    for sig in ("Hr(LX/0OFq;LX/1H4u;)V", "T1(Ljava/lang/Object;)V"):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, total_regs: (
+                [
+                    f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->onChatBubbleBind(Ljava/lang/Object;Ljava/lang/Object;)V",
+                ]
+                if total_regs <= 16
+                else [
+                    f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->onChatBubbleBind(Ljava/lang/Object;Ljava/lang/Object;)V",
+                ]
+            ),
+        )
+        total += n
+    return out, total
+
+
 def patch_ghost_story_smali(text: str) -> tuple[str, int]:
     return _inject_early_return_guard(
         text,
@@ -1720,6 +1944,36 @@ def patch_ghost_story_smali(text: str) -> tuple[str, int]:
         marker="->shouldGhostStoryStats(",
         max_regs=15,
     )
+
+
+def patch_im_msg_dao_smali(text: str) -> tuple[str, int]:
+    """Observe persisted/updated IM messages (LX/0DJg) and cache decrypted IMMsgDao (LX/0Exa)."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    sigs = (
+        "LJJLIIIJLLLLLLLZ(LX/0DJg;)Z",
+        "LJJIIJZLJL(LX/0DJg;LX/0oxY;Ljava/util/Map;Ljava/util/Set;ZZ)Z",
+    )
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and any(line.strip().endswith(s) for s in sigs):
+            body, i = _collect_method_body(lines, i + 1)
+            if not any("->onImMessagePersisted(" in b for b in body):
+                hook = [
+                    f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->onImMessagePersisted(Ljava/lang/Object;Ljava/lang/Object;)V",
+                ]
+                body = _insert_at_first_insn(body, hook)
+                hits += 1
+            out.extend(body)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
 
 
 def patch_ghost_profile_smali(text: str) -> tuple[str, int]:
@@ -1763,6 +2017,7 @@ def patch_ghost_profile_smali(text: str) -> tuple[str, int]:
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_google_auth_smali(text: str) -> tuple[str, int]:
@@ -1843,6 +2098,7 @@ def patch_pink_accent_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_push_guide_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -1889,6 +2145,7 @@ def patch_push_guide_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_desc_date_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -1907,6 +2164,7 @@ def patch_desc_date_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_author_date_smali(text: str) -> tuple[str, int]:
@@ -2000,6 +2258,7 @@ def patch_feed_double_tap_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_tux_color_resolver_smali(text: str) -> tuple[str, int]:
     """Remap TikTok brand pink colors returned by LX/02xP; theme resolver."""
     total = 0
@@ -2059,6 +2318,7 @@ def patch_tux_icon_drawable_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_tux_tag_accent_smali(text: str) -> tuple[str, int]:
     """Remap brand pink backgrounds/text/icons on TuxTag components."""
     lines = text.splitlines()
@@ -2085,6 +2345,7 @@ def patch_tux_tag_accent_smali(text: str) -> tuple[str, int]:
         i += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_digg_heart_drawable_smali(text: str) -> tuple[str, int]:
@@ -2483,6 +2744,39 @@ def patch_rail_assem_smali(text: str, hook_method: str) -> tuple[str, int]:
     )
 
 
+def patch_rail_digg_smali(text: str) -> tuple[str, int]:
+    """Hook VideoDiggAssem view creation, Aweme rebind (T1), and like toggle (gs) to prevent recycled red hearts."""
+    out, total = patch_rail_assem_smali(text, "bindRailDigg")
+    out, n_bind = _inject_before_return(
+        out,
+        method_sig="T1(Ljava/lang/Object;)V",
+        hook_fn=lambda _reg, total_regs: [
+            (
+                f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->syncDiggHeartBind("
+                "Ljava/lang/Object;Ljava/lang/Object;)V"
+                if total_regs <= 16
+                else f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->syncDiggHeartBind("
+                "Ljava/lang/Object;Ljava/lang/Object;)V"
+            ),
+        ],
+    )
+    total += n_bind
+    out, n_tog = _inject_before_return(
+        out,
+        method_sig="gs(Z)V",
+        hook_fn=lambda _reg, total_regs: [
+            (
+                f"    invoke-static {{p0, p1}}, {HERTOK_HOOKS_DESC}->syncDiggHeartToggle("
+                "Ljava/lang/Object;Z)V"
+                if total_regs <= 16
+                else f"    invoke-static/range {{p0 .. p1}}, {HERTOK_HOOKS_DESC}->syncDiggHeartToggle("
+                "Ljava/lang/Object;Z)V"
+            ),
+        ],
+    )
+    return out, total + n_tog
+
+
 def patch_card_corners_smali(text: str) -> tuple[str, int]:
     total = 0
     out = text
@@ -2495,6 +2789,37 @@ def patch_card_corners_smali(text: str) -> tuple[str, int]:
             method_sig=sig,
             hook_fn=lambda _reg, _regs: [
                 f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->applyCardCorners(Landroid/view/View;)V",
+            ],
+        )
+        total += n
+    return out, total
+
+
+def patch_profile_bio_smali(text: str) -> tuple[str, int]:
+    """Hook ProfileHeaderBioBaseComponent.Gb(ProfileComponents) to attach Profile Anthem, Account Age & Watch History inside the real Bio LinearLayout."""
+    return _inject_before_return(
+        text,
+        method_sig="Gb(Lcom/ss/android/ugc/profile/platform/base/data/ProfileComponents;)V",
+        hook_fn=lambda _reg, _regs: [
+            f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->onProfileBioBound(Ljava/lang/Object;)V",
+        ],
+    )
+
+
+def patch_top_tab_strip_smali(text: str) -> tuple[str, int]:
+    """Hook MainTabStrip setup and page-selection updates to apply live Top Bar tab hiding & container styling."""
+    total = 0
+    out = text
+    for sig in (
+        "<init>(Landroid/widget/FrameLayout;)V",
+        "LIZIZ(Z)V",
+        "onPageSelected(I)V",
+    ):
+        out, n = _inject_before_return(
+            out,
+            method_sig=sig,
+            hook_fn=lambda _reg, _regs: [
+                f"    invoke-static/range {{p0 .. p0}}, {HERTOK_HOOKS_DESC}->onMainTabStripUpdated(Ljava/lang/Object;)V",
             ],
         )
         total += n
@@ -2518,6 +2843,40 @@ def patch_logo_watermark_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
+
+
+def patch_profile_sort_popup_smali(text: str) -> tuple[str, int]:
+    """Hook LX/0je4.LIZIZ(Context, AwemePagerVM) right before returning the inflated popup view."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    hits = 0
+    sig = "LIZIZ(Landroid/content/Context;Lcom/ss/android/ugc/profile/platform/framework/aweme/profile/widget/awemepager/AwemePagerVM;)Landroid/view/View;"
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        if line.startswith(".method ") and sig in line:
+            body, i = _collect_method_body(lines, i + 1)
+            if any("->enhanceProfileSortPopup(" in b for b in body):
+                out.extend(body)
+            else:
+                for b in body:
+                    rm = _RETURN_RE.match(b)
+                    if rm and rm.group(2) == "return-object" and (rm.group(3) or ""):
+                        reg = rm.group(3)
+                        out.append(
+                            f"    invoke-static {{p0, {reg}, p1, p2}}, {HERTOK_HOOKS_DESC}->enhanceProfileSortPopup("
+                            "Ljava/lang/Object;Landroid/view/View;Landroid/content/Context;Ljava/lang/Object;)V"
+                        )
+                        hits += 1
+                    out.append(b)
+            if i < len(lines):
+                out.append(lines[i])
+        i += 1
+    trailing = "\n" if text.endswith("\n") else ""
+    return "\n".join(out) + trailing, hits
+
 
 
 def patch_field_reads_smali(text: str) -> tuple[str, int]:
@@ -2589,6 +2948,7 @@ def patch_field_reads_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_telephony_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -2607,6 +2967,7 @@ def patch_telephony_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_subscription_smali(text: str) -> tuple[str, int]:
@@ -2632,6 +2993,7 @@ def patch_subscription_smali(text: str) -> tuple[str, int]:
     return "\n".join(out) + trailing, hits
 
 
+
 def patch_clipboard_smali(text: str) -> tuple[str, int]:
     lines = text.splitlines()
     out: list[str] = []
@@ -2650,6 +3012,7 @@ def patch_clipboard_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def patch_im_inner_push_smali(text: str) -> tuple[str, int]:
@@ -2671,6 +3034,7 @@ def patch_im_inner_push_smali(text: str) -> tuple[str, int]:
         hits += 1
     trailing = "\n" if text.endswith("\n") else ""
     return "\n".join(out) + trailing, hits
+
 
 
 def _collect_method_body(lines: list[str], start_idx: int) -> tuple[list[str], int]:

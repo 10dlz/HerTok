@@ -48,6 +48,9 @@ public final class HerTokAccent {
     private static final int TAG_LAST_ACCENT = 0x48544143;
     private static final int TAG_LOTTIE_HOOKED = 0x48544C54;
     private static final int TAG_DIGG_PREDRAW_HOOKED = 0x48544450;
+    private static final int TAG_BOUND_AID = 0x48544241;
+    private static final int TAG_BOUND_LIKED = 0x4854424C;
+    private static final int ID_DIGG_VIEW = 0x7f0a21f2;
     private static volatile long sLastSweepMs = 0L;
     private static volatile Field sTuxIconCslField;
     private static volatile Field sTuxIconColorField;
@@ -56,6 +59,8 @@ public final class HerTokAccent {
     private static volatile Class<?> sLottieBaseCls;
     private static volatile Constructor<?> sKeyPathCtor;
     private static volatile Method sAddValueCallbackMethod;
+    private static volatile Method sLottieCancelMethod;
+    private static volatile Method sLottieIsAnimMethod;
     private static volatile Field sLottieAnimNameField;
     private static volatile Field sFrameStartField;
     private static volatile Field sFrameEndField;
@@ -75,8 +80,24 @@ public final class HerTokAccent {
         int alpha = argb & 0xFF000000;
         if (alpha == 0) return argb;
         if (!isTikTokBrandPink(argb)) return argb;
-        int target = resolveAccentColor();
+        int target = ensureWhiteTextReadable(resolveAccentColor());
         return alpha | (target & 0x00FFFFFF);
+    }
+
+    /**
+     * Darkens overly bright pastel Material You accents (like Pixel Lime #C8E86B) solely
+     * when remapping TikTok's pink fills meant for white text ("Подписаться", "Закреплено"),
+     * keeping the exact same hue while guaranteeing readable contrast.
+     */
+    private static int ensureWhiteTextReadable(int color) {
+        float lum = HerTokTheme.luminance(color);
+        if (lum <= 0.56f) return color;
+        float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        float factor = 0.54f / lum;
+        hsv[2] = Math.max(0.32f, Math.min(0.68f, hsv[2] * factor));
+        hsv[1] = Math.min(0.88f, hsv[1] * 1.12f);
+        return Color.HSVToColor(Color.alpha(color), hsv);
     }
 
     public static Integer remapColorObject(Integer argb) {
@@ -292,7 +313,9 @@ public final class HerTokAccent {
                 if (remapped != imgTint) iv.setImageTintList(remapped);
             }
             if ("X.08uT".equals(iv.getClass().getName())) {
-                syncDiggHeartAccent(iv, iv.isSelected());
+                Object bl = iv.getTag(TAG_BOUND_LIKED);
+                boolean liked = (bl instanceof Boolean) ? (Boolean) bl : iv.isSelected();
+                syncDiggHeartAccent(iv, liked);
                 return;
             }
             tintLottieView(iv);
@@ -371,38 +394,177 @@ public final class HerTokAccent {
         }
     }
 
+    public static void syncDiggHeartBind(Object assemObj, Object paramsObj) {
+        ImageView iv = resolveDiggImageView(assemObj);
+        if (iv == null) return;
+        Object aweme = extractAweme(paramsObj);
+        if (aweme == null) aweme = extractAwemeFromAssem(assemObj);
+        String aid = extractAid(aweme);
+        boolean liked = resolveAwemeLiked(aweme, false);
+        Object prevAid = iv.getTag(TAG_BOUND_AID);
+        boolean switched = !aid.isEmpty() && !aid.equals(prevAid);
+        iv.setTag(TAG_BOUND_AID, aid);
+        iv.setTag(TAG_BOUND_LIKED, Boolean.valueOf(liked));
+        iv.setSelected(liked);
+        if (!liked) {
+            if (switched) cancelLottieIfPlaying(iv);
+            if (iv.getColorFilter() != null) iv.clearColorFilter();
+            if (iv.getImageTintList() != null) iv.setImageTintList(null);
+        }
+        syncDiggHeartAccent(iv, liked);
+    }
+
+    public static void syncDiggHeartToggle(Object assemObj) {
+        ImageView iv = resolveDiggImageView(assemObj);
+        if (iv == null) return;
+        Object aweme = extractAwemeFromAssem(assemObj);
+        if (aweme == null) return;
+        String aid = extractAid(aweme);
+        boolean liked = resolveAwemeLiked(aweme, iv.isSelected());
+        if (!aid.isEmpty()) iv.setTag(TAG_BOUND_AID, aid);
+        iv.setTag(TAG_BOUND_LIKED, Boolean.valueOf(liked));
+        iv.setSelected(liked);
+        if (!liked) {
+            cancelLottieIfPlaying(iv);
+            if (iv.getColorFilter() != null) iv.clearColorFilter();
+        }
+        syncDiggHeartAccent(iv, liked);
+    }
+
     public static void syncDiggHeartAweme(Object viewObj, Object awemeObj) {
         if (!(viewObj instanceof ImageView)) return;
         ImageView iv = (ImageView) viewObj;
-        boolean liked = iv.isSelected();
-        if (awemeObj != null) {
-            boolean resolved = false;
-            try {
-                Method m = awemeObj.getClass().getMethod("getUserDigg");
-                Object res = m.invoke(awemeObj);
-                if (res instanceof Number) {
-                    liked = ((Number) res).intValue() == 1;
-                    resolved = true;
-                }
-            } catch (Throwable ignored) {
+        String incomingAid = extractAid(awemeObj);
+        Object boundAid = iv.getTag(TAG_BOUND_AID);
+        if (boundAid instanceof String && !((String) boundAid).isEmpty()
+                && !incomingAid.isEmpty() && !boundAid.equals(incomingAid)) {
+            // Reject stale recycled animation callbacks (e.g. LX/19b9) holding the previous Aweme.
+            Object bl = iv.getTag(TAG_BOUND_LIKED);
+            boolean keepLiked = (bl instanceof Boolean) && (Boolean) bl;
+            iv.setSelected(keepLiked);
+            if (!keepLiked && iv.getColorFilter() != null) iv.clearColorFilter();
+            syncDiggHeartAccent(iv, keepLiked);
+            return;
+        }
+        boolean liked = awemeObj != null ? resolveAwemeLiked(awemeObj, iv.isSelected()) : iv.isSelected();
+        if (!incomingAid.isEmpty()) iv.setTag(TAG_BOUND_AID, incomingAid);
+        iv.setTag(TAG_BOUND_LIKED, Boolean.valueOf(liked));
+        iv.setSelected(liked);
+        syncDiggHeartAccent(iv, liked);
+    }
+
+    private static ImageView resolveDiggImageView(Object assemObj) {
+        if (assemObj == null) return null;
+        try {
+            Method m = assemObj.getClass().getMethod("getContentView");
+            Object cv = m.invoke(assemObj);
+            if (cv instanceof View) {
+                View v = ((View) cv).findViewById(ID_DIGG_VIEW);
+                if (v instanceof ImageView) return (ImageView) v;
             }
-            if (!resolved) {
-                try {
-                    Method m = awemeObj.getClass().getMethod("isLike");
-                    Object res = m.invoke(awemeObj);
-                    if (res instanceof Boolean) {
-                        liked = (Boolean) res;
-                    }
-                } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            HerLog.w("HerTokAccent", "resolveDiggImageView failed", t);
+        }
+        return null;
+    }
+
+    private static Object extractAwemeFromAssem(Object assemObj) {
+        if (assemObj == null) return null;
+        try {
+            Field f = findField(assemObj.getClass(), "cellProxy");
+            if (f != null) {
+                Object proxy = f.get(assemObj);
+                if (proxy != null) {
+                    Field fLl = findField(proxy.getClass(), "LL");
+                    if (fLl != null) return extractAweme(fLl.get(proxy));
                 }
+            }
+        } catch (Throwable t) {
+            HerLog.w("HerTokAccent", "extractAwemeFromAssem failed", t);
+        }
+        return null;
+    }
+
+    private static Object extractAweme(Object paramsOrAweme) {
+        if (paramsOrAweme == null) return null;
+        if ("com.ss.android.ugc.aweme.feed.model.Aweme".equals(paramsOrAweme.getClass().getName())) {
+            return paramsOrAweme;
+        }
+        try {
+            Method m = paramsOrAweme.getClass().getMethod("getAweme");
+            Object a = m.invoke(paramsOrAweme);
+            if (a != null) return a;
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String extractAid(Object awemeObj) {
+        if (awemeObj == null) return "";
+        try {
+            Method m = awemeObj.getClass().getMethod("getAid");
+            Object res = m.invoke(awemeObj);
+            return res instanceof String ? (String) res : "";
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static boolean resolveAwemeLiked(Object awemeObj, boolean fallback) {
+        if (awemeObj == null) return fallback;
+        try {
+            Method m = awemeObj.getClass().getMethod("getUserDigg");
+            Object res = m.invoke(awemeObj);
+            if (res instanceof Number) {
+                return ((Number) res).intValue() == 1;
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Method m = awemeObj.getClass().getMethod("isLike");
+            Object res = m.invoke(awemeObj);
+            if (res instanceof Boolean) return (Boolean) res;
+        } catch (Throwable ignored) {
+        }
+        return fallback;
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> c = cls;
+        while (c != null && c != Object.class) {
+            try {
+                Field f = c.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (Throwable ignored) {
+                c = c.getSuperclass();
             }
         }
-        syncDiggHeartAccent(iv, liked);
+        return null;
+    }
+
+    private static void cancelLottieIfPlaying(ImageView iv) {
+        if (iv == null || !ensureLottieReflection(iv.getClass().getClassLoader())) return;
+        if (sLottieBaseCls == null || !sLottieBaseCls.isInstance(iv)) return;
+        try {
+            boolean playing = sLottieIsAnimMethod != null
+                    && Boolean.TRUE.equals(sLottieIsAnimMethod.invoke(iv));
+            if (playing && sLottieCancelMethod != null) {
+                sLottieCancelMethod.invoke(iv);
+            }
+        } catch (Throwable t) {
+            HerLog.w("HerTokAccent", "cancelLottieIfPlaying failed", t);
+        }
     }
 
     public static void syncDiggHeartAccent(Object viewObj, boolean liked) {
         if (!(viewObj instanceof ImageView)) return;
         final ImageView iv = (ImageView) viewObj;
+        HerGlassEngine.onDiggHookState(iv, liked);
+        if (HerGlassEngine.isRailGlassIconActiveFor(iv)) {
+            if (iv.getColorFilter() != null) iv.clearColorFilter();
+            return;
+        }
         ensureDiggPreDrawGuard(iv);
         tintLottieView(iv);
         Drawable d = iv.getDrawable();
@@ -434,7 +596,8 @@ public final class HerTokAccent {
         iv.getViewTreeObserver().addOnPreDrawListener(() -> {
             if (iv.getColorFilter() != null) {
                 Drawable dr = iv.getDrawable();
-                if (!HerTokConfig.isAccentEnabled() || (dr instanceof StateListDrawable) || isJsonLottieActive(iv)) {
+                boolean boundUnliked = Boolean.FALSE.equals(iv.getTag(TAG_BOUND_LIKED));
+                if (boundUnliked || !HerTokConfig.isAccentEnabled() || (dr instanceof StateListDrawable) || isJsonLottieActive(iv)) {
                     iv.clearColorFilter();
                 }
             }
@@ -443,8 +606,10 @@ public final class HerTokAccent {
     }
 
     public static void tintLottieView(Object viewObj) {
-        if (!(viewObj instanceof ImageView) || !HerTokConfig.isAccentEnabled()) return;
+        if (!(viewObj instanceof ImageView)) return;
         ImageView iv = (ImageView) viewObj;
+        if (HerGlassEngine.isRailGlassIconActiveFor(iv)) return;
+        if (!HerTokConfig.isAccentEnabled()) return;
         if (!ensureLottieReflection(iv.getClass().getClassLoader())) return;
         if (sLottieBaseCls == null || !sLottieBaseCls.isInstance(iv)) return;
         if (iv.getTag(TAG_LOTTIE_HOOKED) != null) return;
@@ -508,6 +673,14 @@ public final class HerTokAccent {
             sLottieBaseCls = base;
             sKeyPathCtor = kpCtor;
             sAddValueCallbackMethod = addCb;
+            try {
+                sLottieCancelMethod = base.getMethod("cancelAnimation");
+            } catch (Throwable ignored) {
+            }
+            try {
+                sLottieIsAnimMethod = base.getMethod("isAnimating");
+            } catch (Throwable ignored) {
+            }
             sLottieAnimNameField = animField;
             sFrameStartField = fStart;
             sFrameEndField = fEnd;

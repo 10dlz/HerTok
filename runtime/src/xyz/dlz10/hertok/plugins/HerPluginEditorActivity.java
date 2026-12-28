@@ -27,6 +27,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import xyz.dlz10.hertok.HerLang;
 import xyz.dlz10.hertok.HerMaxSheet;
 import xyz.dlz10.hertok.HerTokConfig;
 import xyz.dlz10.hertok.HerTokTheme;
@@ -71,7 +72,7 @@ public final class HerPluginEditorActivity extends Activity {
         }
         if (initialSource == null) {
             String suffix = String.valueOf(System.currentTimeMillis() % 10000);
-            initialSource = HerScriptEngine.sampleTemplate("user.script_" + suffix, "Мой скрипт " + suffix);
+            initialSource = HerScriptEngine.sampleTemplate("user.script_" + suffix, HerLang.tr("Мой скрипт ", "My script ") + suffix);
         }
 
         float d = getResources().getDisplayMetrics().density;
@@ -86,11 +87,11 @@ public final class HerPluginEditorActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Math.round(16 * d), Math.round(14 * d), Math.round(16 * d), Math.round(10 * d));
 
-        TextView backBtn = HerMaxSheet.makePillBtn(this, theme, "Назад", 1, v -> finish());
+        TextView backBtn = HerMaxSheet.makePillBtn(this, theme, HerLang.tr("Назад", "Back"), 1, v -> finish());
         top.addView(backBtn);
 
         TextView title = new TextView(this);
-        title.setText(editId != null ? "Редактор скрипта" : "Новый скрипт .htjs");
+        title.setText(editId != null ? HerLang.tr("Редактор скрипта", "Script Editor") : HerLang.tr("Новый скрипт .htjs", "New .htjs Script"));
         title.setTextColor(theme.textPrimary);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -98,7 +99,7 @@ public final class HerPluginEditorActivity extends Activity {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         top.addView(title, tlp);
 
-        TextView saveBtn = HerMaxSheet.makePillBtn(this, theme, "Запустить", 0, v -> saveAndActivate());
+        TextView saveBtn = HerMaxSheet.makePillBtn(this, theme, HerLang.tr("Запустить", "Run"), 0, v -> saveAndActivate());
         top.addView(saveBtn);
         root.addView(top);
 
@@ -108,17 +109,17 @@ public final class HerPluginEditorActivity extends Activity {
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
         chips.setPadding(Math.round(16 * d), 0, Math.round(16 * d), Math.round(8 * d));
-        addTemplateChip(chips, d, "Базовый", () -> setTemplate(HerScriptEngine.sampleTemplate("user.hello", "Приветствие")));
-        addTemplateChip(chips, d, "Фильтр слов", () -> setTemplate(filterTemplate()));
-        addTemplateChip(chips, d, "A/B-флаги", () -> setTemplate(flagsTemplate()));
-        addTemplateChip(chips, d, "Экспорт .htjs", this::exportFile);
-        addTemplateChip(chips, d, "Вставить буфер", this::pasteClipboard);
+        addTemplateChip(chips, d, HerLang.tr("Базовый", "Basic"), () -> setTemplate(HerScriptEngine.sampleTemplate("user.hello", HerLang.tr("Приветствие", "Hello"))));
+        addTemplateChip(chips, d, HerLang.tr("Фильтр слов", "Word Filter"), () -> setTemplate(filterTemplate()));
+        addTemplateChip(chips, d, HerLang.tr("A/B-флаги", "A/B Flags"), () -> setTemplate(flagsTemplate()));
+        addTemplateChip(chips, d, HerLang.tr("Экспорт .htjs", "Export .htjs"), this::exportFile);
+        addTemplateChip(chips, d, HerLang.tr("Вставить буфер", "Paste"), this::pasteClipboard);
         chipScroll.addView(chips);
         root.addView(chipScroll);
 
         // Status / validator bar
         statusTv = new TextView(this);
-        statusTv.setText("Формат: JSON-манифест .htjs. Изменения применяются мгновенно без пересборки.");
+        statusTv.setText(HerLang.tr("Формат: JSON-манифест .htjs. Изменения применяются мгновенно без пересборки.", "Format: .htjs JSON manifest. Changes apply immediately without rebuild."));
         statusTv.setTextColor(theme.textSecondary);
         statusTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         statusTv.setPadding(Math.round(16 * d), Math.round(4 * d), Math.round(16 * d), Math.round(8 * d));
@@ -164,7 +165,7 @@ public final class HerPluginEditorActivity extends Activity {
 
     private void setTemplate(String text) {
         editor.setText(text);
-        statusTv.setText("Загружен шаблон. Нажмите «Запустить» для установки.");
+        statusTv.setText(HerLang.tr("Загружен шаблон. Нажмите «Запустить» для установки.", "Template loaded. Tap \"Run\" to install."));
         statusTv.setTextColor(theme.textSecondary);
     }
 
@@ -175,11 +176,11 @@ public final class HerPluginEditorActivity extends Activity {
                 CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
                 if (cs != null && cs.length() > 0) {
                     editor.setText(cs.toString());
-                    statusTv.setText("Текст вставлен из буфера обмена.");
+                    statusTv.setText(HerLang.tr("Текст вставлен из буфера обмена.", "Pasted from clipboard."));
                     return;
                 }
             }
-            Toast.makeText(this, "Буфер обмена пуст", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, HerLang.tr("Буфер обмена пуст", "Clipboard is empty"), Toast.LENGTH_SHORT).show();
         } catch (Throwable ignored) {
         }
     }
@@ -194,9 +195,9 @@ public final class HerPluginEditorActivity extends Activity {
             try (FileOutputStream fos = new FileOutputStream(out)) {
                 fos.write(src.getBytes(StandardCharsets.UTF_8));
             }
-            Toast.makeText(this, "Сохранено: Downloads/HerTok/Plugins/" + out.getName(), Toast.LENGTH_LONG).show();
+            Toast.makeText(this, HerLang.tr("Сохранено: Downloads/HerTok/Plugins/", "Saved: Downloads/HerTok/Plugins/") + out.getName(), Toast.LENGTH_LONG).show();
         } catch (Throwable t) {
-            statusTv.setText("Ошибка экспорта: " + t.getMessage());
+            statusTv.setText(HerLang.tr("Ошибка экспорта: ", "Export error: ") + t.getMessage());
             statusTv.setTextColor(0xFFFF6B6B);
         }
     }
@@ -205,12 +206,12 @@ public final class HerPluginEditorActivity extends Activity {
         String src = editor.getText().toString();
         try {
             HerPluginManager.LoadedPlugin lp = HerPluginManager.installScript(this, src, true);
-            statusTv.setText("Установлен и запущен: " + lp.manifest.name + " v" + lp.manifest.version);
+            statusTv.setText(HerLang.tr("Установлен и запущен: ", "Installed & running: ") + lp.manifest.name + " v" + lp.manifest.version);
             statusTv.setTextColor(theme.success);
-            Toast.makeText(this, "Скрипт «" + lp.manifest.name + "» активирован", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, HerLang.trFmt("Скрипт «%s» активирован", "Script \"%s\" activated", lp.manifest.name), Toast.LENGTH_SHORT).show();
             finish();
         } catch (Throwable t) {
-            statusTv.setText("Ошибка синтаксиса: " + t.getMessage());
+            statusTv.setText(HerLang.tr("Ошибка синтаксиса: ", "Syntax error: ") + t.getMessage());
             statusTv.setTextColor(0xFFFF6B6B);
         }
     }
@@ -240,13 +241,13 @@ public final class HerPluginEditorActivity extends Activity {
     private static String filterTemplate() {
         return "{\n"
                 + "  \"id\": \"user.feed_cleaner\",\n"
-                + "  \"name\": \"Фильтр ленты по словам\",\n"
+                + "  \"name\": \"" + HerLang.tr("Фильтр ленты по словам", "Feed Word Filter") + "\",\n"
                 + "  \"version\": \"1.0.0\",\n"
                 + "  \"author\": \"HerTok User\",\n"
                 + "  \"category\": \"feed\",\n"
-                + "  \"description\": \"Скрывает ролики с указанными словами в описании\",\n"
+                + "  \"description\": \"" + HerLang.tr("Скрывает ролики с указанными словами в описании", "Hides videos matching keywords in description") + "\",\n"
                 + "  \"rules\": {\n"
-                + "    \"block_feed_words\": [\"реклама\", \"промокод\", \"ставка\"]\n"
+                + "    \"block_feed_words\": [" + HerLang.tr("\"реклама\", \"промокод\", \"ставка\"", "\"ad\", \"promo\", \"sponsored\"") + "]\n"
                 + "  }\n"
                 + "}\n";
     }
@@ -254,11 +255,11 @@ public final class HerPluginEditorActivity extends Activity {
     private static String flagsTemplate() {
         return "{\n"
                 + "  \"id\": \"user.ab_flags\",\n"
-                + "  \"name\": \"Мои A/B-флаги\",\n"
+                + "  \"name\": \"" + HerLang.tr("Мои A/B-флаги", "My A/B Flags") + "\",\n"
                 + "  \"version\": \"1.0.0\",\n"
                 + "  \"author\": \"HerTok User\",\n"
                 + "  \"category\": \"utility\",\n"
-                + "  \"description\": \"Переопределяет эксперименты TikTok 48.0.3\",\n"
+                + "  \"description\": \"" + HerLang.tr("Переопределяет эксперименты TikTok 48.0.3", "Overrides TikTok 48.0.3 experiments") + "\",\n"
                 + "  \"rules\": {\n"
                 + "    \"flags\": {\n"
                 + "      \"long_press_speed_up_lock\": 1,\n"

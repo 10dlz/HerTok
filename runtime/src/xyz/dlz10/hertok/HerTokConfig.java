@@ -84,6 +84,25 @@ public final class HerTokConfig {
     public static final String KEY_GHOST_PROFILE = "ghost_hide_profile";
     public static final String KEY_GHOST_STORY = "ghost_hide_story";
     public static final String KEY_KEEP_RECALLED = "ghost_keep_recalled";
+    public static final String KEY_RECALLED_STYLE = "ghost_recalled_style";
+    public static final String KEY_RECALLED_SHOW_TIME = "ghost_recalled_time";
+    public static final String KEY_TOP_BAR_STYLE = "top_bar_style";
+    public static final String KEY_TOP_HIDE_SHOP = "top_hide_shop";
+    public static final String KEY_TOP_HIDE_EXPLORE = "top_hide_explore";
+    public static final String KEY_TOP_HIDE_FOLLOWING = "top_hide_following";
+    public static final String KEY_TOP_HIDE_FRIENDS = "top_hide_friends";
+    public static final String KEY_TOP_HIDE_STEM = "top_hide_stem";
+    public static final String KEY_TOP_HIDE_LIVE_BTN = "top_hide_live_btn";
+    public static final String KEY_TOP_HIDE_SEARCH_BTN = "top_hide_search_btn";
+    public static final String KEY_TOP_SHOW_DM_BTN = "top_show_dm_btn";
+    public static final String KEY_SPONSOR_ACTION = "play_sponsor_action";
+    public static final String KEY_SPONSOR_CLOUD = "play_sponsor_cloud";
+    public static final String KEY_SPONSOR_BLOCKED_SOUNDS = "play_sponsor_blocked_sounds";
+    public static final String KEY_BG_AUDIO = "play_bg_audio";
+    public static final String KEY_PROF_ANTHEM_JSON = "prof_anthem_json";
+    public static final String KEY_SHOW_ACCOUNT_AGE = "prof_show_account_age";
+    public static final String KEY_PROFILE_HISTORY_BTN = "prof_history_btn";
+    public static final String KEY_PROFILE_ANTHEM_BAR = "prof_anthem_bar";
     public static final String KEY_STREAKS_MONITOR = "streaks_monitor";
     public static final String KEY_STREAK_AUTO_EXTEND = "streaks_auto_extend";
     public static final String KEY_STREAK_REMIND = "streaks_remind";
@@ -124,6 +143,7 @@ public final class HerTokConfig {
     public static final String KEY_GLASS_TAB_PROFILE = "glass_tab_profile";
     public static final String KEY_GLASS_SHEETS = "glass_sheets";
     public static final String KEY_GLASS_ACTIVE_DROPLET = "glass_active_droplet";
+    public static final String KEY_GLASS_FEED_ORBS = "glass_feed_orbs";
     public static final String KEY_GLASS_RAINBOW = "glass_rainbow_pct";
     public static final String KEY_GLASS_REFRACTION = "glass_refraction_pct";
     public static final String KEY_GLASS_BLUR = "glass_blur_dp";
@@ -134,6 +154,7 @@ public final class HerTokConfig {
     public static final String KEY_DOCK_HIDE_CREATE = "dock_hide_create";
     public static final String KEY_DOCK_HIDE_INBOX = "dock_hide_inbox";
     public static final String KEY_DOCK_HIDE_OTHER = "dock_hide_other";
+    public static final String KEY_DOCK_DM_TAB = "dock_dm_tab";
     public static final String KEY_DOCK_LABELS = "dock_show_labels";
     public static final String KEY_DOCK_ORDER = "dock_tab_order";
     public static final String KEY_DESIGN_MODE = "ui_design_mode";
@@ -155,6 +176,8 @@ public final class HerTokConfig {
     public static final String KEY_TONAL_CONTRAST = "ui_tonal_contrast";
     public static final String KEY_PRESET_SLOTS = "studio_preset_slots";
     public static final String KEY_UI_STYLE = "ui_style";
+    public static final String KEY_BENTO_PALETTE = "ui_bento_palette";
+    public static final String KEY_LOADING_STYLE = "ui_loading_style";
 
     // v2.2.0 Smart Player, Zones, Limiter, Wellbeing & Smart Downloads
     public static final String KEY_TOUCH_ZONES = "play_touch_zones";
@@ -205,7 +228,8 @@ public final class HerTokConfig {
     public static final String KEY_CATS_SIZE = "easter_cats_size";
     public static final String KEY_CATS_SHAKE = "easter_cats_shake";
 
-    public static final String RTDB_BASE = "https://hermax-app-default-rtdb.europe-west1.firebasedatabase.app/hertok";
+    public static final String RTDB_BASE = "https://api.herstore.fun/api/hertok";
+    public static final String LEGACY_RTDB_BASE = "https://hermax-app-default-rtdb.europe-west1.firebasedatabase.app/hertok";
     public static final String DEFAULT_BADGE_SERVER = RTDB_BASE;
     public static final String DEFAULT_REGION_ISO = "nl";
     public static final String DEFAULT_REGION_OPERATOR = "20408";
@@ -318,7 +342,7 @@ public final class HerTokConfig {
     private static volatile boolean sDisableHdr = true;
     private static volatile boolean sBurnEye = false;
     private static volatile int sBurnEyeLevel = 30;
-    private static volatile boolean sSponsorSkip = false;
+    private static volatile boolean sSponsorSkip = true;
     private static volatile boolean sSponsorToast = true;
     private static volatile int sSkipIntroSec = 0;
     private static volatile boolean sFloatingTool = false;
@@ -331,6 +355,25 @@ public final class HerTokConfig {
     private static volatile boolean sGhostProfile = false;
     private static volatile boolean sGhostStory = false;
     private static volatile boolean sKeepRecalled = true;
+    private static volatile String sRecalledStyle = "gray_trash";
+    private static volatile boolean sRecalledShowTime = true;
+    private static volatile String sTopBarStyle = "default";
+    private static volatile boolean sTopHideShop = false;
+    private static volatile boolean sTopHideExplore = false;
+    private static volatile boolean sTopHideFollowing = false;
+    private static volatile boolean sTopHideFriends = false;
+    private static volatile boolean sTopHideStem = false;
+    private static volatile boolean sTopHideLiveBtn = false;
+    private static volatile boolean sTopHideSearchBtn = false;
+    private static volatile boolean sTopShowDmBtn = false;
+    private static volatile String sSponsorAction = "skip";
+    private static volatile boolean sSponsorCloud = true;
+    private static volatile String sSponsorBlockedSounds = "[]";
+    private static volatile boolean sBgAudio = false;
+    private static volatile String sProfAnthemJson = "";
+    private static volatile boolean sShowAccountAge = true;
+    private static volatile boolean sProfileHistoryBtn = true;
+    private static volatile boolean sProfileAnthemBar = true;
     private static volatile boolean sStreaksMonitor = true;
     private static volatile boolean sStreakAutoExtend = false;
     private static volatile boolean sStreakRemind = true;
@@ -359,16 +402,17 @@ public final class HerTokConfig {
     private static volatile boolean sHashtagsUnlimited = true;
     private static volatile boolean sBlockPushNag = true;
 
-    private static volatile boolean sNavCapsule = true;
-    private static volatile boolean sNavGlass = true;
-    private static volatile boolean sLiveGlass = true;
+    private static volatile boolean sNavCapsule = false;
+    private static volatile boolean sNavGlass = false;
+    private static volatile boolean sLiveGlass = false;
     private static volatile boolean sTotalGlass = false;
-    private static volatile boolean sGlassTabHome = true;
-    private static volatile boolean sGlassTabFriends = true;
-    private static volatile boolean sGlassTabInbox = true;
-    private static volatile boolean sGlassTabProfile = true;
-    private static volatile boolean sGlassSheets = true;
-    private static volatile boolean sGlassActiveDroplet = true;
+    private static volatile boolean sGlassTabHome = false;
+    private static volatile boolean sGlassTabFriends = false;
+    private static volatile boolean sGlassTabInbox = false;
+    private static volatile boolean sGlassTabProfile = false;
+    private static volatile boolean sGlassSheets = false;
+    private static volatile boolean sGlassActiveDroplet = false;
+    private static volatile boolean sGlassFeedOrbs = false;
     private static volatile int sGlassRainbowPct = 55;
     private static volatile int sGlassRefractionPct = 75;
     private static volatile int sGlassBlurDp = 4;
@@ -383,9 +427,10 @@ public final class HerTokConfig {
     private static volatile boolean sDockHideCreate = false;
     private static volatile boolean sDockHideInbox = false;
     private static volatile boolean sDockHideOther = false;
+    private static volatile boolean sDockDmTab = true;
     private static volatile boolean sDockLabels = true;
     private static volatile String sDockOrder = "home,friends,create,inbox,profile";
-    private static volatile String sDesignMode = "ios_glass";
+    private static volatile String sDesignMode = "minimal";
     private static volatile int sDockIconSize = 23;
     private static volatile boolean sPreferMaxQuality = true;
     private static volatile String sAvatarShape = "circle";
@@ -408,11 +453,13 @@ public final class HerTokConfig {
     private static volatile String sRegionIso = DEFAULT_REGION_ISO;
     private static volatile String sRegionOperator = DEFAULT_REGION_OPERATOR;
     private static volatile String sRegionCarrier = DEFAULT_REGION_CARRIER;
-    private static volatile String sThemePreset = "herstore";
+    private static volatile String sThemePreset = "violet";
     private static volatile String sThemeMode = "dark";
     private static volatile String sTonalContrast = "standard";
     private static volatile String sPresetSlotsJson = "{}";
     private static volatile String sUiStyle = "material_you";
+    private static volatile String sBentoPalette = "mint";
+    private static volatile String sLoadingStyle = "m3_expressive";
     private static volatile boolean sTouchZones = false;
     private static volatile int sDtapSeekSec = 10;
     private static volatile boolean sEdgeSafeZone = true;
@@ -549,7 +596,7 @@ public final class HerTokConfig {
         sDisableHdr = p.getBoolean(KEY_DISABLE_HDR, true);
         sBurnEye = p.getBoolean(KEY_BURN_EYE, false);
         sBurnEyeLevel = p.getInt(KEY_BURN_EYE_LEVEL, 30);
-        sSponsorSkip = p.getBoolean(KEY_SPONSOR_SKIP, false);
+        sSponsorSkip = p.getBoolean(KEY_SPONSOR_SKIP, true);
         sSponsorToast = p.getBoolean(KEY_SPONSOR_TOAST, true);
         sSkipIntroSec = p.getInt(KEY_SKIP_INTRO_SEC, 0);
         sFloatingTool = p.getBoolean(KEY_FLOATING_TOOL, false);
@@ -562,6 +609,29 @@ public final class HerTokConfig {
         sGhostProfile = p.getBoolean(KEY_GHOST_PROFILE, false);
         sGhostStory = p.getBoolean(KEY_GHOST_STORY, false);
         sKeepRecalled = p.getBoolean(KEY_KEEP_RECALLED, true);
+        sRecalledStyle = nonNull(p.getString(KEY_RECALLED_STYLE, "gray_trash"));
+        if (sRecalledStyle.isEmpty()) sRecalledStyle = "gray_trash";
+        sRecalledShowTime = p.getBoolean(KEY_RECALLED_SHOW_TIME, true);
+        sTopBarStyle = nonNull(p.getString(KEY_TOP_BAR_STYLE, "default"));
+        if (sTopBarStyle.isEmpty()) sTopBarStyle = "default";
+        sTopHideShop = p.getBoolean(KEY_TOP_HIDE_SHOP, false);
+        sTopHideExplore = p.getBoolean(KEY_TOP_HIDE_EXPLORE, false);
+        sTopHideFollowing = p.getBoolean(KEY_TOP_HIDE_FOLLOWING, false);
+        sTopHideFriends = p.getBoolean(KEY_TOP_HIDE_FRIENDS, false);
+        sTopHideStem = p.getBoolean(KEY_TOP_HIDE_STEM, false);
+        sTopHideLiveBtn = p.getBoolean(KEY_TOP_HIDE_LIVE_BTN, false);
+        sTopHideSearchBtn = p.getBoolean(KEY_TOP_HIDE_SEARCH_BTN, false);
+        sTopShowDmBtn = p.getBoolean(KEY_TOP_SHOW_DM_BTN, false);
+        sSponsorAction = nonNull(p.getString(KEY_SPONSOR_ACTION, "skip"));
+        if (sSponsorAction.isEmpty()) sSponsorAction = "skip";
+        sSponsorCloud = p.getBoolean(KEY_SPONSOR_CLOUD, true);
+        sSponsorBlockedSounds = nonNull(p.getString(KEY_SPONSOR_BLOCKED_SOUNDS, "[]"));
+        if (sSponsorBlockedSounds.isEmpty()) sSponsorBlockedSounds = "[]";
+        sBgAudio = p.getBoolean(KEY_BG_AUDIO, false);
+        sProfAnthemJson = nonNull(p.getString(KEY_PROF_ANTHEM_JSON, ""));
+        sShowAccountAge = p.getBoolean(KEY_SHOW_ACCOUNT_AGE, true);
+        sProfileHistoryBtn = p.getBoolean(KEY_PROFILE_HISTORY_BTN, true);
+        sProfileAnthemBar = p.getBoolean(KEY_PROFILE_ANTHEM_BAR, true);
         sStreaksMonitor = p.getBoolean(KEY_STREAKS_MONITOR, true);
         sStreakAutoExtend = p.getBoolean(KEY_STREAK_AUTO_EXTEND, false);
         sStreakRemind = p.getBoolean(KEY_STREAK_REMIND, true);
@@ -596,16 +666,17 @@ public final class HerTokConfig {
         sHashtagsUnlimited = p.getBoolean(KEY_HASHTAGS_UNLIMITED, true);
         sBlockPushNag = p.getBoolean(KEY_BLOCK_PUSH_NAG, true);
 
-        sNavCapsule = p.getBoolean(KEY_NAV_CAPSULE, true);
-        sNavGlass = p.getBoolean(KEY_NAV_GLASS, true);
-        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, true);
+        sNavCapsule = p.getBoolean(KEY_NAV_CAPSULE, false);
+        sNavGlass = p.getBoolean(KEY_NAV_GLASS, false);
+        sLiveGlass = p.getBoolean(KEY_LIVE_GLASS, false);
         sTotalGlass = p.getBoolean(KEY_TOTAL_GLASS, false);
-        sGlassTabHome = p.getBoolean(KEY_GLASS_TAB_HOME, true);
-        sGlassTabFriends = p.getBoolean(KEY_GLASS_TAB_FRIENDS, true);
-        sGlassTabInbox = p.getBoolean(KEY_GLASS_TAB_INBOX, true);
-        sGlassTabProfile = p.getBoolean(KEY_GLASS_TAB_PROFILE, true);
-        sGlassSheets = p.getBoolean(KEY_GLASS_SHEETS, true);
-        sGlassActiveDroplet = p.getBoolean(KEY_GLASS_ACTIVE_DROPLET, true);
+        sGlassTabHome = p.getBoolean(KEY_GLASS_TAB_HOME, false);
+        sGlassTabFriends = p.getBoolean(KEY_GLASS_TAB_FRIENDS, false);
+        sGlassTabInbox = p.getBoolean(KEY_GLASS_TAB_INBOX, false);
+        sGlassTabProfile = p.getBoolean(KEY_GLASS_TAB_PROFILE, false);
+        sGlassSheets = p.getBoolean(KEY_GLASS_SHEETS, false);
+        sGlassActiveDroplet = p.getBoolean(KEY_GLASS_ACTIVE_DROPLET, false);
+        sGlassFeedOrbs = p.getBoolean(KEY_GLASS_FEED_ORBS, false);
         sGlassRainbowPct = Math.max(0, Math.min(100, p.getInt(KEY_GLASS_RAINBOW, 55)));
         sGlassRefractionPct = Math.max(0, Math.min(100, p.getInt(KEY_GLASS_REFRACTION, 75)));
         sGlassBlurDp = Math.max(0, Math.min(24, p.getInt(KEY_GLASS_BLUR, 4)));
@@ -616,16 +687,17 @@ public final class HerTokConfig {
         sSafeLoginMode = p.getBoolean(KEY_SAFE_LOGIN_MODE, true);
         sGlassAlpha = Math.max(20, Math.min(95, p.getInt(KEY_GLASS_ALPHA, 68)));
         sGlassRadius = Math.max(8, Math.min(34, p.getInt(KEY_GLASS_RADIUS, 22)));
-        sDockHeight = Math.max(44, Math.min(68, p.getInt(KEY_DOCK_HEIGHT, 56)));
+        sDockHeight = Math.max(44, Math.min(72, p.getInt(KEY_DOCK_HEIGHT, 64)));
         sDockHideFriends = p.getBoolean(KEY_DOCK_HIDE_FRIENDS, false);
         sDockHideCreate = p.getBoolean(KEY_DOCK_HIDE_CREATE, false);
         sDockHideInbox = p.getBoolean(KEY_DOCK_HIDE_INBOX, false);
         sDockHideOther = p.getBoolean(KEY_DOCK_HIDE_OTHER, false);
+        sDockDmTab = p.getBoolean(KEY_DOCK_DM_TAB, true);
         sDockLabels = p.getBoolean(KEY_DOCK_LABELS, true);
         sDockOrder = nonNull(p.getString(KEY_DOCK_ORDER, "home,friends,create,inbox,profile"));
         if (sDockOrder.isEmpty()) sDockOrder = "home,friends,create,inbox,profile";
-        String dm = p.getString(KEY_DESIGN_MODE, sNavGlass ? "ios_glass" : "md3");
-        sDesignMode = dm == null || dm.isEmpty() || "glass".equals(dm) ? "ios_glass" : dm;
+        String dm = p.getString(KEY_DESIGN_MODE, sNavGlass ? "ios_glass" : "minimal");
+        sDesignMode = (dm == null || dm.isEmpty()) ? "minimal" : ("glass".equals(dm) ? "ios_glass" : dm);
         sDockIconSize = Math.max(18, Math.min(28, p.getInt(KEY_DOCK_ICON_SIZE, 23)));
         sPreferMaxQuality = p.getBoolean(KEY_PREFER_MAX_QUALITY, true);
         sAvatarShape = nonNull(p.getString(KEY_AVATAR_SHAPE, "circle"));
@@ -655,13 +727,16 @@ public final class HerTokConfig {
         String car = p.getString(KEY_REGION_CARRIER, fallbackPreset.carrierName);
         sRegionCarrier = (car == null || car.isEmpty()) ? fallbackPreset.carrierName : car;
 
-        sThemePreset = p.getString(KEY_THEME_PRESET, "herstore");
+        sThemePreset = p.getString(KEY_THEME_PRESET, "violet");
         sThemeMode = p.getString(KEY_THEME_MODE, "dark");
         sTonalContrast = nonNull(p.getString(KEY_TONAL_CONTRAST, "standard"));
         if (sTonalContrast.isEmpty()) sTonalContrast = "standard";
         sPresetSlotsJson = nonNull(p.getString(KEY_PRESET_SLOTS, "{}"));
         if (sPresetSlotsJson.isEmpty()) sPresetSlotsJson = "{}";
         sUiStyle = normalizeUiStyle(p.getString(KEY_UI_STYLE, ""));
+        sBentoPalette = normalizeBentoPalette(p.getString(KEY_BENTO_PALETTE, "mint"));
+        sLoadingStyle = normalizeLoadingStyle(p.getString(KEY_LOADING_STYLE, "m3_expressive"));
+        sAppLang = normalizeAppLang(p.getString(KEY_APP_LANG, "auto"));
 
         sTouchZones = p.getBoolean(KEY_TOUCH_ZONES, false);
         sDtapSeekSec = Math.max(3, Math.min(30, p.getInt(KEY_DTAP_SEEK_SEC, 10)));
@@ -788,6 +863,100 @@ public final class HerTokConfig {
                     .putBoolean("ui_v301_liquid_glass_migrated", true)
                     .apply();
         }
+        if (!p.getBoolean("ui_v321_features_migrated", false)) {
+            sSponsorSkip = true;
+            sDockDmTab = true;
+            p.edit()
+                    .putBoolean(KEY_SPONSOR_SKIP, true)
+                    .putBoolean(KEY_DOCK_DM_TAB, true)
+                    .putBoolean("ui_v321_features_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v322_glass_optics_migrated", false)) {
+            sGlassRainbowPct = 72;
+            sGlassRefractionPct = 85;
+            sGlassBlurDp = 0;
+            p.edit()
+                    .putInt(KEY_GLASS_RAINBOW, sGlassRainbowPct)
+                    .putInt(KEY_GLASS_REFRACTION, sGlassRefractionPct)
+                    .putInt(KEY_GLASS_BLUR, sGlassBlurDp)
+                    .putBoolean("ui_v322_glass_optics_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v323_frosted_glass_migrated", false)) {
+            sGlassRainbowPct = 55;
+            sGlassRefractionPct = 65;
+            sGlassBlurDp = 6;
+            p.edit()
+                    .putInt(KEY_GLASS_RAINBOW, sGlassRainbowPct)
+                    .putInt(KEY_GLASS_REFRACTION, sGlassRefractionPct)
+                    .putInt(KEY_GLASS_BLUR, sGlassBlurDp)
+                    .putBoolean("ui_v323_frosted_glass_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v324_ios26_balanced_migrated", false)) {
+            sGlassRainbowPct = 68;
+            sGlassRefractionPct = 82;
+            sGlassBlurDp = 2;
+            p.edit()
+                    .putInt(KEY_GLASS_RAINBOW, sGlassRainbowPct)
+                    .putInt(KEY_GLASS_REFRACTION, sGlassRefractionPct)
+                    .putInt(KEY_GLASS_BLUR, sGlassBlurDp)
+                    .putBoolean("ui_v324_ios26_balanced_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v325_snell_hwblur_migrated", false)) {
+            sGlassRainbowPct = 55;
+            sGlassRefractionPct = 75;
+            sGlassBlurDp = 4;
+            p.edit()
+                    .putInt(KEY_GLASS_RAINBOW, sGlassRainbowPct)
+                    .putInt(KEY_GLASS_REFRACTION, sGlassRefractionPct)
+                    .putInt(KEY_GLASS_BLUR, sGlassBlurDp)
+                    .putBoolean("ui_v325_snell_hwblur_migrated", true)
+                    .apply();
+        }
+        if (!p.getBoolean("ui_v326_stock_violet_migrated", false)) {
+            sNavCapsule = false;
+            sNavGlass = false;
+            sLiveGlass = false;
+            sTotalGlass = false;
+            sGlassTabHome = false;
+            sGlassTabFriends = false;
+            sGlassTabInbox = false;
+            sGlassTabProfile = false;
+            sGlassSheets = false;
+            sGlassActiveDroplet = false;
+            sGlassFeedOrbs = false;
+            sDesignMode = "minimal";
+            sTopBarStyle = "default";
+            sUiStyle = "material_you";
+            sAccentEnabled = true;
+            sThemePreset = "violet";
+            sCustomAccentRgb = 0;
+            sLoadingStyle = "m3_expressive";
+            p.edit()
+                    .putBoolean(KEY_NAV_CAPSULE, false)
+                    .putBoolean(KEY_NAV_GLASS, false)
+                    .putBoolean(KEY_LIVE_GLASS, false)
+                    .putBoolean(KEY_TOTAL_GLASS, false)
+                    .putBoolean(KEY_GLASS_TAB_HOME, false)
+                    .putBoolean(KEY_GLASS_TAB_FRIENDS, false)
+                    .putBoolean(KEY_GLASS_TAB_INBOX, false)
+                    .putBoolean(KEY_GLASS_TAB_PROFILE, false)
+                    .putBoolean(KEY_GLASS_SHEETS, false)
+                    .putBoolean(KEY_GLASS_ACTIVE_DROPLET, false)
+                    .putBoolean(KEY_GLASS_FEED_ORBS, false)
+                    .putString(KEY_DESIGN_MODE, "minimal")
+                    .putString(KEY_TOP_BAR_STYLE, "default")
+                    .putString(KEY_UI_STYLE, "material_you")
+                    .putBoolean(KEY_ACCENT_ENABLED, true)
+                    .putString(KEY_THEME_PRESET, "violet")
+                    .putInt(KEY_CUSTOM_ACCENT_RGB, 0)
+                    .putString(KEY_LOADING_STYLE, "m3_expressive")
+                    .putBoolean("ui_v326_stock_violet_migrated", true)
+                    .apply();
+        }
 
         freezeRegionOnce();
     }
@@ -802,6 +971,24 @@ public final class HerTokConfig {
             if (Character.isSurrogate(s.charAt(i))) return true;
         }
         return false;
+    }
+
+    public static String normalizeBentoPalette(String raw) {
+        if (raw == null) return "mint";
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if ("lagoon".equals(s)) return "lagoon";
+        if ("peach".equals(s)) return "peach";
+        return "mint";
+    }
+
+    public static String normalizeLoadingStyle(String raw) {
+        if (raw == null) return "m3_expressive";
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if ("tiktok".equals(s) || "stock".equals(s) || "default".equals(s)) return "tiktok";
+        if ("m3_orbit".equals(s) || "orbit".equals(s) || "m3_arc".equals(s)) return "m3_orbit";
+        if ("m3_dots".equals(s) || "dots".equals(s) || "bounce".equals(s)) return "m3_dots";
+        if ("glass_drop".equals(s) || "liquid".equals(s) || "ios".equals(s)) return "glass_drop";
+        return "m3_expressive";
     }
 
     public static String normalizeUiStyle(String raw) {
@@ -911,6 +1098,20 @@ public final class HerTokConfig {
         else if (KEY_GHOST_PROFILE.equals(key)) sGhostProfile = value;
         else if (KEY_GHOST_STORY.equals(key)) sGhostStory = value;
         else if (KEY_KEEP_RECALLED.equals(key)) sKeepRecalled = value;
+        else if (KEY_RECALLED_SHOW_TIME.equals(key)) sRecalledShowTime = value;
+        else if (KEY_TOP_HIDE_SHOP.equals(key)) sTopHideShop = value;
+        else if (KEY_TOP_HIDE_EXPLORE.equals(key)) sTopHideExplore = value;
+        else if (KEY_TOP_HIDE_FOLLOWING.equals(key)) sTopHideFollowing = value;
+        else if (KEY_TOP_HIDE_FRIENDS.equals(key)) sTopHideFriends = value;
+        else if (KEY_TOP_HIDE_STEM.equals(key)) sTopHideStem = value;
+        else if (KEY_TOP_HIDE_LIVE_BTN.equals(key)) sTopHideLiveBtn = value;
+        else if (KEY_TOP_HIDE_SEARCH_BTN.equals(key)) sTopHideSearchBtn = value;
+        else if (KEY_TOP_SHOW_DM_BTN.equals(key)) sTopShowDmBtn = value;
+        else if (KEY_SPONSOR_CLOUD.equals(key)) sSponsorCloud = value;
+        else if (KEY_BG_AUDIO.equals(key)) sBgAudio = value;
+        else if (KEY_SHOW_ACCOUNT_AGE.equals(key)) sShowAccountAge = value;
+        else if (KEY_PROFILE_HISTORY_BTN.equals(key)) sProfileHistoryBtn = value;
+        else if (KEY_PROFILE_ANTHEM_BAR.equals(key)) sProfileAnthemBar = value;
         else if (KEY_STREAKS_MONITOR.equals(key)) sStreaksMonitor = value;
         else if (KEY_STREAK_AUTO_EXTEND.equals(key)) sStreakAutoExtend = value;
         else if (KEY_STREAK_REMIND.equals(key)) sStreakRemind = value;
@@ -933,10 +1134,12 @@ public final class HerTokConfig {
         else if (KEY_GLASS_TAB_PROFILE.equals(key)) sGlassTabProfile = value;
         else if (KEY_GLASS_SHEETS.equals(key)) sGlassSheets = value;
         else if (KEY_GLASS_ACTIVE_DROPLET.equals(key)) sGlassActiveDroplet = value;
+        else if (KEY_GLASS_FEED_ORBS.equals(key)) sGlassFeedOrbs = value;
         else if (KEY_DOCK_HIDE_FRIENDS.equals(key)) sDockHideFriends = value;
         else if (KEY_DOCK_HIDE_CREATE.equals(key)) sDockHideCreate = value;
         else if (KEY_DOCK_HIDE_INBOX.equals(key)) sDockHideInbox = value;
         else if (KEY_DOCK_HIDE_OTHER.equals(key)) sDockHideOther = value;
+        else if (KEY_DOCK_DM_TAB.equals(key)) sDockDmTab = value;
         else if (KEY_DOCK_LABELS.equals(key)) sDockLabels = value;
         else if (KEY_NAV_KEEP_DIMMED.equals(key)) sNavKeepDimmed = value;
         else if (KEY_STUDIO_ROW.equals(key)) sStudioRow = value;
@@ -984,7 +1187,7 @@ public final class HerTokConfig {
         else if (KEY_GLASS_RAINBOW.equals(key)) sGlassRainbowPct = Math.max(0, Math.min(100, value));
         else if (KEY_GLASS_REFRACTION.equals(key)) sGlassRefractionPct = Math.max(0, Math.min(100, value));
         else if (KEY_GLASS_BLUR.equals(key)) sGlassBlurDp = Math.max(0, Math.min(24, value));
-        else if (KEY_DOCK_HEIGHT.equals(key)) sDockHeight = Math.max(44, Math.min(68, value));
+        else if (KEY_DOCK_HEIGHT.equals(key)) sDockHeight = Math.max(44, Math.min(72, value));
         else if (KEY_UI_ZOOM.equals(key)) sUiZoom = Math.max(85, Math.min(120, value));
         else if (KEY_CUSTOM_ACCENT_RGB.equals(key)) sCustomAccentRgb = value;
         else if (KEY_CUSTOM_SURFACE_RGB.equals(key)) sCustomSurfaceRgb = value;
@@ -1033,6 +1236,9 @@ public final class HerTokConfig {
         else if (KEY_TONAL_CONTRAST.equals(key)) sTonalContrast = safe.isEmpty() ? "standard" : safe;
         else if (KEY_PRESET_SLOTS.equals(key)) sPresetSlotsJson = safe.isEmpty() ? "{}" : safe;
         else if (KEY_UI_STYLE.equals(key)) sUiStyle = normalizeUiStyle(safe);
+        else if (KEY_BENTO_PALETTE.equals(key)) sBentoPalette = normalizeBentoPalette(safe);
+        else if (KEY_LOADING_STYLE.equals(key)) sLoadingStyle = normalizeLoadingStyle(safe);
+        else if (KEY_APP_LANG.equals(key)) sAppLang = normalizeAppLang(safe);
         else if (KEY_APP_ICON_VARIANT.equals(key)) sAppIconVariant = safe.isEmpty() ? "classic" : safe;
         else if (KEY_ACTIVE_STYLE_PACK.equals(key)) sActiveStylePack = safe;
         else if (KEY_PLUGIN_CATALOG_URL.equals(key)) sPluginCatalogUrl = safe;
@@ -1050,9 +1256,14 @@ public final class HerTokConfig {
         else if (KEY_PROF_FRAME.equals(key)) sProfFrame = safe.isEmpty() ? "none" : safe;
         else if (KEY_PROF_FRAME_COLOR.equals(key)) sProfFrameColor = safe.isEmpty() ? "theme" : safe;
         else if (KEY_PROF_VIBE.equals(key)) sProfVibe = safe;
+        else if (KEY_RECALLED_STYLE.equals(key)) sRecalledStyle = safe.isEmpty() ? "gray_trash" : safe;
+        else if (KEY_TOP_BAR_STYLE.equals(key)) sTopBarStyle = safe.isEmpty() ? "default" : safe;
+        else if (KEY_SPONSOR_ACTION.equals(key)) sSponsorAction = safe.isEmpty() ? "skip" : safe;
+        else if (KEY_SPONSOR_BLOCKED_SOUNDS.equals(key)) sSponsorBlockedSounds = safe.isEmpty() ? "[]" : safe;
+        else if (KEY_PROF_ANTHEM_JSON.equals(key)) sProfAnthemJson = safe;
         else if (KEY_AVATAR_SHAPE.equals(key)) sAvatarShape = safe.isEmpty() ? "circle" : safe;
         else if (KEY_DESIGN_MODE.equals(key)) {
-            sDesignMode = safe.isEmpty() ? "ios_glass" : safe;
+            sDesignMode = safe.isEmpty() ? "minimal" : safe;
             boolean glass = "ios_glass".equalsIgnoreCase(sDesignMode)
                     || "ios_split".equalsIgnoreCase(sDesignMode)
                     || "glass".equalsIgnoreCase(sDesignMode);
@@ -1203,37 +1414,69 @@ public final class HerTokConfig {
     public static void applyUiStylePreset(String rawStyle) {
         ensureInit();
         String style = normalizeUiStyle(rawStyle);
-        String dockMode;
+        String dockMode = sDesignMode == null || sDesignMode.isEmpty() ? "minimal" : sDesignMode;
         boolean glass;
         boolean liveGlass;
+        boolean totalGlass;
+        boolean capsule = sNavCapsule;
+        String topStyle = sTopBarStyle;
         if ("ios_glass".equals(style)) {
-            dockMode = "ios_split";
+            if (!"ios_glass".equals(dockMode) && !"ios_split".equals(dockMode)) {
+                dockMode = "ios_split";
+            }
             glass = true;
             liveGlass = true;
-        } else if ("minimal".equals(style)) {
-            dockMode = "minimal";
-            glass = false;
-            liveGlass = false;
+            totalGlass = true;
+            capsule = true;
+            if (topStyle == null || topStyle.isEmpty() || "default".equals(topStyle)) {
+                topStyle = "glass";
+            }
+            sGlassTabHome = true;
+            sGlassTabFriends = true;
+            sGlassTabInbox = true;
+            sGlassTabProfile = true;
+            sGlassSheets = true;
+            sGlassActiveDroplet = true;
+            sGlassFeedOrbs = true;
         } else {
-            dockMode = "md3";
             glass = false;
             liveGlass = false;
+            totalGlass = false;
+            if ("glass".equals(topStyle)) {
+                topStyle = "default";
+            }
+            if ("material_you".equals(style) && "ios_split".equals(dockMode)) {
+                dockMode = "md3";
+            }
         }
         sUiStyle = style;
         sDesignMode = dockMode;
         sNavGlass = glass;
         sLiveGlass = liveGlass;
-        sNavCapsule = true;
+        sTotalGlass = totalGlass;
+        sNavCapsule = capsule;
+        sTopBarStyle = topStyle;
         sActiveStylePack = "";
         if (sPrefs != null) {
-            sPrefs.edit()
+            SharedPreferences.Editor ed = sPrefs.edit()
                     .putString(KEY_UI_STYLE, style)
                     .putString(KEY_DESIGN_MODE, dockMode)
                     .putBoolean(KEY_NAV_GLASS, glass)
                     .putBoolean(KEY_LIVE_GLASS, liveGlass)
-                    .putBoolean(KEY_NAV_CAPSULE, true)
-                    .putString(KEY_ACTIVE_STYLE_PACK, "")
-                    .apply();
+                    .putBoolean(KEY_TOTAL_GLASS, totalGlass)
+                    .putBoolean(KEY_NAV_CAPSULE, capsule)
+                    .putString(KEY_TOP_BAR_STYLE, topStyle)
+                    .putString(KEY_ACTIVE_STYLE_PACK, "");
+            if (glass) {
+                ed.putBoolean(KEY_GLASS_TAB_HOME, true)
+                        .putBoolean(KEY_GLASS_TAB_FRIENDS, true)
+                        .putBoolean(KEY_GLASS_TAB_INBOX, true)
+                        .putBoolean(KEY_GLASS_TAB_PROFILE, true)
+                        .putBoolean(KEY_GLASS_SHEETS, true)
+                        .putBoolean(KEY_GLASS_ACTIVE_DROPLET, true)
+                        .putBoolean(KEY_GLASS_FEED_ORBS, true);
+            }
+            ed.apply();
         }
         HerNavStyler.refreshActive();
         notifyListeners();
@@ -1248,6 +1491,26 @@ public final class HerTokConfig {
     public static boolean isGhostTyping() { ensureInit(); return sGhostTyping; }
     public static boolean isGhostProfile() { ensureInit(); return sGhostProfile; }
     public static boolean isGhostStory() { ensureInit(); return sGhostStory; }
+    public static String getRecalledStyle() { ensureInit(); return sRecalledStyle; }
+    public static boolean isRecalledShowTime() { ensureInit(); return sRecalledShowTime; }
+    public static String getTopBarStyle() { ensureInit(); return sTopBarStyle; }
+    public static boolean isTopHideShop() { ensureInit(); return sTopHideShop; }
+    public static boolean isTopHideExplore() { ensureInit(); return sTopHideExplore; }
+    public static boolean isTopHideFollowing() { ensureInit(); return sTopHideFollowing; }
+    public static boolean isTopHideFriends() { ensureInit(); return sTopHideFriends; }
+    public static boolean isTopHideStem() { ensureInit(); return sTopHideStem; }
+    public static boolean isTopHideLiveBtn() { ensureInit(); return sTopHideLiveBtn; }
+    public static boolean isTopHideSearchBtn() { ensureInit(); return sTopHideSearchBtn; }
+    public static boolean isTopShowDmBtn() { ensureInit(); return sTopShowDmBtn; }
+    public static String getSponsorAction() { ensureInit(); return sSponsorAction; }
+    public static boolean isSponsorCloud() { ensureInit(); return sSponsorCloud; }
+    public static String getSponsorBlockedSoundsJson() { ensureInit(); return sSponsorBlockedSounds; }
+    public static boolean isBgAudioEnabled() { ensureInit(); return sBgAudio; }
+    public static String getProfAnthemJson() { ensureInit(); return sProfAnthemJson; }
+    public static boolean isShowAccountAge() { ensureInit(); return sShowAccountAge; }
+    public static boolean isProfileHistoryBtn() { ensureInit(); return sProfileHistoryBtn; }
+    public static boolean isProfileAnthemBar() { ensureInit(); return sProfileAnthemBar; }
+    public static boolean isDockDmTabEnabled() { ensureInit(); return sDockDmTab; }
     public static boolean isKeepRecalled() { ensureInit(); return sKeepRecalled; }
     public static boolean isStreaksMonitor() { ensureInit(); return sStreaksMonitor; }
     public static boolean isStreakAutoExtend() { ensureInit(); return sStreakAutoExtend; }
@@ -1296,6 +1559,7 @@ public final class HerTokConfig {
     public static boolean isGlassTabProfileEnabled() { ensureInit(); return sGlassTabProfile; }
     public static boolean isGlassSheetsEnabled() { ensureInit(); return sGlassSheets && !sWeakPhone; }
     public static boolean isGlassActiveDropletEnabled() { ensureInit(); return sGlassActiveDroplet; }
+    public static boolean isGlassFeedOrbsEnabled() { ensureInit(); return sGlassFeedOrbs && !sWeakPhone; }
     public static int getGlassRainbowPct() { ensureInit(); return sGlassRainbowPct; }
     public static int getGlassRefractionPct() { ensureInit(); return sGlassRefractionPct; }
     public static int getGlassBlurDp() { ensureInit(); return sGlassBlurDp; }
@@ -1331,6 +1595,8 @@ public final class HerTokConfig {
     public static boolean isDockLabels() { ensureInit(); return sDockLabels; }
     public static String getDockOrder() { ensureInit(); return sDockOrder; }
     public static String getDesignMode() { ensureInit(); return sDesignMode; }
+    public static String getLoadingStyle() { ensureInit(); return sLoadingStyle; }
+    public static void setLoadingStyle(String style) { setString(KEY_LOADING_STYLE, normalizeLoadingStyle(style)); }
     public static boolean isNavKeepDimmed() { ensureInit(); return sNavKeepDimmed; }
     public static boolean isStudioRowEnabled() { ensureInit(); return sStudioRow; }
     public static boolean isAccentEnabled() { ensureInit(); return sAccentEnabled; }
@@ -1354,6 +1620,10 @@ public final class HerTokConfig {
     public static String getTonalContrast() { ensureInit(); return sTonalContrast; }
     public static String getPresetSlotsJson() { ensureInit(); return sPresetSlotsJson; }
     public static String getUiStyle() { ensureInit(); return sUiStyle; }
+    public static String getBentoPalette() { ensureInit(); return sBentoPalette; }
+    public static void setBentoPalette(String pal) {
+        setString(KEY_BENTO_PALETTE, normalizeBentoPalette(pal));
+    }
     public static boolean isTouchZones() { ensureInit(); return sTouchZones; }
     public static int getDtapSeekSec() { ensureInit(); return sDtapSeekSec; }
     public static boolean isEdgeSafeZone() { ensureInit(); return sEdgeSafeZone; }
@@ -1379,6 +1649,46 @@ public final class HerTokConfig {
     public static final String KEY_ACTIVE_STYLE_PACK = "ui_active_style_pack";
     public static final String KEY_PLUGIN_CATALOG_URL = "plugins_catalog_url";
     public static final String KEY_SAFE_LOGIN_MODE = "auth_safe_login_mode";
+    public static final String KEY_APP_LANG = "ui_app_lang";
+    private static volatile String sAppLang = "auto";
+
+    public static String normalizeAppLang(String raw) {
+        if (raw == null) return "auto";
+        String s = raw.trim().toLowerCase(Locale.ROOT);
+        if ("ru".equals(s) || "russian".equals(s)) return "ru";
+        if ("en".equals(s) || "english".equals(s)) return "en";
+        return "auto";
+    }
+
+    public static String getAppLang() {
+        ensureInit();
+        return sAppLang;
+    }
+
+    public static boolean isEnglishUi() {
+        ensureInit();
+        if ("en".equals(sAppLang)) return true;
+        if ("ru".equals(sAppLang)) return false;
+        String lang = "";
+        try {
+            if (sAppContext != null) {
+                android.content.res.Configuration cfg = sAppContext.getResources().getConfiguration();
+                if (android.os.Build.VERSION.SDK_INT >= 24 && !cfg.getLocales().isEmpty()) {
+                    lang = cfg.getLocales().get(0).getLanguage();
+                } else {
+                    lang = cfg.locale != null ? cfg.locale.getLanguage() : "";
+                }
+            }
+        } catch (Throwable t) {
+            HerLog.w("HerTokConfig", "isEnglishUi locale check failed", t);
+        }
+        if (lang == null || lang.isEmpty()) {
+            lang = Locale.getDefault().getLanguage();
+        }
+        String low = lang == null ? "" : lang.toLowerCase(Locale.ROOT);
+        return !("ru".equals(low) || "uk".equals(low) || "be".equals(low)
+                || "kk".equals(low) || "ky".equals(low) || "tg".equals(low));
+    }
 
     public static boolean isUnlockCallsAndGroups() {
         ensureInit();
@@ -1498,6 +1808,25 @@ public final class HerTokConfig {
             data.put(KEY_GHOST_PROFILE, sGhostProfile);
             data.put(KEY_GHOST_STORY, sGhostStory);
             data.put(KEY_KEEP_RECALLED, sKeepRecalled);
+            data.put(KEY_RECALLED_STYLE, sRecalledStyle);
+            data.put(KEY_RECALLED_SHOW_TIME, sRecalledShowTime);
+            data.put(KEY_TOP_BAR_STYLE, sTopBarStyle);
+            data.put(KEY_TOP_HIDE_SHOP, sTopHideShop);
+            data.put(KEY_TOP_HIDE_EXPLORE, sTopHideExplore);
+            data.put(KEY_TOP_HIDE_FOLLOWING, sTopHideFollowing);
+            data.put(KEY_TOP_HIDE_FRIENDS, sTopHideFriends);
+            data.put(KEY_TOP_HIDE_STEM, sTopHideStem);
+            data.put(KEY_TOP_HIDE_LIVE_BTN, sTopHideLiveBtn);
+            data.put(KEY_TOP_HIDE_SEARCH_BTN, sTopHideSearchBtn);
+            data.put(KEY_TOP_SHOW_DM_BTN, sTopShowDmBtn);
+            data.put(KEY_SPONSOR_ACTION, sSponsorAction);
+            data.put(KEY_SPONSOR_CLOUD, sSponsorCloud);
+            data.put(KEY_SPONSOR_BLOCKED_SOUNDS, sSponsorBlockedSounds);
+            data.put(KEY_BG_AUDIO, sBgAudio);
+            data.put(KEY_PROF_ANTHEM_JSON, sProfAnthemJson);
+            data.put(KEY_SHOW_ACCOUNT_AGE, sShowAccountAge);
+            data.put(KEY_PROFILE_HISTORY_BTN, sProfileHistoryBtn);
+            data.put(KEY_PROFILE_ANTHEM_BAR, sProfileAnthemBar);
             data.put(KEY_STREAKS_MONITOR, sStreaksMonitor);
             data.put(KEY_STREAK_AUTO_EXTEND, sStreakAutoExtend);
             data.put(KEY_STREAK_REMIND, sStreakRemind);
@@ -1521,6 +1850,7 @@ public final class HerTokConfig {
             data.put(KEY_GLASS_TAB_PROFILE, sGlassTabProfile);
             data.put(KEY_GLASS_SHEETS, sGlassSheets);
             data.put(KEY_GLASS_ACTIVE_DROPLET, sGlassActiveDroplet);
+            data.put(KEY_GLASS_FEED_ORBS, sGlassFeedOrbs);
             data.put(KEY_GLASS_RAINBOW, sGlassRainbowPct);
             data.put(KEY_GLASS_REFRACTION, sGlassRefractionPct);
             data.put(KEY_GLASS_BLUR, sGlassBlurDp);
@@ -1531,6 +1861,7 @@ public final class HerTokConfig {
             data.put(KEY_DOCK_HIDE_CREATE, sDockHideCreate);
             data.put(KEY_DOCK_HIDE_INBOX, sDockHideInbox);
             data.put(KEY_DOCK_HIDE_OTHER, sDockHideOther);
+            data.put(KEY_DOCK_DM_TAB, sDockDmTab);
             data.put(KEY_DOCK_LABELS, sDockLabels);
             data.put(KEY_DOCK_ORDER, sDockOrder);
             data.put(KEY_DESIGN_MODE, sDesignMode);
@@ -1549,6 +1880,8 @@ public final class HerTokConfig {
             data.put(KEY_GOOGLE_AUTH_FALLBACK, sGoogleAuthFallback);
             data.put(KEY_THEME_PRESET, sThemePreset);
             data.put(KEY_THEME_MODE, sThemeMode);
+            data.put(KEY_LOADING_STYLE, sLoadingStyle);
+            data.put(KEY_APP_LANG, sAppLang);
             data.put(KEY_TONAL_CONTRAST, sTonalContrast);
             data.put(KEY_TOUCH_ZONES, sTouchZones);
             data.put(KEY_DTAP_SEEK_SEC, sDtapSeekSec);
@@ -1697,9 +2030,9 @@ public final class HerTokConfig {
             }
         } catch (Throwable ignored) {
         }
-        if (slotIdx == 1) return "Слот 1 · Повседневный";
-        if (slotIdx == 2) return "Слот 2 · Zen-фокус";
-        return "Слот 3 · Ночной AMOLED";
+        if (slotIdx == 1) return HerLang.tr("Слот 1 · Повседневный", "Slot 1 · Everyday");
+        if (slotIdx == 2) return HerLang.tr("Слот 2 · Zen-фокус", "Slot 2 · Zen Focus");
+        return HerLang.tr("Слот 3 · Ночной AMOLED", "Slot 3 · Night AMOLED");
     }
 
     public static boolean hasPresetSlot(int slotIdx) {
@@ -1800,7 +2133,7 @@ public final class HerTokConfig {
         }
     }
 
-    // ---- HerTok v3.0.0 Plugin, Icon, Safe Login & Stock Reset helpers ----
+    // ---- HerTok v3.2.1 Plugin, Icon, Safe Login & Stock Reset helpers ----
 
     public static String getCurrentUid() {
         return getCurUid();
@@ -1873,7 +2206,7 @@ public final class HerTokConfig {
     public static void resetToStockTikTok() {
         ensureInit();
         try {
-            savePresetSlot(1, "Бэкап до сброса");
+            savePresetSlot(1, HerLang.tr("Бэкап до сброса", "Pre-reset backup"));
         } catch (Throwable ignored) {
         }
         setBoolean(KEY_NAV_CAPSULE, false);
@@ -1886,6 +2219,7 @@ public final class HerTokConfig {
         setBoolean(KEY_GLASS_TAB_PROFILE, false);
         setBoolean(KEY_GLASS_SHEETS, false);
         setBoolean(KEY_GLASS_ACTIVE_DROPLET, false);
+        setBoolean(KEY_GLASS_FEED_ORBS, false);
         setBoolean(KEY_ACCENT_ENABLED, false);
         setBoolean(KEY_SYS_BARS, false);
         setBoolean(KEY_AD_BLOCK, false);
@@ -1911,6 +2245,22 @@ public final class HerTokConfig {
         setBoolean(KEY_GHOST_PROFILE, false);
         setBoolean(KEY_GHOST_STORY, false);
         setBoolean(KEY_KEEP_RECALLED, false);
+        setString(KEY_TOP_BAR_STYLE, "default");
+        setString(KEY_DESIGN_MODE, "minimal");
+        setString(KEY_LOADING_STYLE, "tiktok");
+        setBoolean(KEY_TOP_HIDE_SHOP, false);
+        setBoolean(KEY_TOP_HIDE_EXPLORE, false);
+        setBoolean(KEY_TOP_HIDE_FOLLOWING, false);
+        setBoolean(KEY_TOP_HIDE_FRIENDS, false);
+        setBoolean(KEY_TOP_HIDE_STEM, false);
+        setBoolean(KEY_TOP_HIDE_LIVE_BTN, false);
+        setBoolean(KEY_TOP_HIDE_SEARCH_BTN, false);
+        setBoolean(KEY_TOP_SHOW_DM_BTN, false);
+        setBoolean(KEY_BG_AUDIO, false);
+        setBoolean(KEY_SHOW_ACCOUNT_AGE, false);
+        setBoolean(KEY_PROFILE_HISTORY_BTN, false);
+        setBoolean(KEY_PROFILE_ANTHEM_BAR, false);
+        setBoolean(KEY_DOCK_DM_TAB, false);
         setString(KEY_AVATAR_SHAPE, "circle");
         setString(KEY_PROF_FRAME, "none");
         setString(KEY_ACTIVE_STYLE_PACK, "");
