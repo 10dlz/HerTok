@@ -1,0 +1,54 @@
+name: Build HerTok iOS Cat Stub IPA
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios-stub.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile lightweight iOS arm64 dancing cat IPA
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          APP="Payload/HerTok.app"
+          mkdir -p "$APP"
+
+          swiftc \
+            -O \
+            -target arm64-apple-ios12.0 \
+            -sdk "$SDK" \
+            -swift-version 5 \
+            -framework UIKit \
+            -framework QuartzCore \
+            -framework AVFoundation \
+            ios/HerTokCatApp.swift \
+            -o "$APP/HerTok"
+
+          cp ios/Info.plist "$APP/Info.plist"
+          cp ios/Resources/cat_*.png "$APP/"
+          sips -z 120 120 assets/hertok_master_1024.png --out "$APP/AppIcon60x60@2x.png"
+          sips -z 180 180 assets/hertok_master_1024.png --out "$APP/AppIcon60x60@3x.png"
+          sips -z 152 152 assets/hertok_master_1024.png --out "$APP/AppIcon76x76@2x~ipad.png"
+          printf "APPL????" > "$APP/PkgInfo"
+
+          codesign --force --sign - "$APP"
+          zip -qry HerTok-iOS-Cat.ipa Payload
+          ls -lh HerTok-iOS-Cat.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HerTok-iOS-Cat-ipa
+          path: HerTok-iOS-Cat.ipa
+          retention-days: 30
