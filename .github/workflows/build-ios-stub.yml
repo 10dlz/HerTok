@@ -26,6 +26,7 @@ jobs:
 
           swiftc \
             -O \
+            -parse-as-library \
             -target arm64-apple-ios12.0 \
             -sdk "$SDK" \
             -swift-version 5 \
